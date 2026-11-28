@@ -1,0 +1,48 @@
+{
+  "$defs": {
+    "bearing.config.v1alpha1.Param.schema.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "description": "Param says where one path parameter's values come from. Exactly one of\n value, config and from_kind is set.",
+      "patternProperties": {
+        "^(fromKind)$": {
+          "default": "",
+          "description": "An earlier kind whose items supply the values, one list per value.",
+          "type": "string"
+        }
+      },
+      "properties": {
+        "config": {
+          "default": "",
+          "description": "The name of a key in the Source's settings \"params\".",
+          "type": "string"
+        },
+        "field": {
+          "default": "",
+          "description": "The field of that kind's items, such as \"metadata.name\". Required with\n from_kind.",
+          "type": "string"
+        },
+        "from_kind": {
+          "default": "",
+          "description": "An earlier kind whose items supply the values, one list per value.",
+          "type": "string"
+        },
+        "name": {
+          "default": "",
+          "description": "The name in the path's braces. Required.",
+          "type": "string"
+        },
+        "value": {
+          "default": "",
+          "description": "A constant.",
+          "type": "string"
+        }
+      },
+      "title": "Param",
+      "type": "object"
+    }
+  },
+  "$id": "bearing.config.v1alpha1.Param.schema.bundle.json",
+  "$ref": "#/$defs/bearing.config.v1alpha1.Param.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}

@@ -1,0 +1,31 @@
+{
+  "$defs": {
+    "bearing.config.v1alpha1.KeyPart.schema.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "description": "KeyPart is one part of a key. Exactly one of field, config and value is set.",
+      "properties": {
+        "config": {
+          "default": "",
+          "description": "A key in the Source's settings \"params\", such as a cluster ID.",
+          "type": "string"
+        },
+        "field": {
+          "default": "",
+          "description": "A field of the item, such as \"metadata.name\".",
+          "type": "string"
+        },
+        "value": {
+          "default": "",
+          "description": "A constant.",
+          "type": "string"
+        }
+      },
+      "title": "Key Part",
+      "type": "object"
+    }
+  },
+  "$id": "bearing.config.v1alpha1.KeyPart.schema.bundle.json",
+  "$ref": "#/$defs/bearing.config.v1alpha1.KeyPart.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}

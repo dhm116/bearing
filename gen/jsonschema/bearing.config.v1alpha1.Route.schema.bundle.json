@@ -1,0 +1,194 @@
+{
+  "$defs": {
+    "bearing.config.v1alpha1.Paging.schema.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "description": "Paging describes a route's paging. A URL that comes from a response must\n stay on the base URL's origin, or the kind's sync stops.",
+      "patternProperties": {
+        "^(sizeParam)$": {
+          "default": "",
+          "description": "The query parameter that sets the page size, such as \"limit\". Optional.",
+          "type": "string"
+        }
+      },
+      "properties": {
+        "next": {
+          "default": "",
+          "description": "The response field holding the token or the URL, such as\n \"metadata.continue\". For TOKEN and NEXT_URL.",
+          "type": "string"
+        },
+        "param": {
+          "default": "",
+          "description": "The query parameter that carries the token, such as \"continue\". For TOKEN.",
+          "type": "string"
+        },
+        "size": {
+          "anyOf": [
+            {
+              "maximum": 4294967295,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "pattern": "^[0-9]+$",
+              "type": "string"
+            }
+          ],
+          "default": 0,
+          "description": "The page size, sent in size_param."
+        },
+        "size_param": {
+          "default": "",
+          "description": "The query parameter that sets the page size, such as \"limit\". Optional.",
+          "type": "string"
+        },
+        "style": {
+          "anyOf": [
+            {
+              "pattern": "^PAGING_STYLE_UNSPECIFIED$",
+              "type": "string"
+            },
+            {
+              "enum": [
+                "PAGING_STYLE_LINK_HEADER",
+                "PAGING_STYLE_TOKEN",
+                "PAGING_STYLE_NEXT_URL"
+              ],
+              "type": "string"
+            },
+            {
+              "maximum": 2147483647,
+              "minimum": -2147483648,
+              "type": "integer"
+            }
+          ],
+          "default": 0,
+          "description": "The style.",
+          "title": "Paging Style"
+        }
+      },
+      "title": "Paging",
+      "type": "object"
+    },
+    "bearing.config.v1alpha1.Param.schema.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "description": "Param says where one path parameter's values come from. Exactly one of\n value, config and from_kind is set.",
+      "patternProperties": {
+        "^(fromKind)$": {
+          "default": "",
+          "description": "An earlier kind whose items supply the values, one list per value.",
+          "type": "string"
+        }
+      },
+      "properties": {
+        "config": {
+          "default": "",
+          "description": "The name of a key in the Source's settings \"params\".",
+          "type": "string"
+        },
+        "field": {
+          "default": "",
+          "description": "The field of that kind's items, such as \"metadata.name\". Required with\n from_kind.",
+          "type": "string"
+        },
+        "from_kind": {
+          "default": "",
+          "description": "An earlier kind whose items supply the values, one list per value.",
+          "type": "string"
+        },
+        "name": {
+          "default": "",
+          "description": "The name in the path's braces. Required.",
+          "type": "string"
+        },
+        "value": {
+          "default": "",
+          "description": "A constant.",
+          "type": "string"
+        }
+      },
+      "title": "Param",
+      "type": "object"
+    },
+    "bearing.config.v1alpha1.Route.schema.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "description": "Route is one list operation.",
+      "patternProperties": {
+        "^(requestBody)$": {
+          "default": "",
+          "description": "The JSON body sent with a QUERY or POST.",
+          "type": "string"
+        }
+      },
+      "properties": {
+        "items": {
+          "default": "",
+          "description": "The field of the response that holds the items, such as \"items\". Empty:\n the response is the array.",
+          "type": "string"
+        },
+        "method": {
+          "anyOf": [
+            {
+              "pattern": "^HTTP_METHOD_UNSPECIFIED$",
+              "type": "string"
+            },
+            {
+              "enum": [
+                "HTTP_METHOD_GET",
+                "HTTP_METHOD_QUERY",
+                "HTTP_METHOD_POST"
+              ],
+              "type": "string"
+            },
+            {
+              "maximum": 2147483647,
+              "minimum": -2147483648,
+              "type": "integer"
+            }
+          ],
+          "default": 0,
+          "description": "GET, QUERY or POST. Empty means GET.",
+          "title": "Http Method"
+        },
+        "paging": {
+          "$ref": "#/$defs/bearing.config.v1alpha1.Paging.schema.json",
+          "description": "How the API pages."
+        },
+        "params": {
+          "description": "Where each {name} in the path comes from.",
+          "items": {
+            "$ref": "#/$defs/bearing.config.v1alpha1.Param.schema.json"
+          },
+          "type": "array"
+        },
+        "path": {
+          "default": "",
+          "description": "The path under the Source's base URL, with {name} parameters, such as\n \"/apis/apps/v1/namespaces/{namespace}/deployments\". Required.",
+          "type": "string"
+        },
+        "reason": {
+          "default": "",
+          "description": "Why a named POST only reads. Required for POST, and refused otherwise.",
+          "type": "string"
+        },
+        "request_body": {
+          "default": "",
+          "description": "The JSON body sent with a QUERY or POST.",
+          "type": "string"
+        },
+        "view": {
+          "default": "",
+          "description": "The schema in the pinned spec that describes an item, such as\n \"io.k8s.api.apps.v1.Deployment\". Empty: the route's 200 response.",
+          "type": "string"
+        }
+      },
+      "title": "Route",
+      "type": "object"
+    }
+  },
+  "$id": "bearing.config.v1alpha1.Route.schema.bundle.json",
+  "$ref": "#/$defs/bearing.config.v1alpha1.Route.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}
