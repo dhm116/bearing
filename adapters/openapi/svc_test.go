@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"google.golang.org/protobuf/encoding/protojson"
@@ -18,6 +19,7 @@ import (
 	modelv1alpha1 "bearing.example/gen/go/bearing/model/v1alpha1"
 	"bearing.example/internal/testkit"
 	"bearing.example/pkg/adapter"
+	"bearing.example/pkg/model"
 )
 
 // The svc API: teams, and services that point at them. A service's owner is an
@@ -59,7 +61,13 @@ spec:
 `, ns)
 }
 
-const svcSpec = `{"openapi":"3.0.0","paths":{},"components":{"schemas":{}}}`
+// svcSpec describes what each view of a service carries: the full view has
+// the owner, the minimal one does not.
+const svcSpec = `{"openapi":"3.0.0","components":{"schemas":{}},"paths":{
+ "/services":{"get":{"responses":{"200":{"content":{"application/json":{"schema":{"properties":{"data":{"type":"array","items":{"properties":{
+   "id":{},"name":{},"tags":{"type":"array","items":{"type":"string"}},"owner":{"properties":{"id":{},"name":{}}},"owner_id":{},"secret":{}}}}}}}}}}},
+ "/services/minimal":{"get":{"responses":{"200":{"content":{"application/json":{"schema":{"properties":{"data":{"type":"array","items":{"properties":{
+   "id":{},"name":{}}}}}}}}}}}}}}}`
 
 // svcServer serves the svc API and records what it was sent.
 type svcServer struct {
@@ -89,7 +97,7 @@ func (s *svcServer) requests() []*http.Request {
 
 func writeBody(w http.ResponseWriter, body string) {
 	w.Header().Set("Content-Type", "application/json")
-	_, _ = w.Write([]byte(body))
+	_, _ = w.Write([]byte(body)) //nolint:gosec // G705: a test server answering with a fixed body
 }
 
 const (
@@ -131,7 +139,7 @@ func relationsOf(o interface {
 	return out
 }
 
-func TestAnEmbeddedRefIsAssertedOnlyWithTheTargetsKeyAndAGuessedOneIsProposed(t *testing.T) {
+func TestAnEmbeddedRefIsAssertedOnlyWithTheTargetsKeyAndAGuessedOneNeverLeavesAndIsCounted(t *testing.T) {
 	t.Parallel()
 	const ns = "io.test.refs"
 	a, cfg, _ := svcRig(t, ns, svcHandler)
@@ -146,23 +154,25 @@ func TestAnEmbeddedRefIsAssertedOnlyWithTheTargetsKeyAndAGuessedOneIsProposed(t 
 			byKey[k][typ] = append(byKey[k][typ], rs...)
 		}
 	}
-	// An owner with the target's key: asserted, with no confidence discount.
+	// An owner with the target's key: asserted.
 	owner := byKey["svc:service/1"][ns+":owner"]
-	if len(owner) != 1 || owner[0].GetTo() != "svc:team/t1" || IsProposed(owner[0]) || owner[0].ConfidencePpm != nil {
-		t.Errorf("service 1 owner = %v, want one asserted relation to svc:team/t1", owner)
+	if len(owner) != 1 || owner[0].GetTo() != "svc:team/t1" || owner[0].ConfidencePpm != nil {
+		t.Errorf("service 1 owner = %v, want one relation to svc:team/t1", owner)
 	}
 	// An owner object that lacks the key is no reference at all.
-	if got := byKey["svc:service/2"]; len(got[ns+":owner"]) != 0 || len(got[ns+":maintainer"]) != 0 {
+	if got := byKey["svc:service/2"]; len(got[ns+":owner"]) != 0 {
 		t.Errorf("service 2 relations = %v, want none: its owner has no id", got)
 	}
-	// owner_id is a guess from a name: proposed, never asserted.
-	m := byKey["svc:service/3"][ns+":maintainer"]
-	if len(m) != 1 || m[0].GetTo() != "svc:team/t9" || !IsProposed(m[0]) || m[0].GetConfidencePpm() != ProposedPPM {
-		t.Errorf("service 3 maintainer = %v, want one proposed relation to svc:team/t9", m)
+	// owner_id is a guess from a name. The store would take it as asserted, so
+	// it never leaves, for services 3 and 4, and each is counted.
+	for typ, rs := range byKey["svc:service/3"] {
+		t.Errorf("service 3 sent %s %v, want nothing: its only reference is a guess", typ, rs)
 	}
-	// The same item can carry both, each by its own rule.
-	if o, m := byKey["svc:service/4"][ns+":owner"], byKey["svc:service/4"][ns+":maintainer"]; len(o) != 1 || IsProposed(o[0]) || len(m) != 1 || !IsProposed(m[0]) {
-		t.Errorf("service 4 owner %v and maintainer %v, want asserted and proposed", o, m)
+	if got := byKey["svc:service/4"][ns+":maintainer"]; len(got) != 0 {
+		t.Errorf("service 4 maintainer = %v, want the guess dropped", got)
+	}
+	if n := labelCount(t, ns+":Service", "owner_id"); n != 2 {
+		t.Errorf("dropped owner_id fields = %d, want 2 (services 3 and 4)", n)
 	}
 }
 
@@ -258,7 +268,7 @@ func TestModuleIsBuiltFromTheMappingInItsOwnNamespace(t *testing.T) {
 	}
 }
 
-func TestMiddlewareAddsOnlyWhatTheModuleDeclaresAndTheRestGoesOutProposedOrNotAtAll(t *testing.T) {
+func TestMiddlewareAddsOnlyWhatTheModuleDeclaresAndTheRestIsDropped(t *testing.T) {
 	t.Parallel()
 	const ns = "io.test.mw"
 	a, cfg, _ := svcRig(t, ns, svcHandler)
@@ -285,7 +295,7 @@ func TestMiddlewareAddsOnlyWhatTheModuleDeclaresAndTheRestGoesOutProposedOrNotAt
 					Type: a.Term("calls"), End: &modelv1alpha1.Relation_To{To: "svc:service/2"},
 					Attributes: map[string]*structpb.Value{"port": structValue(8080), "token": structValue(secret)},
 				},
-				// Not declared: proposed, in the namespace.
+				// Not declared: dropped, until relations can be stored proposed.
 				&modelv1alpha1.Relation{Type: "watches", End: &modelv1alpha1.Relation_To{To: "svc:service/2"}},
 				// A core term: never emitted.
 				&modelv1alpha1.Relation{Type: "com.dougmccall.bearing.core:owned_by", End: &modelv1alpha1.Relation_To{To: "svc:team/t1"}},
@@ -319,16 +329,16 @@ func TestMiddlewareAddsOnlyWhatTheModuleDeclaresAndTheRestGoesOutProposedOrNotAt
 	if e := api.GetEntity(); len(e.GetAliases())+len(e.GetLinkedIds()) != 0 || api.GetEvidence().GetUrl() == "" || strings.Contains(api.GetEvidence().GetUrl(), "evil") {
 		t.Errorf("entity %v and evidence %v, want aliases, linked ids and evidence untouched by a handler", e, api.GetEvidence())
 	}
-	if len(api.GetSnapshots()) != 1 || len(api.GetSnapshots()[0].GetPredicates()) != 3 {
-		t.Errorf("snapshots = %v, want the mapping's one scope over its three relations", api.GetSnapshots())
+	if len(api.GetSnapshots()) != 1 || len(api.GetSnapshots()[0].GetPredicates()) != 2 {
+		t.Errorf("snapshots = %v, want one scope over the two relations the full view reads", api.GetSnapshots())
 	}
 	rels := relationsOf(&obsData{api})
 	calls := rels[ns+":calls"]
-	if len(calls) != 1 || IsProposed(calls[0]) || len(calls[0].GetAttributes()) != 1 || calls[0].GetAttributes()["port"] == nil {
-		t.Errorf("calls = %v, want one asserted relation with only its port qualifier", calls)
+	if len(calls) != 1 || len(calls[0].GetAttributes()) != 1 || calls[0].GetAttributes()["port"] == nil {
+		t.Errorf("calls = %v, want one relation with only its port qualifier", calls)
 	}
-	if w := rels[ns+":watches"]; len(w) != 1 || !IsProposed(w[0]) {
-		t.Errorf("watches = %v, want one proposed relation", w)
+	if w := rels[ns+":watches"]; len(w) != 0 {
+		t.Errorf("watches = %v, want the undeclared relation dropped", w)
 	}
 	for typ := range rels {
 		if !strings.HasPrefix(typ, ns+":") {
@@ -478,3 +488,131 @@ var (
 	_                 = json.Marshal
 	_ adapter.Adapter = (*Adapter)(nil)
 )
+
+func TestAHandlerCannotRewriteARelationTheMappingBuiltOrPutAMapUnderADeclaredName(t *testing.T) {
+	t.Parallel()
+	const ns = "io.test.rewrite"
+	a, cfg, _ := svcRig(t, ns, svcHandler)
+	if err := a.Use("Service", func(next Handler) Handler {
+		return func(ctx context.Context, it Item) (*modelv1alpha1.ObservationData, error) {
+			d, err := next(ctx, it)
+			if d == nil || err != nil {
+				return d, err
+			}
+			for _, r := range d.Relations { // the mapping's owner relation, edited in place
+				r.End = &modelv1alpha1.Relation_To{To: "svc:service/99"}
+				r.Attributes = map[string]*structpb.Value{"token": structValue(svcSecret)}
+			}
+			// A raw map under a declared string name, and a string under a number.
+			d.Entity.Attributes[a.Term("name")] = structValue(map[string]any{"secret": svcSecret})
+			d.Entity.Attributes[a.Term("port")] = structValue("not a number")
+			d.Entity.Attributes[a.Term("tags")] = structValue("not a list")
+			return d, nil
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	obs, _ := syncAll(t, a, cfg)
+	for _, o := range obs {
+		testkit.AssertNoLeaks(t, protojsonOf(t, o), svcSecret)
+		d := o.GetData()
+		if !strings.Contains(d.GetEntity().GetKey(), "service") {
+			continue
+		}
+		for _, r := range d.GetRelations() {
+			t.Errorf("%s sent relation %v, want none: the mapping's was rewritten and the rewrite refused", d.GetEntity().GetKey(), r)
+		}
+		for _, name := range []string{"name", "port", "tags"} {
+			if v, ok := d.GetEntity().GetAttributes()[ns+":"+name]; ok {
+				t.Errorf("%s sent %s = %v, which does not have the declared shape", d.GetEntity().GetKey(), name, v)
+			}
+		}
+	}
+}
+
+func TestAHandlerThatLeavesTheMappingsRelationAloneKeepsIt(t *testing.T) {
+	t.Parallel()
+	const ns = "io.test.keep"
+	a, cfg, _ := svcRig(t, ns, svcHandler)
+	if err := a.Use("Service", func(next Handler) Handler { return next }); err != nil {
+		t.Fatal(err)
+	}
+	obs, _ := syncAll(t, a, cfg)
+	var n int
+	for _, o := range obs {
+		n += len(relationsOf(o)[ns+":owner"])
+	}
+	if n != 2 { // services 1 and 4
+		t.Errorf("owner relations = %d, want 2", n)
+	}
+}
+
+func TestTwoViewsOfOneItemAtOneInstantGetDifferentObservationIDs(t *testing.T) {
+	t.Parallel()
+	a, cfg, _ := svcRig(t, "io.test.ids", svcHandler)
+	obs, _ := syncAll(t, a, cfg)
+	ids := map[string]bool{}
+	for _, o := range obs {
+		if ids[o.GetId()] {
+			t.Errorf("observation id %q appears twice", o.GetId())
+		}
+		ids[o.GetId()] = true
+	}
+}
+
+func TestAnUnknownEnabledKindIsRefusedByName(t *testing.T) {
+	t.Parallel()
+	a, cfg, _ := svcRig(t, "io.test.enabled", svcHandler)
+	p := syncParams(cfg, "")
+	p.EnabledKinds = []model.Kind{"io.test.enabled:Nope"}
+	if _, err := a.Sync(t.Context(), p); err == nil || !strings.Contains(err.Error(), "io.test.enabled:Nope") {
+		t.Errorf("Sync with an unknown enabled kind = %v, want an error naming it", err)
+	}
+}
+
+func TestAPresentButEmptyListIsSentEmptyAndAnAbsentOneIsNot(t *testing.T) {
+	t.Parallel()
+	const ns = "io.test.lists"
+	a, cfg, _ := svcRig(t, ns, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/services":
+			writeBody(w, `{"data":[{"id":1,"name":"a","tags":[]},{"id":2,"name":"b"}]}`)
+		default:
+			writeBody(w, `{"data":[]}`)
+		}
+	})
+	obs, _ := syncAll(t, a, cfg)
+	for _, o := range obs {
+		k, tags := o.GetData().GetEntity().GetKey(), o.GetData().GetEntity().GetAttributes()[ns+":tags"]
+		switch {
+		case k == "svc:service/1" && (tags == nil || len(tags.GetListValue().GetValues()) != 0):
+			t.Errorf("service 1 tags = %v, want an empty list", tags)
+		case k == "svc:service/2" && tags != nil:
+			t.Errorf("service 2 tags = %v, want the absent list left out", tags)
+		}
+	}
+}
+
+func TestAPagingLoopOfAnyLengthEnds(t *testing.T) {
+	t.Parallel()
+	var n atomic.Int64
+	srv := newSvc(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/services" {
+			writeBody(w, `{"data":[]}`)
+			return
+		}
+		n.Add(1)
+		// page 2 and page 3 point at each other, so the next link is never "".
+		next := "/services?page=3"
+		if r.URL.Query().Get("page") == "3" {
+			next = "/services?page=2"
+		}
+		w.Header().Set("Link", "<"+next+`>; rel="next"`)
+		writeBody(w, `{"data":[{"id":1,"name":"a"}]}`)
+	})
+	a := openDir(t, adapterDir(t, svcMapping("io.test.loop"), svcSpec), func(a *Adapter) { a.HTTP = srv.Client() })
+	_, res := syncAll(t, a, Config{BaseURL: srv.URL})
+	if !res.Done || n.Load() > 5 {
+		t.Errorf("done = %v after %d requests to /services, want the loop ended within 5", res.Done, n.Load())
+	}
+}

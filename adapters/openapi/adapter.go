@@ -21,6 +21,8 @@ package openapi
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -151,7 +153,7 @@ func (a *Adapter) Describe(context.Context) (adapter.DescribeResult, error) {
 	return res, nil
 }
 
-// Handle implements adapter.Adapter; webhooks from the spec are not built yet.
+// Handle implements adapter.Adapter; webhooks are not supported.
 func (a *Adapter) Handle(context.Context, adapter.HandleParams) (adapter.HandleResult, error) {
 	return adapter.HandleResult{}, adapter.ErrNotSupported
 }
@@ -195,6 +197,9 @@ type cursor struct {
 	Next   string              `json:"n,omitempty"`
 	Vals   map[string][]string `json:"v,omitempty"`
 	Failed []string            `json:"f,omitempty"`
+	// Seen holds a short hash of each page token or URL fetched for the
+	// current route and parameter value, so a loop of any length ends.
+	Seen []string `json:"s,omitempty"`
 }
 
 func valKey(kind string, p fieldPath) string { return kind + "/" + strings.Join(p.keys(), ".") }
@@ -261,7 +266,7 @@ func (a *Adapter) settle(cur *cursor, cfg *Config, pl plan) (bool, error) {
 	for cur.K < len(a.m.kinds) {
 		k := a.m.kinds[cur.K]
 		if !pl.read[k] || slices.Contains(cur.Failed, k.name) || cur.R >= len(k.routes) {
-			cur.K, cur.R, cur.C, cur.Next = cur.K+1, 0, 0, ""
+			cur.K, cur.R, cur.C, cur.Next, cur.Seen = cur.K+1, 0, 0, "", nil
 			continue
 		}
 		cs, err := a.combos(k.routes[cur.R], cur, cfg)
@@ -269,7 +274,7 @@ func (a *Adapter) settle(cur *cursor, cfg *Config, pl plan) (bool, error) {
 			return false, err
 		}
 		if cur.C >= len(cs) {
-			cur.R, cur.C, cur.Next = cur.R+1, 0, ""
+			cur.R, cur.C, cur.Next, cur.Seen = cur.R+1, 0, "", nil
 			continue
 		}
 		return false, nil
@@ -291,6 +296,11 @@ func (a *Adapter) Sync(ctx context.Context, p adapter.SyncParams) (res adapter.S
 		}
 		if err := json.Unmarshal([]byte(p.Cursor), &cur); err != nil || cur.K < 0 || cur.R < 0 || cur.C < 0 {
 			return adapter.SyncResult{}, invalid("bad cursor")
+		}
+	}
+	for _, e := range p.EnabledKinds {
+		if !slices.ContainsFunc(a.m.kinds, func(k *kind) bool { return k.full == string(e) }) {
+			return adapter.SyncResult{}, invalid("enabled kind %q is not a kind of the mapping", clip(string(e)))
 		}
 	}
 	pl := a.plan(p.EnabledKinds)
@@ -406,12 +416,18 @@ func (a *Adapter) page(ctx context.Context, f *fetcher, cfg *Config, base *url.U
 		}
 		return nil, err
 	}
-	if next == "" || next == cur.Next {
-		cur.C, cur.Next = cur.C+1, ""
+	if h := pageHash(next); next == "" || slices.Contains(cur.Seen, h) {
+		cur.C, cur.Next, cur.Seen = cur.C+1, "", nil
 	} else {
-		cur.Next = next
+		cur.Next, cur.Seen = next, append(cur.Seen, h)
 	}
 	return obs, nil
+}
+
+// pageHash is a short fingerprint of a page token or URL.
+func pageHash(s string) string {
+	h := sha256.Sum256([]byte(s))
+	return hex.EncodeToString(h[:8])
 }
 
 // collect records the values other kinds' routes take as parameters.
@@ -440,7 +456,21 @@ func (a *Adapter) stop(ctx context.Context, k *kind, cur *cursor, v *violation) 
 	telemetry.Logger(pkgName).WarnContext(ctx, "openapi: kind sync stopped",
 		string(attrKind), k.full, string(attrReason), v.reason, "url", v.url)
 	kindsStopped.Add(ctx, 1, metric.WithAttributes(attrKind.String(k.full), attribute.String(string(attrReason), v.reason)))
-	cur.Failed = append(cur.Failed, k.name)
+	// A kind that takes its parameters from this one was not read in full
+	// either, so the sync is not complete for it, directly or transitively.
+	failed := map[*kind]bool{k: true}
+	for _, d := range a.m.kinds {
+		for _, r := range d.routes {
+			if r.listParam >= 0 && failed[r.params[r.listParam].from] {
+				failed[d] = true
+			}
+		}
+	}
+	for _, d := range a.m.kinds {
+		if failed[d] && !slices.Contains(cur.Failed, d.name) {
+			cur.Failed = append(cur.Failed, d.name)
+		}
+	}
 }
 
 // itemsOf finds the list of item objects in a response.

@@ -78,7 +78,14 @@ func (p fieldPath) keys() []string {
 // get returns every value the path reaches in v, in order. A segment that
 // meets a value of the wrong shape reaches nothing.
 func (p fieldPath) get(v any) []any {
-	vals := []any{v}
+	vals, _ := p.getn(v)
+	return vals
+}
+
+// getn is get, and the number of lists a "[]" segment met, empty ones too, so a
+// present but empty list can be told from a path that reaches nothing.
+func (p fieldPath) getn(v any) (vals []any, lists int) {
+	vals = []any{v}
 	for _, s := range p {
 		var next []any
 		for _, cur := range vals {
@@ -95,10 +102,11 @@ func (p fieldPath) get(v any) []any {
 				continue
 			}
 			if list, ok := child.([]any); ok {
+				lists++
 				next = append(next, list...)
 			}
 		}
 		vals = next
 	}
-	return vals
+	return vals, lists
 }

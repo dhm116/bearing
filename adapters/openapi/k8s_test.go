@@ -146,29 +146,31 @@ func TestWithTeamListedTheCostCenterLabelsValueNeverLeavesTheProcess(t *testing.
 }
 
 func TestDroppedFieldsAreCountedByKindAndLabelledOnlyBySpecPathsOrOther(t *testing.T) {
-	// Not parallel: it reads process-wide metrics, with a namespace of its own.
-	const ns = "io.test.dropped"
+	// Not parallel: it reads process-wide metrics, as the change in them.
+	const kind = "io.test.k8s:Workload"
 	cluster := fakes.NewCluster(testkit.NewClock(fakes.ClusterCreatedAt))
 	if err := cluster.SetLabel(fakes.Ref{Kind: fakes.KindStatefulSet, Namespace: "billing", Name: "billing-core"}, "canary-key-zz91-label", "v"); err != nil {
 		t.Fatal(err)
 	}
 	srv := fakes.NewKubernetes(t, cluster, fakes.KubernetesOptions{Token: testToken})
-	a := openDir(t, fixtureDirNS(t, "k8s", ns), func(a *Adapter) { a.HTTP = srv.Client() })
+	a := openDir(t, fixtureDir(t, "k8s"), func(a *Adapter) { a.HTTP = srv.Client() })
 	cfg := Config{BaseURL: srv.URL, TokenEnv: "TEST_TOKEN", Params: map[string]string{"cluster": fakes.ClusterID}}
+	readBefore := counter(t, "bearing.openapi.items.read", attrKind.String(kind))
+	sentBefore := counter(t, "bearing.openapi.observations.sent", attrKind.String(kind))
 	obs, _ := syncAll(t, a, cfg)
 
-	kind := ns + ":Workload"
 	var workloads int64
 	for _, o := range obs {
 		if o.GetData().GetEntity().GetKind() == kind {
 			workloads++
 		}
 	}
-	if got := counter(t, "bearing.openapi.observations.sent", attrKind.String(kind)); got != workloads || workloads == 0 {
+	if got := counter(t, "bearing.openapi.observations.sent", attrKind.String(kind)) - sentBefore; got != workloads || workloads == 0 {
 		t.Errorf("observations sent for %s = %d, want %d (the observations returned)", kind, got, workloads)
 	}
-	if got := counter(t, "bearing.openapi.items.read", attrKind.String(kind)); got < workloads {
-		t.Errorf("items read for %s = %d, want at least the %d sent", kind, got, workloads)
+	// Every item the fake lists has a key, so each is sent.
+	if got := counter(t, "bearing.openapi.items.read", attrKind.String(kind)) - readBefore; got != workloads {
+		t.Errorf("items read for %s = %d, want exactly %d", kind, got, workloads)
 	}
 
 	// The labels are the spec's paths, map keys as *, or other: nothing more.
@@ -231,6 +233,50 @@ func TestAWholeMapIsSentOnlyWithAReasonAndOtherwiseDropped(t *testing.T) {
 			}
 			if got := strings.Contains(out.String(), fakes.CanaryLabel); got != c.want {
 				t.Errorf("canary label sent = %v, want %v", got, c.want)
+			}
+		})
+	}
+}
+
+func TestAListOfObjectsIsSentOnlyWithAReason(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name, reason string
+		want         bool
+	}{
+		{"no reason", "", false},
+		{"a reason", "reason: Containers are reviewed whole for this API.", true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			srv := fakes.NewKubernetes(t, fakes.NewCluster(testkit.NewClock(fakes.ClusterCreatedAt)), fakes.KubernetesOptions{Token: testToken})
+			m, err := os.ReadFile("testdata/k8s/adapter_mapping.yaml")
+			if err != nil {
+				t.Fatal(err)
+			}
+			s, err := os.ReadFile("testdata/k8s/spec.json")
+			if err != nil {
+				t.Fatal(err)
+			}
+			ym := strings.Replace(string(m), "        - path: metadata.labels.team\n          name: team\n",
+				"        - path: spec.template.spec.containers\n          name: containers\n          type: json\n          "+c.reason+"\n", 1)
+			a := openDir(t, adapterDir(t, ym, string(s)), func(a *Adapter) { a.HTTP = srv.Client() })
+			obs, _ := syncAll(t, a, Config{BaseURL: srv.URL, TokenEnv: "TEST_TOKEN", Params: map[string]string{"cluster": fakes.ClusterID}})
+			var out strings.Builder
+			for _, o := range obs {
+				b, _ := protojson.Marshal(o)
+				out.Write(b)
+			}
+			if c.want {
+				if !strings.Contains(out.String(), fakes.CanaryEnvPassword) {
+					t.Error("with a reason the containers were not sent")
+				}
+				return
+			}
+			// Env values, arguments and the secret names are all in containers.
+			testkit.AssertNoLeaks(t, out.String(), fakes.Canaries()...)
+			if !strings.Contains(out.String(), "billing-core") {
+				t.Error("the observations are missing: the test would pass on nothing")
 			}
 		})
 	}

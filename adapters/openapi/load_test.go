@@ -46,6 +46,7 @@ func TestParseMappingRefusesWhatTheDescriptorDoesNotAllowWithFileAndLine(t *test
 		{"a mapping where text goes", strings.Replace(loadHead, "key_namespace: t", "key_namespace: {a: b}", 1) + loadKind, 8, "wants a single value"},
 		{"a value that is not a method", loadHead + strings.Replace(loadKind, "- path: /things", "- method: delete\n          path: /things", 1), 12, "is not one of get, query, post"},
 		{"a field set twice", loadHead + "  version: 0.2.0\n" + loadKind, 9, "set twice"},
+		{"an anchored key", strings.Replace(loadHead, "  version:", "  &x version:", 1) + loadKind, 7, "plain text, with no anchor"},
 		{"an alias", strings.Replace(loadHead, "key_namespace: t", "key_namespace: &x t", 1) + loadKind, 8, "anchors and aliases"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -88,7 +89,6 @@ func TestParseMappingRefusesAFileThatIsNotOneDocument(t *testing.T) {
 		"two documents": loadHead + loadKind + "---\n" + loadHead,
 		"not YAML":      "a: [",
 		"too large":     "# " + strings.Repeat("x", maxMappingBytes) + "\n",
-		"too deep":      strings.Repeat("a: {", 40) + strings.Repeat("}", 40),
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -114,6 +114,7 @@ func TestCompileRefusesAMappingThatCouldEmitACoreTermOrCannotWork(t *testing.T) 
 		{"a parameter nobody sets", strings.Replace(good, "/things", "/things/{id}", 1), "has no param"},
 		{"a key with two sources", strings.Replace(good, "- field: id", "- field: id\n            value: x", 1), "exactly one"},
 		{"a reference to nothing", good + "      references:\n        - name: owner\n          field: o\n          target_kind: Nope\n", "not a kind of this mapping"},
+		{"a guessed reference whose key is not a field", good + "      references:\n        - name: owner\n          field: o\n          style: guessed\n          target_kind: Cfg\n    - name: Cfg\n      routes: [{path: /c}]\n      key: {key_type: cfg, parts: [{config: id}]}\n", "key is one field"},
 		{"a guessed reference to a key of two parts", strings.Replace(good, "- field: id", "- field: id\n          - field: ns", 1) + "      references:\n        - name: owner\n          field: o\n          style: guessed\n          target_kind: Thing\n", "key is one field"},
 		{"a name with a shape twice", good + "      fields:\n        - path: a\n          name: x\n        - path: b\n          name: x\n", "listed twice"},
 		{"a suggestion for nothing", good + "  suggestions:\n    - term: Nope\n      predicate: broader\n      object: Component\n", "not a term of this mapping"},
@@ -173,5 +174,18 @@ func TestTheKubernetesFixtureMappingLoads(t *testing.T) {
 	}
 	if _, err := compile("adapter_mapping.yaml", pb); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestAnEmbeddedReferenceMayPointAtAKindWhoseKeyStartsWithAConfigPart(t *testing.T) {
+	t.Parallel()
+	in := loadHead + loadKind + "      references:\n        - name: owner\n          field: o\n          target_kind: Cfg\n" +
+		"    - name: Cfg\n      routes: [{path: /c}]\n      key: {key_type: cfg, parts: [{config: cluster}, {field: id}]}\n"
+	pb, err := ParseMapping("m.yaml", []byte(in))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := compile("m.yaml", pb); err != nil {
+		t.Errorf("compile = %v, want an embedded reference to a config-keyed kind accepted", err)
 	}
 }

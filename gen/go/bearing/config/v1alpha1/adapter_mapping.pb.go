@@ -156,7 +156,8 @@ const (
 	// when the object has every part of the target's key.
 	ReferenceStyle_REFERENCE_STYLE_EMBEDDED ReferenceStyle = 1
 	// The field holds one value, such as owner_id or a name, that the target's
-	// key is guessed from. The relation is proposed, never asserted.
+	// key is guessed from. It is never asserted: it is dropped and counted
+	// until relations can be stored proposed.
 	ReferenceStyle_REFERENCE_STYLE_GUESSED ReferenceStyle = 2
 )
 

@@ -467,7 +467,7 @@ func (c *compiler) ref(mp *mapping, kd *kind, r *configv1alpha1.Reference) (*ref
 		}
 		rf.field = p
 		kd.read = append(kd.read, p)
-		if !rf.embedded && len(target.key) != 1 || target.key[0].field == nil {
+		if !rf.embedded && (len(target.key) != 1 || target.key[0].field == nil) {
 			return nil, fmt.Errorf("a guessed reference needs a target kind whose key is one field")
 		}
 	}

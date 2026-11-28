@@ -29,16 +29,13 @@ import (
 // Tests that look at them use a kind or a string of their own, so parallel
 // tests do not see each other's.
 var (
-	logs    = &logCapture{}
-	reader  = sdkmetric.NewManualReader()
-	setOnce sync.Once
+	logs   = &logCapture{}
+	reader = sdkmetric.NewManualReader()
 )
 
 func TestMain(m *testing.M) {
-	setOnce.Do(func() {
-		otel.SetLoggerProvider(sdklog.NewLoggerProvider(sdklog.WithProcessor(sdklog.NewSimpleProcessor(logs))))
-		otel.SetMeterProvider(sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader)))
-	})
+	otel.SetLoggerProvider(sdklog.NewLoggerProvider(sdklog.WithProcessor(sdklog.NewSimpleProcessor(logs))))
+	otel.SetMeterProvider(sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader)))
 	os.Exit(m.Run())
 }
 
@@ -234,21 +231,6 @@ func equalJSON(a, b any) bool {
 	return string(x) == string(y)
 }
 
-// fixtureDirNS is fixtureDir with the mapping's namespace changed, so a test
-// that reads metrics sees only its own.
-func fixtureDirNS(t *testing.T, name, ns string) string {
-	t.Helper()
-	m, err := os.ReadFile(filepath.Join("testdata", name, spec.MappingFile)) //nolint:gosec // a test fixture
-	if err != nil {
-		t.Fatal(err)
-	}
-	s, err := os.ReadFile(filepath.Join("testdata", name, spec.SpecFile)) //nolint:gosec // a test fixture
-	if err != nil {
-		t.Fatal(err)
-	}
-	return adapterDir(t, strings.ReplaceAll(string(m), "io.test.k8s", ns), string(s))
-}
-
 // syncParams makes the parameters of one Sync call.
 func syncParams(cfg Config, cursor string) adapter.SyncParams {
 	raw, err := json.Marshal(cfg)
@@ -256,4 +238,10 @@ func syncParams(cfg Config, cursor string) adapter.SyncParams {
 		panic(err)
 	}
 	return adapter.SyncParams{Config: raw, Cursor: cursor}
+}
+
+// labelCount is the dropped-field count of one kind and label.
+func labelCount(t *testing.T, kind, label string) int64 {
+	t.Helper()
+	return labelsOf(t, kind)[label]
 }

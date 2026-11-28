@@ -227,8 +227,13 @@ credentials; the server never sends it any.
   check runs again after middleware: an attribute the mapping does not
   declare, an alias, linked ID or attribute claim, a snapshot or evidence a
   handler rewrote, a qualifier a reference does not list, and any term outside
-  the mapping's namespace (the core's included) are removed, and a relation a
-  handler adds without the mapping declaring it goes out proposed (ADR 2). A
+  the mapping's namespace (the core's included) are removed. Every attribute
+  is checked against its declared type, and a JSON field holding an object, or
+  a list that holds one, leaves only when the mapping gives a `reason:`. The
+  mapping's own relations are cloned before a handler sees them, so a handler
+  cannot rewrite one; a relation a handler adds without the mapping declaring
+  it for middleware is dropped and counted, as is a reference guessed from a
+  name, until relations can be stored proposed (ADR 2, stream D). A
   middleware may read a secret to parse it, but cannot send it on by
   accident; it is Go code in the adapter's own process, so reviewing it is
   reviewing the adapter.
@@ -245,6 +250,9 @@ credentials; the server never sends it any.
   each size-limited, and refuses a `spec.json` that does not match its lock,
   naming both sums. Who may write them is C-OPS-3's check on the directory
   and those files, since write access to them decides what leaves a system.
+  That check comes with stream O, which wires the directory in; until then the
+  operator keeps the directory unwritable by anyone but the service user and
+  root.
 
 **Operations and store**
 

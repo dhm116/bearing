@@ -89,8 +89,8 @@ func (w walker) message(n *yaml.Node, md protoreflect.MessageDescriptor, depth i
 	out := map[string]any{}
 	for i := 0; i+1 < len(n.Content); i += 2 {
 		k, v := n.Content[i], n.Content[i+1]
-		if k.Kind != yaml.ScalarNode {
-			return nil, w.fail(k, "a field name must be plain text")
+		if k.Kind != yaml.ScalarNode || k.Anchor != "" {
+			return nil, w.fail(k, "a field name must be plain text, with no anchor")
 		}
 		fd := md.Fields().ByName(protoreflect.Name(k.Value))
 		if fd == nil {

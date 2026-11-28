@@ -16,21 +16,6 @@ import (
 	"bearing.example/pkg/model"
 )
 
-// ProposedPPM is the confidence of a relation the adapter only guesses: the
-// same as the Kubernetes adapter gives a repository read from an image. Such a
-// relation also carries the qualifier AttrProposed, so a reader need not know
-// the number.
-const ProposedPPM = 300000
-
-// AttrProposed is the qualifier on a proposed relation.
-const AttrProposed = "proposed"
-
-// IsProposed reports whether a relation went out as a proposal (ADR 2).
-func IsProposed(r *modelv1alpha1.Relation) bool {
-	v, ok := r.GetAttributes()[AttrProposed]
-	return ok && v.GetBoolValue()
-}
-
 // Item is one raw item of a list, as the source returned it, with the kind
 // it belongs to.
 type Item struct {
@@ -74,9 +59,9 @@ type built struct {
 	// given the observation itself and could rewrite them.
 	evidence  *modelv1alpha1.Evidence
 	snapshots []*modelv1alpha1.SnapshotScope
-	// trusted holds the relations the mapping built, which the final check
-	// leaves as they are.
-	trusted map[*modelv1alpha1.Relation]bool
+	// rels are the relations the mapping built. The handlers are given
+	// clones, so the final check compares by value and emits these.
+	rels    []*modelv1alpha1.Relation
 	dropped map[string]int
 }
 
@@ -84,7 +69,7 @@ type built struct {
 // checks the result. It returns nil for an item with no key or one a handler
 // dropped. dropped counts, by label, the fields that did not leave.
 func (a *Adapter) observe(ctx context.Context, k *kind, r *route, cfg *Config, item map[string]any, at time.Time, evidence string) (*eventv1alpha1.Observation, map[string]int, error) {
-	b := &built{trusted: map[*modelv1alpha1.Relation]bool{}, dropped: map[string]int{}}
+	b := &built{dropped: map[string]int{}}
 	sp := a.labels(r)
 	base := func(context.Context, Item) (*modelv1alpha1.ObservationData, error) {
 		return a.build(k, cfg, item, evidence, b, sp), nil
@@ -103,6 +88,10 @@ func (a *Adapter) observe(ctx context.Context, k *kind, r *route, cfg *Config, i
 	}
 	b.countUnread(k, item, sp)
 	ob := model.NewObservation(Source, at, a.check(k, data, b))
+	if len(k.routes) > 1 {
+		// Two views of one item at one instant must not share an ID.
+		ob.Id += "#" + strconv.Itoa(slices.Index(k.routes, r))
+	}
 	ob.ModuleVersion = a.m.version
 	return ob, b.dropped, nil
 }
@@ -131,16 +120,21 @@ func (a *Adapter) build(k *kind, cfg *Config, item map[string]any, evidence stri
 		if rf.field == nil {
 			continue
 		}
-		for _, rel := range a.relations(k, rf, cfg, item) {
-			d.Relations = append(d.Relations, rel)
-			b.trusted[rel] = true
+		for _, rel := range a.relations(rf, cfg, item, b, sp) {
+			b.rels = append(b.rels, rel)
+			d.Relations = append(d.Relations, proto.CloneOf(rel))
 		}
 	}
-	if len(k.refs) > 0 {
-		var preds []string
-		for _, rf := range k.refs {
+	// The snapshot lists only the relations this route's view reads, so a
+	// minimal view never closes what the full one said. A reference with no
+	// field is left out: nothing says which views a handler reads it from.
+	var preds []string
+	for _, rf := range k.refs {
+		if rf.field != nil && sp.label(rf.field.keys()) != "other" {
 			preds = append(preds, rf.full)
 		}
+	}
+	if len(preds) > 0 {
 		slices.Sort(preds)
 		d.Snapshots = []*modelv1alpha1.SnapshotScope{{Direction: modelv1alpha1.Direction_DIRECTION_OUT, Predicates: preds}}
 	}
@@ -204,11 +198,12 @@ func scalarString(v any) (string, bool) {
 }
 
 // attribute reads one field of an item as its declared type. A value of the
-// wrong type, or an object or list of objects with no reason to send it,
-// counts as dropped and never leaves.
+// wrong type, or one holding an object with no reason to send it, counts as
+// dropped and never leaves. A list that is present but empty is an empty
+// list; a path that reaches nothing is not read.
 func (a *Adapter) attribute(f *field, item map[string]any, b *built, sp schemaPaths) (*structpb.Value, bool) {
-	vals := f.path.get(item)
-	if len(vals) == 0 {
+	vals, lists := f.path.getn(item)
+	if len(vals) == 0 && (lists == 0 || f.card != modelv1alpha1.Cardinality_CARDINALITY_MANY) {
 		return nil, false
 	}
 	out := make([]*structpb.Value, 0, len(vals))
@@ -247,8 +242,8 @@ func convert(f *field, v any) (*structpb.Value, bool) {
 			}
 		}
 	case modelv1alpha1.ValueType_VALUE_TYPE_JSON:
-		if _, scalar := v.(map[string]any); scalar && !hasReason(f.reason) {
-			return nil, false // a whole map needs a reason
+		if hasObject(v) && !hasReason(f.reason) {
+			return nil, false // a whole map, or a list of objects, needs a reason
 		}
 		if sv, err := structpb.NewValue(v); err == nil {
 			return sv, true
@@ -257,55 +252,97 @@ func convert(f *field, v any) (*structpb.Value, bool) {
 	return nil, false
 }
 
-// relations makes the relations a reference reads from an item.
-func (a *Adapter) relations(k *kind, rf *ref, cfg *Config, item map[string]any) []*modelv1alpha1.Relation {
+// hasObject reports whether v is an object or a list holding one at any depth.
+func hasObject(v any) bool {
+	switch x := v.(type) {
+	case map[string]any:
+		return true
+	case []any:
+		return slices.ContainsFunc(x, hasObject)
+	}
+	return false
+}
+
+// validValue reports whether sv has the shape f declares: the type, one value
+// or a list, and no object without a reason. The final check applies it to
+// every attribute, whoever set it.
+func validValue(f *field, sv *structpb.Value) bool {
+	one := func(v *structpb.Value) bool {
+		switch f.vtype {
+		case modelv1alpha1.ValueType_VALUE_TYPE_STRING:
+			_, ok := v.GetKind().(*structpb.Value_StringValue)
+			return ok
+		case modelv1alpha1.ValueType_VALUE_TYPE_FLOAT:
+			_, ok := v.GetKind().(*structpb.Value_NumberValue)
+			return ok
+		case modelv1alpha1.ValueType_VALUE_TYPE_BOOL:
+			_, ok := v.GetKind().(*structpb.Value_BoolValue)
+			return ok
+		case modelv1alpha1.ValueType_VALUE_TYPE_TIME:
+			s, ok := v.GetKind().(*structpb.Value_StringValue)
+			if !ok {
+				return false
+			}
+			_, err := time.Parse(time.RFC3339Nano, s.StringValue)
+			return err == nil
+		case modelv1alpha1.ValueType_VALUE_TYPE_JSON:
+			return !hasObject(v.AsInterface()) || hasReason(f.reason)
+		}
+		return false
+	}
+	if f.card != modelv1alpha1.Cardinality_CARDINALITY_MANY {
+		return one(sv)
+	}
+	l, ok := sv.GetKind().(*structpb.Value_ListValue)
+	if !ok {
+		return false
+	}
+	for _, v := range l.ListValue.GetValues() {
+		if !one(v) {
+			return false
+		}
+	}
+	return true
+}
+
+// relations makes the asserted relations a reference reads from an item.
+//
+// shortcut: a reference guessed from a name (owner_id) is dropped and counted,
+// until relations can be stored proposed (stream D). The store writes every
+// relation it is sent as asserted, so a guess would answer ownership and
+// dependency questions as fact (ADR 2).
+func (a *Adapter) relations(rf *ref, cfg *Config, item map[string]any, b *built, sp schemaPaths) []*modelv1alpha1.Relation {
 	var out []*modelv1alpha1.Relation
 	seen := map[string]bool{}
 	for _, v := range rf.field.get(item) {
-		var to string
-		if rf.embedded {
-			obj, ok := v.(map[string]any)
-			if !ok {
-				continue
-			}
-			id, ok := keyID(rf.target, cfg, obj)
-			if !ok {
-				continue // an object without the target's key is not a reference
-			}
-			to = string(model.NewKey(a.m.keyNS, rf.target.keyType, id))
-		} else {
-			id, ok := scalarString(v)
-			if !ok || strings.Contains(id, "/") {
-				continue
-			}
-			to = string(model.NewKey(a.m.keyNS, rf.target.keyType, id))
+		if !rf.embedded {
+			b.dropped[sp.label(rf.field.keys())]++
+			continue
 		}
+		obj, ok := v.(map[string]any)
+		if !ok {
+			continue
+		}
+		id, ok := keyID(rf.target, cfg, obj)
+		if !ok {
+			continue // an object without the target's key is not a reference
+		}
+		to := string(model.NewKey(a.m.keyNS, rf.target.keyType, id))
 		if seen[to] {
 			continue
 		}
 		seen[to] = true
-		rel := &modelv1alpha1.Relation{Type: rf.full, End: &modelv1alpha1.Relation_To{To: to}}
-		if !rf.embedded {
-			propose(rel)
-		}
-		out = append(out, rel)
+		out = append(out, &modelv1alpha1.Relation{Type: rf.full, End: &modelv1alpha1.Relation_To{To: to}})
 	}
 	return out
 }
 
-// propose marks a relation as a guess.
-func propose(r *modelv1alpha1.Relation) {
-	r.ConfidencePpm = proto.Uint32(ProposedPPM)
-	if r.Attributes == nil {
-		r.Attributes = map[string]*structpb.Value{}
-	}
-	r.Attributes[AttrProposed] = structpb.NewBoolValue(true)
-}
-
 // check is the final field check, after every handler: only the terms the
 // mapping declares leave, in the observation the mapping's key and kind name.
-// What a handler adds that the mapping does not declare is removed and counted
-// as dropped, except a relation, which goes out proposed.
+// A relation the mapping built is emitted from the mapping's own copy, and only
+// if the handler left it as it was; any other relation is a handler's, and goes
+// out only if the kind declares it for middleware. What does not pass is
+// removed and counted as dropped.
 func (a *Adapter) check(k *kind, got *modelv1alpha1.ObservationData, b *built) *modelv1alpha1.ObservationData {
 	out := &modelv1alpha1.ObservationData{
 		Entity:    &modelv1alpha1.Entity{Kind: k.full, Key: b.key, Attributes: map[string]*structpb.Value{}},
@@ -313,20 +350,22 @@ func (a *Adapter) check(k *kind, got *modelv1alpha1.ObservationData, b *built) *
 		Snapshots: b.snapshots,
 	}
 	for name, v := range got.GetEntity().GetAttributes() {
-		if k.attrs[name] == nil {
+		if f := k.attrs[name]; f == nil || !validValue(f, v) {
 			b.dropped["other"]++
 			continue
 		}
 		out.Entity.Attributes[name] = v
 	}
-	// A handler may not widen the snapshot, claim aliases or linked IDs, add
-	// attribute claims or rewrite times: none of those is a declared field.
+	// A handler may not claim aliases or linked IDs, add attribute claims or
+	// mark the entity deleted: none of those is a declared field.
 	if e := got.GetEntity(); len(e.GetAliases())+len(e.GetLinkedIds()) > 0 || len(got.GetAttributeClaims()) > 0 || e.GetDeleted() {
 		b.dropped["other"]++
 	}
+	unused := slices.Clone(b.rels)
 	for _, rel := range got.GetRelations() {
-		if b.trusted[rel] {
-			out.Relations = append(out.Relations, rel)
+		if i := slices.IndexFunc(unused, func(o *modelv1alpha1.Relation) bool { return proto.Equal(o, rel) }); i >= 0 {
+			out.Relations = append(out.Relations, unused[i])
+			unused = slices.Delete(unused, i, i+1)
 			continue
 		}
 		if r := a.handlerRelation(k, rel); r != nil {
@@ -338,30 +377,30 @@ func (a *Adapter) check(k *kind, got *modelv1alpha1.ObservationData, b *built) *
 	return out
 }
 
-// handlerRelation checks a relation a handler added. Its type must be in the
-// mapping's namespace, written in full or bare. It is asserted only when the
-// kind declares it for middleware (a reference with no field); any other is a
-// proposal. Its qualifiers are limited to the ones the reference lists.
+// handlerRelation checks a relation a handler added, or changed. Its type must
+// be in the mapping's namespace, written in full or bare, and the kind must
+// declare it for middleware (a reference with no field). Its qualifiers are
+// limited to the ones the reference lists. Any other relation is dropped.
+//
+// shortcut: a relation a handler adds without the mapping declaring it is
+// dropped, not sent proposed, until relations can be stored proposed (stream D).
 func (a *Adapter) handlerRelation(k *kind, rel *modelv1alpha1.Relation) *modelv1alpha1.Relation {
 	typ := rel.GetType()
 	if !strings.Contains(typ, ":") {
 		typ = a.Term(typ)
 	}
-	if !strings.HasPrefix(typ, a.m.ns+":") || (rel.GetTo() == "" && rel.GetFrom() == "") {
-		return nil // never a term of another namespace, core's included
+	rf := k.rels[typ]
+	if rf == nil || rf.field != nil || (rel.GetTo() == "" && rel.GetFrom() == "") {
+		return nil
 	}
 	out := &modelv1alpha1.Relation{Type: typ, End: rel.GetEnd()}
-	rf := k.rels[typ]
 	for q, v := range rel.GetAttributes() {
-		if rf != nil && rf.qualifiers[q] {
+		if rf.qualifiers[q] {
 			if out.Attributes == nil {
 				out.Attributes = map[string]*structpb.Value{}
 			}
 			out.Attributes[q] = v
 		}
-	}
-	if rf == nil || rf.field != nil {
-		propose(out)
 	}
 	return out
 }

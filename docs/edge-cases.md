@@ -467,10 +467,34 @@ Each entry:
 - **Impact:** at depth > 1, today's answer can hold claims that neither the past answer nor `changed_since` mentions.
 - **Proposed fix:** list today's claims whose fact is not among the past claims, with kind `reached`.
 
-## A list field that is absent is not an empty list (generic OpenAPI adapter)
+## An absent field is not an empty value (generic OpenAPI adapter)
 
 - **Found in:** the generic OpenAPI adapter (`adapters/openapi`)
 - **Area:** observations built from a mapping
-- **Example:** a Deployment's `spec.template.spec.containers[].image` is listed; a response that has no `containers` at all reads as "not read", so the attribute is omitted, and a workload that really lost its last container keeps its old images.
-- **Impact:** a stale list until the field is present again. Rare: Kubernetes always sends `containers`.
-- **Proposed fix:** emit an empty list when the list's parent object is present and the list is absent, or let the mapping say per field which reading it wants.
+- **Example:** a Deployment's `spec.template.spec.containers[].image` or `metadata.labels.team` is listed; a response that lacks the field reads as "not read", so the attribute is omitted and the old value stays. A list that is present but empty is sent as an empty list.
+- **Impact:** a stale value until the field is present again. Rare: Kubernetes sends `containers` always, and a removed label usually leaves its parent map.
+- **Proposed fix:** let the mapping say per field that an absent value means none.
+
+## Guessed references and undeclared handler relations are dropped (generic OpenAPI adapter)
+
+- **Found in:** PR 344 review, round 1
+- **Area:** `adapters/openapi`, ADR 2
+- **Example:** a service has `owner_id: t9`. The mapping marks the reference `guessed`, so the adapter would send `owner` proposed. The store writes every relation it receives as asserted (`Relation` has no status), so the guess would answer "who owns this?".
+- **Impact:** guessed references and relations a handler adds without declaring them are dropped and counted in `bearing.openapi.fields.dropped`. Nothing is proposed yet.
+- **Proposed fix:** when stream D stores proposed facts, give `Relation` a status on the wire and send these proposed. The code has `shortcut:` comments where the drop happens.
+
+## Parameter values over 1 MiB fail the sync (generic OpenAPI adapter)
+
+- **Found in:** PR 344 review, round 1
+- **Area:** `adapters/openapi` cursor
+- **Example:** a route takes `{namespace}` from a kind with tens of thousands of items; the values ride in the cursor, which is capped at 1 MiB, and de-duplicating them is quadratic.
+- **Impact:** the sync fails with a cursor-too-large error; none of the data is wrong.
+- **Proposed fix:** keep the values in host state, or take the parameter from `params` in the Source's settings.
+
+## Relations a handler declares are left out of the view snapshot (generic OpenAPI adapter)
+
+- **Found in:** PR 344 review, round 1
+- **Area:** `adapters/openapi`, snapshots
+- **Example:** `depends_on` is declared for middleware (a reference with no field). The mapping cannot say which views a handler reads it from, so the observation's snapshot does not list it.
+- **Impact:** a middleware relation that stops being sent is not closed by snapshot, only by a complete sync of the kind.
+- **Proposed fix:** let a reference with no field name the views (routes) it is read from.
