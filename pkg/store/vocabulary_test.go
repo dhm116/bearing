@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/url"
+	"strings"
 	"testing"
 	"time"
 
@@ -11,6 +12,7 @@ import (
 	"bearing.example/pkg/graph"
 	"bearing.example/pkg/model"
 	"bearing.example/pkg/store"
+	"bearing.example/pkg/vocab"
 )
 
 // bareStore is a backend without a vocabulary.
@@ -70,5 +72,25 @@ func TestSyncVocabularyThroughTheWrapperKeepsErrVocabularyChanged(t *testing.T) 
 	}
 	if _, err := sync(t.Context(), second, time.Unix(2, 0)); !errors.Is(err, store.ErrVocabularyChanged) {
 		t.Fatalf("got %v, want ErrVocabularyChanged", err)
+	}
+}
+
+func TestPutMappingsThroughTheWrapperRefusesMappingsABackendCannotKeep(t *testing.T) {
+	t.Parallel()
+	s, err := store.Open(t.Context(), store.Config{URL: "novocab://"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, ok := s.(interface {
+		PutMappings(context.Context, []vocab.Mapping, time.Time) error
+	})
+	if !ok {
+		t.Fatal("the opened store does not expose PutMappings")
+	}
+	if err := p.PutMappings(t.Context(), nil, time.Unix(1, 0)); err != nil {
+		t.Errorf("no mappings: got %v, want nil", err)
+	}
+	if err := p.PutMappings(t.Context(), []vocab.Mapping{{ID: "m", Version: 1}}, time.Unix(1, 0)); err == nil || !strings.Contains(err.Error(), "keeps no mappings") {
+		t.Errorf("got %v, want a refusal", err)
 	}
 }
