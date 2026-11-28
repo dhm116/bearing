@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -37,6 +38,32 @@ func refused(t *testing.T, c net.Conn) bool {
 	_ = c.SetReadDeadline(time.Now().Add(2 * time.Second))
 	_, err := c.Read(make([]byte, 1))
 	return errors.Is(err, io.EOF)
+}
+
+// refusedRetry sends a request again when the listener closed its connection
+// unread. Each request opens a connection, and the server gives a peer's slot
+// back only once it has closed its side, a moment after answering, so the next
+// request can find the peer's share still full. A refused connection is closed
+// before any byte is read, so a resend doesn't count against the peer's rate.
+// Only for requests without a body.
+type refusedRetry struct{ rt http.RoundTripper }
+
+func (r refusedRetry) RoundTrip(req *http.Request) (*http.Response, error) {
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		resp, err := r.rt.RoundTrip(req)
+		if err == nil || time.Now().After(deadline) {
+			return resp, err
+		}
+		if !errors.Is(err, io.EOF) && !errors.Is(err, syscall.ECONNRESET) && !errors.Is(err, syscall.EPIPE) {
+			return resp, err
+		}
+		select {
+		case <-req.Context().Done():
+			return nil, req.Context().Err()
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
 }
 
 func dial(t *testing.T, addr string) net.Conn {
@@ -121,7 +148,7 @@ func TestAPITCPListenerLimitsAPeerBeforeAuthentication(t *testing.T) {
 	sock := filepath.Join(privateDir(t), "bearing.sock")
 	serveAPI(t, w, ListenConfig{Socket: sock, Addr: addr, Authenticator: w.authn, MaxConnsPerPeer: 2, PeerRate: RateLimit{PerMinute: 60, Burst: 3}})
 	waitForSocket(t, sock)
-	client := &http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{DisableKeepAlives: true}}
+	client := &http.Client{Timeout: 5 * time.Second, Transport: refusedRetry{&http.Transport{DisableKeepAlives: true}}}
 	url := "http://" + addr
 	waitFor(t, "the TCP listener", func() bool {
 		resp, err := client.Get(url + "/healthz")
