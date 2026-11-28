@@ -52,10 +52,17 @@ func (r refusedRetry) RoundTrip(req *http.Request) (*http.Response, error) {
 	deadline := time.Now().Add(2 * time.Second)
 	for {
 		resp, err := r.rt.RoundTrip(req)
-		if err == nil || !errors.Is(err, io.EOF) && !errors.Is(err, syscall.ECONNRESET) || time.Now().After(deadline) {
+		if err == nil || time.Now().After(deadline) {
 			return resp, err
 		}
-		time.Sleep(10 * time.Millisecond)
+		if !errors.Is(err, io.EOF) && !errors.Is(err, syscall.ECONNRESET) && !errors.Is(err, syscall.EPIPE) {
+			return resp, err
+		}
+		select {
+		case <-req.Context().Done():
+			return nil, req.Context().Err()
+		case <-time.After(10 * time.Millisecond):
+		}
 	}
 }
 
