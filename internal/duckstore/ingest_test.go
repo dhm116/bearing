@@ -415,3 +415,48 @@ func TestIngestKeepsDeclaredManyAttributesAsASetOfValues(t *testing.T) {
 		`api image "c" [5,open) x1`,
 	)
 }
+
+func TestIngestStoresOneRowForAnObservationSentWithTwoModuleVersions(t *testing.T) {
+	t.Parallel()
+	s := ingestStore(t)
+	first := obs("o1", 1, "Team", "t:x/1", attrs("name", "payments"))
+	first.ModuleVersion = "0.4.0"
+	again := obs("o1", 1, "Team", "t:x/1", attrs("name", "payments"))
+	again.ModuleVersion = "0.5.0"
+	if r := ingestOK(t, s, "src", first); r.Observations != 1 {
+		t.Fatalf("first: got %+v, want one observation", r)
+	}
+	if r := ingestOK(t, s, "src", again); r.Duplicates != 1 || r.Observations != 0 {
+		t.Fatalf("again: got %+v, want one duplicate", r)
+	}
+	var n int
+	var version string
+	if err := s.db.QueryRowContext(t.Context(), `SELECT count(*), any_value(module_version) FROM observation`).Scan(&n, &version); err != nil {
+		t.Fatal(err)
+	}
+	if n != 1 || version != "0.4.0" {
+		t.Errorf("got %d rows with module version %q, want 1 with the first one, 0.4.0", n, version)
+	}
+}
+
+func TestIngestNamesNoRuleForAFactTheObservationStated(t *testing.T) {
+	t.Parallel()
+	s := ingestStore(t)
+	ingestOK(t, s, "src", obs("o1", 1, "Person", "p:x/1", rel("member_of", "t:x/1", false)))
+	var rules []string
+	rows, err := s.db.QueryContext(t.Context(), `SELECT DISTINCT rule FROM fact_source`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var r string
+		if err := rows.Scan(&r); err != nil {
+			t.Fatal(err)
+		}
+		rules = append(rules, r)
+	}
+	if len(rules) != 1 || rules[0] != "" {
+		t.Errorf("fact_source.rule: got %q, want only \"\": the observation stated the fact", rules)
+	}
+}

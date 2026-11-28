@@ -172,13 +172,24 @@ Each is a test that fails if the rule breaks.
     proposed mappings.
   - Settings mappings are ended when boot no longer finds them, and
     `bearing vocab` refuses to decide one.
+  - A new version of an id from another author is refused.
+  - A mapping between two adapters' terms is refused on the settings path
+    at boot too, not only on accept.
+  - A settings mapping removed and then restored is in force again, and Q3
+    lists both decisions (M may change the mapping key).
+  - `extends` becomes a dated `broader` row, and the one-`broader` check
+    counts it.
+  - A settings mapping asserted at boot is an event Q3 lists; finding it
+    unchanged again is not.
 - **D**
-  - Templates parse at boot; a bad one fails, naming the rule. `now`,
+  - Templates parse at boot, before the rule is stored; a bad one fails, naming the rule. `now`,
     `env` and `randAlpha` fail to parse.
   - A rule reads only allow-listed fields; an empty render or a missing
     field makes no fact.
   - `fact_source.rule` names `id@version`.
   - A new version making the same fact adds a source.
+  - Sources are counted per `(fact_id, observation_id)`: one observation
+    with two rule versions is one Source naming both rules.
   - **A stale page after a webhook leaves one open owner.**
   - **Ending a rule closes the facts only it backs.**
   - A deleted workload's fact closes on its adapter's next complete sync.
@@ -248,6 +259,9 @@ Each is a test that fails if the rule breaks.
     in `internal/e2e` and in the Compose demo.
   - Adapter-declared predicates move from bare names in core to their adapter's namespace.
   - The namespace ownership check doesn't trust `term.namespace` for bare rows.
+  - Adapter suggestion ids can't take a settings id.
+  - Ingest refuses a module version the source's `Describe` didn't publish.
+  - `NewNames` takes its namespaces from the loaded modules, not from kinds.
 - **I**
   - `init` writes ADR 14's directory from trimmed Kubernetes and GitHub
     spec fixtures. Only identity fields are ticked, secret-looking ones are

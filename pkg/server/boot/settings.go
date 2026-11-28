@@ -61,6 +61,162 @@ type Settings struct {
 	// apiVersion bearing/v1alpha1): the kinds added to the vocabulary beside
 	// the core kinds (ADR 10). Changing them takes a restart.
 	EntityKinds []json.RawMessage `json:"entity_kinds,omitempty"`
+	// Mappings relate the vocabulary's terms (ADR 13). Boot asserts each
+	// when it first finds it; editing one takes a new version, which
+	// supersedes the old.
+	Mappings []MappingSettings `json:"mappings,omitempty"`
+	// Rules are derives rules (ADR 13): a relation made from each
+	// observation of a kind. Versioned as mappings are.
+	Rules []RuleSettings `json:"rules,omitempty"`
+}
+
+// MappingSettings is one version of a mapping. Names are written as config
+// writes kinds: bare or core: for a core term, full, or short.
+type MappingSettings struct {
+	// ID names the mapping across its versions.
+	ID      string `json:"id"`
+	Version int    `json:"version"`
+	Subject string `json:"subject"`
+	// Predicate is broader (between kinds), exact_match or close_match
+	// (between two kinds or two predicates).
+	Predicate     string `json:"predicate"`
+	Object        string `json:"object"`
+	Justification string `json:"justification"`
+}
+
+// RuleSettings is one version of a derives rule: for each observation of
+// Kind, a Relation to the TargetKind record whose key Key renders.
+type RuleSettings struct {
+	// ID names the rule across its versions; it shares the mappings' IDs.
+	ID       string `json:"id"`
+	Version  int    `json:"version"`
+	Kind     string `json:"kind"`
+	Relation string `json:"relation"`
+	// TargetKind is the kind of the record the relation points at.
+	TargetKind string `json:"target_kind"`
+	// Key is a Go template over the observation's fields.
+	Key string `json:"key"`
+	// Guess is for a rule that guesses: its facts are only proposed.
+	Guess         bool   `json:"guess,omitempty"`
+	Justification string `json:"justification"`
+}
+
+// settingsAuthor is the author of the mappings the settings file holds.
+const settingsAuthor = "settings"
+
+// mappings checks the settings' mappings and rules against reg, the booted
+// vocabulary, and returns them with stored names.
+func (s *Settings) mappings(reg *model.Registry) ([]vocab.Mapping, error) {
+	var namespaces []string
+	for _, k := range reg.Kinds() {
+		if ns, _, ok := strings.Cut(string(k), ":"); ok {
+			namespaces = append(namespaces, ns)
+		}
+	}
+	names, err := vocab.NewNames(namespaces, nil)
+	if err != nil {
+		return nil, fmt.Errorf("boot: settings: mappings: %w", err)
+	}
+	ids := map[string]bool{}
+	var out []vocab.Mapping
+	add := func(where string, m vocab.Mapping) error {
+		switch {
+		case !resourceName.MatchString(m.ID):
+			return fmt.Errorf("boot: settings: %s: id %q must be lowercase letters, digits, - and _", where, model.Clip(m.ID))
+		case ids[m.ID]:
+			return fmt.Errorf("boot: settings: %s: the id %q is used twice across mappings and rules", where, m.ID)
+		case m.Version < 1:
+			return fmt.Errorf("boot: settings: %s: version must be 1 or more", where)
+		case strings.TrimSpace(m.Justification) == "":
+			return fmt.Errorf("boot: settings: %s: justification is required: it is shown with the mapping's answers", where)
+		}
+		ids[m.ID] = true
+		m.Author = settingsAuthor
+		out = append(out, m)
+		return nil
+	}
+	for i, ms := range s.Mappings {
+		where := fmt.Sprintf("mappings[%d]", i)
+		m, err := settingsMapping(names, reg, ms)
+		if err != nil {
+			return nil, fmt.Errorf("boot: settings: %s: %w", where, err)
+		}
+		if err := add(where, m); err != nil {
+			return nil, err
+		}
+	}
+	for i, rs := range s.Rules {
+		where := fmt.Sprintf("rules[%d]", i)
+		m, err := settingsRule(names, reg, rs)
+		if err != nil {
+			return nil, fmt.Errorf("boot: settings: %s: %w", where, err)
+		}
+		if err := add(where, m); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
+// settingsMapping resolves a mapping's names and checks that both ends are
+// terms of one type.
+func settingsMapping(names *vocab.Names, reg *model.Registry, ms MappingSettings) (vocab.Mapping, error) {
+	m := vocab.Mapping{ID: ms.ID, Version: ms.Version, Predicate: vocab.MappingPredicate(ms.Predicate), Justification: ms.Justification}
+	var err error
+	if m.Subject, err = names.Resolve(ms.Subject); err != nil {
+		return m, fmt.Errorf("subject: %w", err)
+	}
+	if m.Object, err = names.Resolve(ms.Object); err != nil {
+		return m, fmt.Errorf("object: %w", err)
+	}
+	kinds := reg.Valid(model.Kind(m.Subject)) && reg.Valid(model.Kind(m.Object))
+	_, sp := reg.Predicate(m.Subject)
+	_, op := reg.Predicate(m.Object)
+	switch {
+	case m.Predicate == vocab.Derives:
+		return m, errors.New("predicate: a derives mapping is a rule: put it in rules")
+	case m.Predicate != vocab.Broader && m.Predicate != vocab.ExactMatch && m.Predicate != vocab.CloseMatch:
+		return m, fmt.Errorf("predicate must be broader, exact_match or close_match, not %q", model.Clip(ms.Predicate))
+	case m.Subject == m.Object:
+		return m, fmt.Errorf("subject and object are both %q", model.Clip(m.Subject))
+	case m.Predicate == vocab.Broader && !kinds:
+		return m, fmt.Errorf("broader relates two kinds, and %q or %q is not one", model.Clip(m.Subject), model.Clip(m.Object))
+	case !kinds && (!sp || !op):
+		return m, fmt.Errorf("%s relates two kinds or two predicates, and %q and %q are not", m.Predicate, model.Clip(m.Subject), model.Clip(m.Object))
+	}
+	return m, nil
+}
+
+// settingsRule resolves a rule's names and checks their types.
+func settingsRule(names *vocab.Names, reg *model.Registry, rs RuleSettings) (vocab.Mapping, error) {
+	m := vocab.Mapping{
+		ID: rs.ID, Version: rs.Version, Predicate: vocab.Derives, Justification: rs.Justification,
+		Rule: &vocab.Rule{Key: rs.Key, Guess: rs.Guess},
+	}
+	var err error
+	if m.Subject, err = names.Resolve(rs.Kind); err != nil {
+		return m, fmt.Errorf("kind: %w", err)
+	}
+	if m.Object, err = names.Resolve(rs.Relation); err != nil {
+		return m, fmt.Errorf("relation: %w", err)
+	}
+	if m.Rule.TargetKind, err = names.Resolve(rs.TargetKind); err != nil {
+		return m, fmt.Errorf("target_kind: %w", err)
+	}
+	p, ok := reg.Predicate(m.Object)
+	switch {
+	case !reg.Valid(model.Kind(m.Subject)):
+		return m, fmt.Errorf("kind %q is not a kind", model.Clip(m.Subject))
+	case !ok || !p.Relation:
+		return m, fmt.Errorf("relation %q is not a relation", model.Clip(m.Object))
+	case !reg.Valid(model.Kind(m.Rule.TargetKind)):
+		return m, fmt.Errorf("target_kind %q is not a kind", model.Clip(m.Rule.TargetKind))
+	case !reg.InDomain(p, model.Kind(m.Subject)) || !reg.InRange(p, model.Kind(m.Rule.TargetKind)):
+		return m, fmt.Errorf("relation %s does not go from %s to %s", m.Object, model.Clip(m.Subject), model.Clip(m.Rule.TargetKind))
+	case strings.TrimSpace(rs.Key) == "":
+		return m, errors.New("key is required: a template that renders the target's key")
+	}
+	return m, nil
 }
 
 // StoreSettings names the store (pkg/store): mem:// or

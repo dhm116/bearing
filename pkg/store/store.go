@@ -22,6 +22,7 @@ import (
 
 	"bearing.example/pkg/graph"
 	"bearing.example/pkg/model"
+	"bearing.example/pkg/vocab"
 )
 
 // Store is a backing data store: the graph and the event log on one
@@ -140,6 +141,21 @@ func (i *instrumented) SyncVocabulary(ctx context.Context, reg *model.Registry, 
 		return s.SyncVocabulary(ctx, reg, now)
 	}
 	return reg, nil
+}
+
+// PutMappings writes the settings' mappings to a backend that keeps them
+// (internal/duckstore). Others have nowhere to put them, so mappings are an
+// error rather than silently dropped.
+func (i *instrumented) PutMappings(ctx context.Context, ms []vocab.Mapping, now time.Time) error {
+	if s, ok := i.Store.(interface {
+		PutMappings(context.Context, []vocab.Mapping, time.Time) error
+	}); ok {
+		return s.PutMappings(ctx, ms, now)
+	}
+	if len(ms) > 0 {
+		return errors.New("store: put mappings: the store keeps no mappings")
+	}
+	return nil
 }
 
 // Graph implements Store.

@@ -28,6 +28,7 @@ import (
 	"bearing.example/pkg/server"
 	"bearing.example/pkg/store"
 	"bearing.example/pkg/telemetry"
+	"bearing.example/pkg/vocab"
 )
 
 // childPath is the only PATH an adapter gets.
@@ -116,6 +117,10 @@ func Assemble(ctx context.Context, s *Settings, env Env) (r *Running, err error)
 	if err != nil {
 		return nil, err
 	}
+	mappings, err := s.mappings(reg)
+	if err != nil {
+		return nil, err
+	}
 	active := activeKinds(log, reg, c, decls)
 	if err := checkCommands(s, os.Stat); err != nil {
 		return nil, err
@@ -163,7 +168,7 @@ func Assemble(ctx context.Context, s *Settings, env Env) (r *Running, err error)
 	}
 	// reg is the booted vocabulary: it decides which kinds are active. read
 	// adds the kinds config dropped, so stored facts of them still resolve.
-	read, err := syncVocabulary(ctx, st, reg, env.Clock.Now())
+	read, err := syncVocabulary(ctx, st, reg, mappings, env.Clock.Now())
 	if err != nil {
 		_ = st.Close()
 		return nil, err
@@ -289,27 +294,39 @@ func checkEmits(source string, emits []model.Kind, decl *modelv1alpha1.AdapterDe
 	return nil
 }
 
-// syncVocabulary writes the booted vocabulary to the store's term table in a
-// span, and returns the registry to read with. A store that keeps no table
-// returns reg. A vocabulary the stored one forbids stops the start with the
+// syncVocabulary writes the booted vocabulary to the store's term table, and
+// the settings' mappings to its mapping table, in a span, and returns the
+// registry to read with. A store that keeps no term table returns reg. A
+// vocabulary or mapping the stored one forbids stops the start with the
 // store's message.
-func syncVocabulary(ctx context.Context, st store.Store, reg *model.Registry, now time.Time) (*model.Registry, error) {
+func syncVocabulary(ctx context.Context, st store.Store, reg *model.Registry, mappings []vocab.Mapping, now time.Time) (*model.Registry, error) {
 	ctx, span := tracer.Start(ctx, "boot.sync_vocabulary")
 	defer span.End()
-	v, ok := st.(interface {
-		SyncVocabulary(context.Context, *model.Registry, time.Time) (*model.Registry, error)
-	})
-	if !ok {
-		return reg, nil
-	}
-	read, err := v.SyncVocabulary(ctx, reg, now)
-	if err != nil {
+	fail := func(err error) (*model.Registry, error) {
 		span.RecordError(err) // the caller reports it; the span only has to show it failed
 		span.SetStatus(codes.Error, "sync the vocabulary failed")
 		if errors.Is(err, store.ErrVocabularyChanged) {
 			return nil, fmt.Errorf("boot: vocabulary: %w", err)
 		}
 		return nil, fmt.Errorf("boot: sync the vocabulary: %w", err)
+	}
+	read := reg
+	if v, ok := st.(interface {
+		SyncVocabulary(context.Context, *model.Registry, time.Time) (*model.Registry, error)
+	}); ok {
+		var err error
+		if read, err = v.SyncVocabulary(ctx, reg, now); err != nil {
+			return fail(err)
+		}
+	}
+	// store.Open's wrapper always has PutMappings; it refuses mappings for a
+	// backend that keeps none.
+	if m, ok := st.(interface {
+		PutMappings(context.Context, []vocab.Mapping, time.Time) error
+	}); ok {
+		if err := m.PutMappings(ctx, mappings, now); err != nil {
+			return fail(err)
+		}
 	}
 	return read, nil
 }
