@@ -505,3 +505,21 @@ func TestSchemaPathsFollowRefsAndStopAtLoopsAndSwagger2Shapes(t *testing.T) {
 		t.Error("parseSpec accepted a spec that is not an object")
 	}
 }
+
+func TestAnEmbeddedReferenceFieldThatIsAListMakesNoRelation(t *testing.T) {
+	t.Parallel()
+	const ns = "io.test.reflist"
+	a, cfg, _ := svcRig(t, ns, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/services" {
+			writeBody(w, `{"data":[{"id":1,"owner":[{"id":"t1"},{"id":"t1"}]}]}`)
+			return
+		}
+		writeBody(w, `{"data":[]}`)
+	})
+	obs, _ := syncAll(t, a, cfg)
+	for _, o := range obs {
+		if n := len(o.GetData().GetRelations()); n != 0 {
+			t.Errorf("%s sent %d relations from a list under owner, want none: a reference names one object", o.GetData().GetEntity().GetKey(), n)
+		}
+	}
+}

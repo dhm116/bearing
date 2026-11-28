@@ -142,8 +142,10 @@ func (f *fetcher) get(ctx context.Context, r *route, u *url.URL) (*response, err
 	if r.pb.GetRequestBody() != "" {
 		body = strings.NewReader(r.pb.GetRequestBody())
 	}
-	// The method and the URL were checked above, so this cannot fail.
-	req, _ := http.NewRequestWithContext(ctx, r.method, u.String(), body)
+	req, err := http.NewRequestWithContext(ctx, r.method, u.String(), body)
+	if err != nil { // unreachable once the method and URL are checked above; kept so a hostile value can never leave req nil
+		return nil, &adapter.Error{Code: adapter.CodeInvalidParams, Message: "request: " + redactErr(err)}
+	}
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("User-Agent", "bearing-adapter-openapi/"+Version)
 	if r.pb.GetRequestBody() != "" {
