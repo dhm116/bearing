@@ -14,8 +14,8 @@ import (
 	"bearing.example/pkg/adapter"
 )
 
-// maxResponseBytes bounds one response.
-const maxResponseBytes = 64 << 20
+// defaultMaxResponse bounds one response.
+const defaultMaxResponse = 64 << 20
 
 // Violation reasons, which label the stopped-sync metric. They are a fixed
 // set: none carries text from a response.
@@ -71,6 +71,8 @@ type fetcher struct {
 	client *http.Client
 	token  string
 	now    func() time.Time
+	// maxBody bounds a response; zero means defaultMaxResponse.
+	maxBody int64
 }
 
 // newFetcher copies the client so the redirect rule applies to this adapter
@@ -82,8 +84,8 @@ func newFetcher(base *url.URL, hc *http.Client, token string, now func() time.Ti
 		if len(via) >= 10 {
 			return errors.New("stopped after 10 redirects")
 		}
-		if err := f.checkURL(req.URL); err != nil {
-			return err
+		if v := f.checkURL(req.URL); v != nil {
+			return v
 		}
 		return checkMethod(req.Method, via[0].Method == http.MethodPost)
 	}
@@ -108,7 +110,7 @@ func checkMethod(method string, namedPost bool) error {
 // checkURL refuses a URL that is not on the base URL's origin: another
 // scheme, host or port, or any userinfo. An https base URL never meets http,
 // which gets its own reason.
-func (f *fetcher) checkURL(u *url.URL) error {
+func (f *fetcher) checkURL(u *url.URL) *violation {
 	switch {
 	case f.base.Scheme == "https" && u.Scheme == "http":
 		return &violation{reason: reasonDowngrade, url: redact(u.String())}
@@ -130,8 +132,8 @@ type response struct {
 // get sends one request. The token goes only to the base URL's origin, and u
 // is checked first, so another host gets neither a request nor a token.
 func (f *fetcher) get(ctx context.Context, r *route, u *url.URL) (*response, error) {
-	if err := f.checkURL(u); err != nil {
-		return nil, err
+	if v := f.checkURL(u); v != nil {
+		return nil, v
 	}
 	if err := checkMethod(r.method, r.named); err != nil {
 		return nil, err
@@ -140,10 +142,8 @@ func (f *fetcher) get(ctx context.Context, r *route, u *url.URL) (*response, err
 	if r.pb.GetRequestBody() != "" {
 		body = strings.NewReader(r.pb.GetRequestBody())
 	}
-	req, err := http.NewRequestWithContext(ctx, r.method, u.String(), body)
-	if err != nil {
-		return nil, &adapter.Error{Code: adapter.CodeInvalidParams, Message: "request: " + redactErr(err)}
-	}
+	// The method and the URL were checked above, so this cannot fail.
+	req, _ := http.NewRequestWithContext(ctx, r.method, u.String(), body)
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("User-Agent", "bearing-adapter-openapi/"+Version)
 	if r.pb.GetRequestBody() != "" {
@@ -162,12 +162,16 @@ func (f *fetcher) get(ctx context.Context, r *route, u *url.URL) (*response, err
 		return nil, &adapter.Error{Code: adapter.CodeUpstream, Message: "request: " + redactErr(err)}
 	}
 	defer func() { _ = resp.Body.Close() }() // only read
-	b, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes+1))
+	limit := f.maxBody
+	if limit == 0 {
+		limit = defaultMaxResponse
+	}
+	b, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
 	if err != nil {
 		return nil, &adapter.Error{Code: adapter.CodeUpstream, Message: "read response: " + redactErr(err)}
 	}
-	if len(b) > maxResponseBytes {
-		return nil, &adapter.Error{Code: adapter.CodeUpstream, Message: fmt.Sprintf("response is larger than %d bytes", maxResponseBytes)}
+	if int64(len(b)) > limit {
+		return nil, &adapter.Error{Code: adapter.CodeUpstream, Message: fmt.Sprintf("response is larger than %d bytes", limit)}
 	}
 	if resp.StatusCode != http.StatusOK {
 		// The body is not echoed: it is the source's text.

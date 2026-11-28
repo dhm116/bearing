@@ -112,3 +112,30 @@ func TestReadDirRefusesAnOversizeFile(t *testing.T) {
 		t.Fatal("ReadDir accepted a spec.lock over its size limit")
 	}
 }
+
+func TestReadDirRefusesAFileThatIsNotRegular(t *testing.T) {
+	t.Parallel()
+	dir := writeDir(t, "source: x\nsha256: "+sum(specJSON)+"\n")
+	path := filepath.Join(dir, spec.SpecFile)
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := spec.ReadDir(dir); err == nil || !strings.Contains(err.Error(), path) {
+		t.Errorf("ReadDir with a directory for spec.json = %v, want one naming %s", err, path)
+	}
+}
+
+func TestVerifyNamesTheLockFileWhenItIsMalformedAndEmbeddedFilesByNameAlone(t *testing.T) {
+	t.Parallel()
+	f := spec.Files{Lock: []byte("sha256: zz\nsource: x\n"), Spec: []byte(specJSON)}
+	if _, err := f.Verify(); err == nil || !strings.Contains(err.Error(), "spec.lock") || strings.Contains(err.Error(), "/") {
+		t.Errorf("Verify = %v, want spec.lock named with no directory", err)
+	}
+	f.Lock = []byte("source: x\nsha256: " + sum("other") + "\n")
+	if _, err := f.Verify(); err == nil || !strings.Contains(err.Error(), "spec.json has sha256") {
+		t.Errorf("Verify = %v, want spec.json named alone", err)
+	}
+}

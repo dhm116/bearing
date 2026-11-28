@@ -245,9 +245,8 @@ func convert(f *field, v any) (*structpb.Value, bool) {
 		if hasObject(v) && !hasReason(f.reason) {
 			return nil, false // a whole map, or a list of objects, needs a reason
 		}
-		if sv, err := structpb.NewValue(v); err == nil {
-			return sv, true
-		}
+		sv, err := structpb.NewValue(v) // v came from JSON, so this cannot fail
+		return sv, err == nil
 	}
 	return nil, false
 }
@@ -313,7 +312,6 @@ func validValue(f *field, sv *structpb.Value) bool {
 // dependency questions as fact (ADR 2).
 func (a *Adapter) relations(rf *ref, cfg *Config, item map[string]any, b *built, sp schemaPaths) []*modelv1alpha1.Relation {
 	var out []*modelv1alpha1.Relation
-	seen := map[string]bool{}
 	for _, v := range rf.field.get(item) {
 		if !rf.embedded {
 			b.dropped[sp.label(rf.field.keys())]++
@@ -328,10 +326,6 @@ func (a *Adapter) relations(rf *ref, cfg *Config, item map[string]any, b *built,
 			continue // an object without the target's key is not a reference
 		}
 		to := string(model.NewKey(a.m.keyNS, rf.target.keyType, id))
-		if seen[to] {
-			continue
-		}
-		seen[to] = true
 		out = append(out, &modelv1alpha1.Relation{Type: rf.full, End: &modelv1alpha1.Relation_To{To: to}})
 	}
 	return out

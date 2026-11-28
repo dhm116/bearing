@@ -13,6 +13,7 @@ package main
 
 import (
 	"fmt"
+	"io"
 	"os"
 
 	"bearing.example/adapters/openapi"
@@ -24,12 +25,19 @@ import (
 const EnvMappingDir = "BEARING_ADAPTER_MAPPING_DIR"
 
 func main() {
-	a, err := open(os.Getenv)
+	os.Exit(run(os.Getenv, os.Stderr, adapter.Main))
+}
+
+// run opens the adapter directory and serves it with serve, and returns the
+// exit code. A directory that cannot be opened is reported on stderr, since
+// telemetry is not set up yet.
+func run(getenv func(string) string, stderr io.Writer, serve func(name, version string, a adapter.Adapter) int) int {
+	a, err := open(getenv)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "bearing-adapter-openapi:", err)
-		os.Exit(1)
+		_, _ = fmt.Fprintln(stderr, "bearing-adapter-openapi:", err) // nowhere else to report
+		return 1
 	}
-	os.Exit(adapter.Main("bearing-adapter-openapi", openapi.Version, a))
+	return serve("bearing-adapter-openapi", openapi.Version, a)
 }
 
 // open reads the adapter directory the environment names.

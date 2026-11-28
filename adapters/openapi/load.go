@@ -17,9 +17,6 @@ import (
 	configv1alpha1 "bearing.example/gen/go/bearing/config/v1alpha1"
 )
 
-// maxYAMLDepth bounds nesting, so a deep document cannot exhaust the stack.
-const maxYAMLDepth = 32
-
 // LoadError is a mistake in a mapping file, with where it is.
 type LoadError struct {
 	File string
@@ -55,7 +52,7 @@ func ParseMapping(file string, data []byte) (*configv1alpha1.AdapterMapping, err
 	}
 	m := &configv1alpha1.AdapterMapping{}
 	w := walker{file: file}
-	tree, err := w.message(doc.Content[0], m.ProtoReflect().Descriptor(), 0)
+	tree, err := w.message(doc.Content[0], m.ProtoReflect().Descriptor())
 	if err != nil {
 		return nil, err
 	}
@@ -79,10 +76,7 @@ func (w walker) fail(n *yaml.Node, format string, args ...any) error {
 	return &LoadError{File: w.file, Line: n.Line, Col: n.Column, Msg: fmt.Sprintf(format, args...)}
 }
 
-func (w walker) message(n *yaml.Node, md protoreflect.MessageDescriptor, depth int) (map[string]any, error) {
-	if depth > maxYAMLDepth {
-		return nil, w.fail(n, "nested more than %d levels", maxYAMLDepth)
-	}
+func (w walker) message(n *yaml.Node, md protoreflect.MessageDescriptor) (map[string]any, error) {
 	if n.Kind != yaml.MappingNode {
 		return nil, w.fail(n, "%s wants a mapping of fields", md.Name())
 	}
@@ -106,7 +100,7 @@ func (w walker) message(n *yaml.Node, md protoreflect.MessageDescriptor, depth i
 		if v.Kind == yaml.ScalarNode && v.Tag == "!!null" {
 			continue // an empty value is an unset field
 		}
-		val, err := w.field(v, fd, depth)
+		val, err := w.field(v, fd)
 		if err != nil {
 			return nil, err
 		}
@@ -115,7 +109,7 @@ func (w walker) message(n *yaml.Node, md protoreflect.MessageDescriptor, depth i
 	return out, nil
 }
 
-func (w walker) field(n *yaml.Node, fd protoreflect.FieldDescriptor, depth int) (any, error) {
+func (w walker) field(n *yaml.Node, fd protoreflect.FieldDescriptor) (any, error) {
 	if n.Anchor != "" || n.Kind == yaml.AliasNode {
 		return nil, w.fail(n, "anchors and aliases are not allowed")
 	}
@@ -133,7 +127,7 @@ func (w walker) field(n *yaml.Node, fd protoreflect.FieldDescriptor, depth int) 
 			if _, dup := out[k.Value]; dup {
 				return nil, w.fail(k, "key %q is set twice", k.Value)
 			}
-			v, err := w.single(n.Content[i+1], fd.MapValue(), depth+1)
+			v, err := w.single(n.Content[i+1], fd.MapValue())
 			if err != nil {
 				return nil, err
 			}
@@ -146,7 +140,7 @@ func (w walker) field(n *yaml.Node, fd protoreflect.FieldDescriptor, depth int) 
 		}
 		out := make([]any, 0, len(n.Content))
 		for _, c := range n.Content {
-			v, err := w.single(c, fd, depth+1)
+			v, err := w.single(c, fd)
 			if err != nil {
 				return nil, err
 			}
@@ -154,16 +148,16 @@ func (w walker) field(n *yaml.Node, fd protoreflect.FieldDescriptor, depth int) 
 		}
 		return out, nil
 	}
-	return w.single(n, fd, depth+1)
+	return w.single(n, fd)
 }
 
 // single checks one value of fd's element type.
-func (w walker) single(n *yaml.Node, fd protoreflect.FieldDescriptor, depth int) (any, error) {
+func (w walker) single(n *yaml.Node, fd protoreflect.FieldDescriptor) (any, error) {
 	if n.Kind == yaml.AliasNode || n.Anchor != "" {
 		return nil, w.fail(n, "anchors and aliases are not allowed")
 	}
 	if fd.Kind() == protoreflect.MessageKind {
-		return w.message(n, fd.Message(), depth)
+		return w.message(n, fd.Message())
 	}
 	if n.Kind != yaml.ScalarNode {
 		return nil, w.fail(n, "%s wants a single value", fd.Name())
@@ -174,11 +168,6 @@ func (w walker) single(n *yaml.Node, fd protoreflect.FieldDescriptor, depth int)
 			return nil, w.fail(n, "%s wants text; quote %q", fd.Name(), n.Value)
 		}
 		return n.Value, nil
-	case protoreflect.BoolKind:
-		if n.Tag != "!!bool" {
-			return nil, w.fail(n, "%s wants true or false, not %q", fd.Name(), n.Value)
-		}
-		return n.Value == "true", nil
 	case protoreflect.EnumKind:
 		return w.enum(n, fd)
 	case protoreflect.Int32Kind, protoreflect.Int64Kind, protoreflect.Uint32Kind, protoreflect.Uint64Kind:

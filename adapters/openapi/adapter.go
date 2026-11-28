@@ -89,6 +89,8 @@ type Adapter struct {
 	m    *mapping
 	spec *specDoc
 	mw   map[string][]Middleware
+	// maxBody bounds a response; zero means 64 MiB. Tests lower it.
+	maxBody int64
 }
 
 var _ adapter.Adapter = (*Adapter)(nil)
@@ -319,6 +321,7 @@ func (a *Adapter) Sync(ctx context.Context, p adapter.SyncParams) (res adapter.S
 			span.End()
 		}()
 		f := newFetcher(base, a.HTTP, a.token(cfg), a.Now)
+		f.maxBody = a.maxBody
 		obs, err = a.page(ctx, f, cfg, base, &cur, k, r, pl)
 		if err != nil {
 			return adapter.SyncResult{}, err
@@ -364,6 +367,11 @@ func (a *Adapter) page(ctx context.Context, f *fetcher, cfg *Config, base *url.U
 	}
 	u, err := a.requestURL(base, r, cs[cur.C], cur.Next)
 	if err != nil {
+		var v *violation
+		if errors.As(err, &v) {
+			a.stop(ctx, k, cur, v)
+			return nil, nil
+		}
 		return nil, err
 	}
 	resp, err := f.get(ctx, r, u)
@@ -407,14 +415,10 @@ func (a *Adapter) page(ctx context.Context, f *fetcher, cfg *Config, base *url.U
 	for label, n := range dropped {
 		fieldsDropped.Add(ctx, int64(n), metric.WithAttributes(attrKind.String(k.full), attrField.String(label)))
 	}
-	next, err := nextPage(f, r, u, body, resp)
-	if err != nil {
-		var v *violation
-		if errors.As(err, &v) {
-			a.stop(ctx, k, cur, v)
-			return obs, nil
-		}
-		return nil, err
+	next, v := nextPage(f, r, u, body, resp)
+	if v != nil {
+		a.stop(ctx, k, cur, v)
+		return obs, nil
 	}
 	if h := pageHash(next); next == "" || slices.Contains(cur.Seen, h) {
 		cur.C, cur.Next, cur.Seen = cur.C+1, "", nil
@@ -530,7 +534,7 @@ func (a *Adapter) requestURL(base *url.URL, r *route, vals map[string]string, ne
 // nextPage returns the token or URL of the next page, "" for the last. A URL
 // is resolved against the page's own and checked here, so a link to another
 // origin stops the sync before it is ever stored in a cursor.
-func nextPage(f *fetcher, r *route, from *url.URL, body any, resp *response) (string, error) {
+func nextPage(f *fetcher, r *route, from *url.URL, body any, resp *response) (string, *violation) {
 	var ref string
 	switch r.paging.GetStyle() {
 	case configv1alpha1.PagingStyle_PAGING_STYLE_LINK_HEADER:
@@ -547,8 +551,8 @@ func nextPage(f *fetcher, r *route, from *url.URL, body any, resp *response) (st
 	if err != nil {
 		return "", &violation{reason: reasonOrigin, url: "(unparsable URL)"}
 	}
-	if err := f.checkURL(u); err != nil {
-		return "", err
+	if v := f.checkURL(u); v != nil {
+		return "", v
 	}
 	return u.String(), nil
 }
