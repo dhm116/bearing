@@ -59,7 +59,7 @@ func putMapping(ctx context.Context, tx *sql.Tx, m vocab.Mapping, now time.Time)
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO mapping (id, version, subject, predicate, object, target_kind, key_template, guess,
 		status, author, justification, valid_from) VALUES (?, ?, ?, ?, ?, nullif(?, ''), nullif(?, ''), ?, 'asserted', ?, ?, ?)`,
-		m.ID, m.Version, m.Subject, string(m.Predicate), m.Object, r.Kind, r.Key, r.Guess, m.Author, m.Justification, now); err != nil {
+		m.ID, m.Version, m.Subject, string(m.Predicate), m.Object, r.TargetKind, r.Key, r.Guess, m.Author, m.Justification, now); err != nil {
 		return fmt.Errorf("insert: %w", err)
 	}
 	return nil
@@ -79,7 +79,7 @@ func newestMapping(ctx context.Context, tx *sql.Tx, id string) (vocab.Mapping, e
 	}
 	m.Predicate = vocab.MappingPredicate(pred)
 	if m.Predicate == vocab.Derives {
-		m.Rule = &vocab.Rule{Kind: kind.String, Key: key.String, Guess: guess}
+		m.Rule = &vocab.Rule{TargetKind: kind.String, Key: key.String, Guess: guess}
 	}
 	return m, nil
 }

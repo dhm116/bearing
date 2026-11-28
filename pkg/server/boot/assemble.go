@@ -319,17 +319,14 @@ func syncVocabulary(ctx context.Context, st store.Store, reg *model.Registry, ma
 			return fail(err)
 		}
 	}
-	m, ok := st.(interface {
+	// store.Open's wrapper always has PutMappings; it refuses mappings for a
+	// backend that keeps none.
+	if m, ok := st.(interface {
 		PutMappings(context.Context, []vocab.Mapping, time.Time) error
-	})
-	if !ok {
-		if len(mappings) > 0 {
-			return fail(errors.New("the store keeps no mappings, and the settings hold some"))
+	}); ok {
+		if err := m.PutMappings(ctx, mappings, now); err != nil {
+			return fail(err)
 		}
-		return read, nil
-	}
-	if err := m.PutMappings(ctx, mappings, now); err != nil {
-		return fail(err)
 	}
 	return read, nil
 }

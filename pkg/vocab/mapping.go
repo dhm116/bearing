@@ -29,10 +29,10 @@ type Mapping struct {
 }
 
 // Rule is what a derives rule makes from an observation of its subject: a
-// relation to the record of Kind whose key Key renders.
+// relation to the record of TargetKind whose key Key renders.
 type Rule struct {
-	// Kind is a stored kind name.
-	Kind string
+	// TargetKind is a stored kind name.
+	TargetKind string
 	// Key is a Go template over the observation's fields.
 	Key string
 	// Guess marks a rule that guesses: its facts are only proposed (ADR 2).

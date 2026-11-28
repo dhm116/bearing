@@ -3,7 +3,7 @@
 -- statement is idempotent.
 CREATE TABLE IF NOT EXISTS mapping (
     id            VARCHAR NOT NULL,
-    version       INTEGER NOT NULL,
+    version       BIGINT NOT NULL,    -- Go int
     subject       VARCHAR NOT NULL,   -- a stored term name
     predicate     VARCHAR NOT NULL,   -- broader, exact_match, close_match or derives
     object        VARCHAR NOT NULL,   -- a stored term name; for derives, the relation it makes

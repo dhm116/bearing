@@ -200,7 +200,7 @@ func settingsRule(names *vocab.Names, reg *model.Registry, rs RuleSettings) (voc
 	if m.Object, err = names.Resolve(rs.Relation); err != nil {
 		return m, fmt.Errorf("relation: %w", err)
 	}
-	if m.Rule.Kind, err = names.Resolve(rs.TargetKind); err != nil {
+	if m.Rule.TargetKind, err = names.Resolve(rs.TargetKind); err != nil {
 		return m, fmt.Errorf("target_kind: %w", err)
 	}
 	p, ok := reg.Predicate(m.Object)
@@ -209,10 +209,10 @@ func settingsRule(names *vocab.Names, reg *model.Registry, rs RuleSettings) (voc
 		return m, fmt.Errorf("kind %q is not a kind", model.Clip(m.Subject))
 	case !ok || !p.Relation:
 		return m, fmt.Errorf("relation %q is not a relation", model.Clip(m.Object))
-	case !reg.Valid(model.Kind(m.Rule.Kind)):
-		return m, fmt.Errorf("target_kind %q is not a kind", model.Clip(m.Rule.Kind))
-	case !reg.InDomain(p, model.Kind(m.Subject)) || !reg.InRange(p, model.Kind(m.Rule.Kind)):
-		return m, fmt.Errorf("relation %s does not go from %s to %s", m.Object, model.Clip(m.Subject), model.Clip(m.Rule.Kind))
+	case !reg.Valid(model.Kind(m.Rule.TargetKind)):
+		return m, fmt.Errorf("target_kind %q is not a kind", model.Clip(m.Rule.TargetKind))
+	case !reg.InDomain(p, model.Kind(m.Subject)) || !reg.InRange(p, model.Kind(m.Rule.TargetKind)):
+		return m, fmt.Errorf("relation %s does not go from %s to %s", m.Object, model.Clip(m.Subject), model.Clip(m.Rule.TargetKind))
 	case strings.TrimSpace(rs.Key) == "":
 		return m, errors.New("key is required: a template that renders the target's key")
 	}

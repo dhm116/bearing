@@ -374,7 +374,10 @@ active-kind checks. See [ADR 10](adr/0010-configured-namespaced-kinds.md).
 `broader` between two kinds, `exact_match` or `close_match` between two
 kinds or two predicates. A rule says how to make a relation from each
 observation of a kind: `key` is a Go template that renders the key of the
-record the relation points at. Names are written as in `entity_kinds`.
+record the relation points at. A rule with `"guess": true` guesses, so
+its facts are only proposed ([ADR 2](adr/0002-facts-carry-provenance.md)).
+Names are written as in `entity_kinds`; the example's mapping uses the
+`io.k8s:Service` kind added in the previous section.
 
 ```json
 {
@@ -398,7 +401,7 @@ To change an entry, raise its `version`: the new version replaces the old
 from that start on, and the old one stays on record with the time it ended.
 Editing an entry without raising its version, or lowering a version, stops
 the start and names the entry. An `id` names one entry across mappings and
-rules.
+rules. Removing an entry records nothing yet; ending it comes with stream M.
 
 For now the server only records mappings and rules: answers don't read them
 yet.

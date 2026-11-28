@@ -58,7 +58,7 @@ func broader(version int, object string) vocab.Mapping {
 func teamRule(version int, key string) vocab.Mapping {
 	return vocab.Mapping{
 		ID: "team-label", Version: version, Subject: "Component", Predicate: vocab.Derives, Object: "owned_by",
-		Rule: &vocab.Rule{Kind: "Team", Key: key}, Author: "settings", Justification: "the team label names the owner",
+		Rule: &vocab.Rule{TargetKind: "Team", Key: key}, Author: "settings", Justification: "the team label names the owner",
 	}
 }
 
@@ -108,7 +108,7 @@ func TestPutMappingsSupersedesAnOldVersionWithANewOne(t *testing.T) {
 func TestPutMappingsRefusesAnEditWithoutANewVersion(t *testing.T) {
 	t.Parallel()
 	guessing := teamRule(1, "{{ .team }}")
-	guessing.Rule = &vocab.Rule{Kind: "Team", Key: "{{ .team }}", Guess: true}
+	guessing.Rule = &vocab.Rule{TargetKind: "Team", Key: "{{ .team }}", Guess: true}
 	reworded := broader(1, "Component")
 	reworded.Justification = "reworded"
 	for _, tt := range []struct {
@@ -140,5 +140,16 @@ func TestPutMappingsRefusesAnEditWithoutANewVersion(t *testing.T) {
 				t.Errorf("the batch's other mapping: got %v, want no rows", got)
 			}
 		})
+	}
+}
+
+func TestPutMappingsKeepsAVersionBeyondThirtyTwoBits(t *testing.T) {
+	t.Parallel()
+	s := ingestStore(t)
+	const big = 3000000000
+	putOK(t, s, 1, broader(big, "Component"))
+	putOK(t, s, 2, broader(big, "Component")) // found again: compared at full width
+	if got, want := mappingRows(t, s, "svc-is-component"), []mappingRow{{big, "1m0s", "-"}}; !reflect.DeepEqual(got, want) {
+		t.Errorf("got %v, want %v", got, want)
 	}
 }

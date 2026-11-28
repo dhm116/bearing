@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"bearing.example/internal/testkit"
-	"bearing.example/pkg/model"
 	"bearing.example/pkg/store"
 	"bearing.example/pkg/vocab"
 )
@@ -41,7 +40,7 @@ func TestSettingsMappingsResolveNamesAndMarkTheSettingsAsAuthor(t *testing.T) {
 	want := []vocab.Mapping{
 		{ID: "svc-is-component", Version: 1, Subject: "io.k8s:Service", Predicate: vocab.Broader, Object: "Component", Author: "settings", Justification: "a Service fronts a component"},
 		{ID: "ip-is-name", Version: 1, Subject: "cluster_ip", Predicate: vocab.CloseMatch, Object: "name", Author: "settings", Justification: "j"},
-		{ID: "team-topic", Version: 2, Subject: "Repository", Predicate: vocab.Derives, Object: "owned_by", Rule: &vocab.Rule{Kind: "Team", Key: "{{ .team }}"}, Author: "settings", Justification: "the team- topic names the owner"},
+		{ID: "team-topic", Version: 2, Subject: "Repository", Predicate: vocab.Derives, Object: "owned_by", Rule: &vocab.Rule{TargetKind: "Team", Key: "{{ .team }}"}, Author: "settings", Justification: "the team- topic names the owner"},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got %+v\nwant %+v", got, want)
@@ -170,13 +169,5 @@ func TestAssembleLoadsSettingsMappingsAndSupersedesANewVersion(t *testing.T) {
 	err = boot(4, svcBroader(2, "Component"), teamRule(1, "{{ .team }}"))
 	if !errors.Is(err, store.ErrVocabularyChanged) || !strings.Contains(err.Error(), "svc-is-component@2") {
 		t.Errorf("got %v, want a refusal naming svc-is-component@2", err)
-	}
-}
-
-func TestSyncVocabularyRefusesMappingsAStoreCannotKeep(t *testing.T) {
-	t.Parallel()
-	_, err := syncVocabulary(t.Context(), noRegistryStore{}, model.Core(), []vocab.Mapping{{ID: "m"}}, time.Unix(0, 0))
-	if err == nil || !strings.Contains(err.Error(), "keeps no mappings") {
-		t.Errorf("got %v, want a refusal", err)
 	}
 }
