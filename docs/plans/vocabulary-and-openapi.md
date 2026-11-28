@@ -255,6 +255,10 @@ Each is a test that fails if the rule breaks.
   - GitHub and authentik emit only their own terms.
   - `Describe` publishes the generic adapter's `Module()` and
     `Suggestions()`.
+  - The generic adapter's observations ingest unchanged: namespaced attribute
+    and relation names validate on the host, and
+    `adapters/openapi/store_test.go` drops `bare` and keeps entity
+    attributes. No demo of the generic adapter before A.
   - The five questions still answer from the demo's mappings and rules,
     in `internal/e2e` and in the Compose demo.
   - Adapter-declared predicates move from bare names in core to their adapter's namespace.
@@ -289,6 +293,7 @@ Each is a test that fails if the rule breaks.
     `spec.json`.
   - The generic adapter's five answers match the hand-written adapter's
     golden, recorded after A merges and before the switch.
+  - A dependency removed from a workload's env closes on the next sync.
   - Workloads are keyed by kind, so a Deployment and a StatefulSet with the
     same name stay two records.
   - The hand-written adapter is then deleted.

@@ -108,7 +108,14 @@ func clockFrom(a *Adapter, start time.Time) {
 func TestTheMinimalViewDoesNotCloseWhatTheFullViewSaidInTheStore(t *testing.T) {
 	t.Parallel()
 	const ns = "io.test.snap"
-	a, cfg, _ := svcRig(t, ns, svcHandler)
+	var ownerless atomic.Bool
+	a, cfg, _ := svcRig(t, ns, func(w http.ResponseWriter, r *http.Request) {
+		if ownerless.Load() && r.URL.Path == "/services" { // the second sync: service 1 lost its owner
+			writeBody(w, `{"data":[{"id":1,"name":"api"},{"id":4,"name":"both","owner":{"id":"t1"}}]}`)
+			return
+		}
+		svcHandler(w, r)
+	})
 	clockFrom(a, time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC))
 	s := storeFor(t, a.Module())
 	obs, _ := syncAll(t, a, cfg)
@@ -121,6 +128,18 @@ func TestTheMinimalViewDoesNotCloseWhatTheFullViewSaidInTheStore(t *testing.T) {
 	// owner field, so says nothing about it and closes nothing.
 	if got := openFacts(t, s, "owner"); got != 2 {
 		t.Errorf("open owner facts = %d, want 2: the minimal view must not close the full view's", got)
+	}
+
+	// The full view's snapshot does close: a second sync where service 1 has
+	// no owner ends that fact and leaves service 4's. If no route sent a
+	// snapshot, both would stay open and this would fail.
+	ownerless.Store(true)
+	obs2, _ := syncAll(t, a, cfg)
+	for _, o := range obs2 {
+		ingest(t, s, ns, nil, time.Time{}, o)
+	}
+	if got := openFacts(t, s, "owner"); got != 1 {
+		t.Errorf("open owner facts after service 1 lost its owner = %d, want 1", got)
 	}
 }
 

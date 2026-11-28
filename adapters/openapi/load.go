@@ -116,6 +116,9 @@ func (w walker) message(n *yaml.Node, md protoreflect.MessageDescriptor, depth i
 }
 
 func (w walker) field(n *yaml.Node, fd protoreflect.FieldDescriptor, depth int) (any, error) {
+	if n.Anchor != "" || n.Kind == yaml.AliasNode {
+		return nil, w.fail(n, "anchors and aliases are not allowed")
+	}
 	switch {
 	case fd.IsMap():
 		if n.Kind != yaml.MappingNode {
@@ -124,8 +127,8 @@ func (w walker) field(n *yaml.Node, fd protoreflect.FieldDescriptor, depth int) 
 		out := map[string]any{}
 		for i := 0; i+1 < len(n.Content); i += 2 {
 			k := n.Content[i]
-			if k.Kind != yaml.ScalarNode {
-				return nil, w.fail(k, "a key must be plain text")
+			if k.Kind != yaml.ScalarNode || k.Anchor != "" {
+				return nil, w.fail(k, "a key must be plain text, with no anchor")
 			}
 			if _, dup := out[k.Value]; dup {
 				return nil, w.fail(k, "key %q is set twice", k.Value)

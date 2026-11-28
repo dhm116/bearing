@@ -491,10 +491,26 @@ Each entry:
 - **Impact:** the sync fails with a cursor-too-large error; none of the data is wrong.
 - **Proposed fix:** keep the values in host state, or take the parameter from `params` in the Source's settings.
 
-## Relations a handler declares are left out of the view snapshot (generic OpenAPI adapter)
+## Relations a handler declares are never closed by snapshot (generic OpenAPI adapter)
 
-- **Found in:** PR 344 review, round 1
+- **Found in:** PR 344 review
 - **Area:** `adapters/openapi`, snapshots
-- **Example:** `depends_on` is declared for middleware (a reference with no field). The mapping cannot say which views a handler reads it from, so the observation's snapshot does not list it.
-- **Impact:** a middleware relation that stops being sent is not closed by snapshot, only by a complete sync of the kind.
-- **Proposed fix:** let a reference with no field name the views (routes) it is read from.
+- **Example:** `depends_on` is declared for middleware (a reference with no field), and a workload's env no longer names a Service. The mapping cannot say which views a handler reads it from, so no snapshot lists it. A complete sync closes only facts whose subject or object went unobserved, so the removed `depends_on` stays open while the workload is still listed.
+- **Impact:** a middleware relation that stops being sent stays open until its subject or object disappears.
+- **Proposed fix:** let a reference with no field name the views (routes) it is read from, and snapshot it there.
+
+## cursor.Seen grows with every page (generic OpenAPI adapter)
+
+- **Found in:** PR 344 review, round 2
+- **Area:** `adapters/openapi` paging guard
+- **Example:** `Seen` holds 16 hex characters per page of the current route, so about 60,000 pages reach the 1 MiB cursor cap.
+- **Impact:** the sync fails with a cursor error; it fails safe, and no list that large is expected.
+- **Proposed fix:** keep the last N hashes, or add a `page_limit` stop reason.
+
+## A route whose view is missing from the pinned spec gets no snapshot (generic OpenAPI adapter)
+
+- **Found in:** PR 344 review, round 2
+- **Area:** `adapters/openapi` snapshots
+- **Example:** a trimmed `spec.json` without `/services`: the route describes no fields, so its observations carry no snapshot and a removed relation is never closed.
+- **Impact:** stale relations, quietly. `check` (stream I) should catch it.
+- **Proposed fix:** `New` fails when a reference's field is in none of its kind's views.

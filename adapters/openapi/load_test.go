@@ -46,6 +46,8 @@ func TestParseMappingRefusesWhatTheDescriptorDoesNotAllowWithFileAndLine(t *test
 		{"a mapping where text goes", strings.Replace(loadHead, "key_namespace: t", "key_namespace: {a: b}", 1) + loadKind, 8, "wants a single value"},
 		{"a value that is not a method", loadHead + strings.Replace(loadKind, "- path: /things", "- method: delete\n          path: /things", 1), 12, "is not one of get, query, post"},
 		{"a field set twice", loadHead + "  version: 0.2.0\n" + loadKind, 9, "set twice"},
+		{"an anchored list", loadHead + strings.Replace(loadKind, "  kinds:", "  kinds: &f", 1), 9, "anchors and aliases"},
+		{"an anchored map key", strings.Replace(loadHead, "  name: t\n", "  name: t\n  labels:\n    &k a: b\n", 1) + loadKind, 6, "no anchor"},
 		{"an anchored key", strings.Replace(loadHead, "  version:", "  &x version:", 1) + loadKind, 7, "plain text, with no anchor"},
 		{"an alias", strings.Replace(loadHead, "key_namespace: t", "key_namespace: &x t", 1) + loadKind, 8, "anchors and aliases"},
 	} {
