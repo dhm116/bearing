@@ -1,0 +1,104 @@
+{
+  "$defs": {
+    "bearing.config.v1alpha1.Field.schema.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "description": "Field is one attribute to emit. Listing is per leaf: a map is listed key by\n key, as in \"metadata.labels.team\". A segment that holds a dot is written\n with a backslash, \"metadata.annotations.github\\.com/project-slug\", and\n \"[]\" after a segment reads each element of a list.",
+      "properties": {
+        "cardinality": {
+          "anyOf": [
+            {
+              "pattern": "^CARDINALITY_UNSPECIFIED$",
+              "type": "string"
+            },
+            {
+              "enum": [
+                "CARDINALITY_ONE",
+                "CARDINALITY_MANY"
+              ],
+              "type": "string"
+            },
+            {
+              "maximum": 2147483647,
+              "minimum": -2147483648,
+              "type": "integer"
+            }
+          ],
+          "default": 0,
+          "description": "Default: one value.",
+          "title": "Cardinality"
+        },
+        "conflict": {
+          "anyOf": [
+            {
+              "pattern": "^CONFLICT_POLICY_UNSPECIFIED$",
+              "type": "string"
+            },
+            {
+              "enum": [
+                "CONFLICT_POLICY_NONE",
+                "CONFLICT_POLICY_ONE",
+                "CONFLICT_POLICY_SET"
+              ],
+              "type": "string"
+            },
+            {
+              "maximum": 2147483647,
+              "minimum": -2147483648,
+              "type": "integer"
+            }
+          ],
+          "default": 0,
+          "description": "Default: one value wins.",
+          "title": "Conflict Policy"
+        },
+        "name": {
+          "default": "",
+          "description": "The attribute's name in the namespace: lowercase letters, digits and \"_\".\n Default: the path's segments, joined with \"_\".",
+          "type": "string"
+        },
+        "path": {
+          "default": "",
+          "description": "The path in the item. Empty: declared for middleware to fill in, and then\n name is required.",
+          "type": "string"
+        },
+        "reason": {
+          "default": "",
+          "description": "Why this field is safe to send, when it needs one: a path that names a\n whole map or list of objects, or a name that looks secret. Empty and\n TODO count as missing.",
+          "type": "string"
+        },
+        "type": {
+          "anyOf": [
+            {
+              "pattern": "^VALUE_TYPE_UNSPECIFIED$",
+              "type": "string"
+            },
+            {
+              "enum": [
+                "VALUE_TYPE_STRING",
+                "VALUE_TYPE_FLOAT",
+                "VALUE_TYPE_BOOL",
+                "VALUE_TYPE_TIME",
+                "VALUE_TYPE_JSON"
+              ],
+              "type": "string"
+            },
+            {
+              "maximum": 2147483647,
+              "minimum": -2147483648,
+              "type": "integer"
+            }
+          ],
+          "default": 0,
+          "description": "Default: a string.",
+          "title": "Value Type"
+        }
+      },
+      "title": "Field",
+      "type": "object"
+    }
+  },
+  "$id": "bearing.config.v1alpha1.Field.schema.bundle.json",
+  "$ref": "#/$defs/bearing.config.v1alpha1.Field.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}

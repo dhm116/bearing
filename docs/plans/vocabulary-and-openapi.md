@@ -199,6 +199,8 @@ Each is a test that fails if the rule breaks.
   - The Sprig subset is copied, with its licence, and its list functions
     accept `[]any`.
   - The Q1 answer names `rule@version` in the CLI, REST and MCP.
+  - Once proposed facts are stored, `Relation` gets a status on the wire, and
+    G's guessed references go out proposed.
 - **G**
   - A YAML adapter mapping is walked against the `AdapterMapping` descriptor before
     `protojson` loads it; an unknown field or a wrong type is refused,
@@ -223,9 +225,14 @@ Each is a test that fails if the rule breaks.
   - Only listed fields leave the process, checked after middleware.
   - No core term is emitted, and views merge into one kind.
   - The Acme secret canaries never appear (`testkit.AssertNoLeaks`).
-  - A relation a middleware adds without declaring it goes out proposed.
+  - A relation a middleware adds without declaring it is dropped and
+    counted until relations can be stored proposed.
   - An embedded `$ref` is asserted only when it carries the target's key;
-    a reference guessed from a name (`owner_id`) is proposed.
+    a reference guessed from a name (`owner_id`) is dropped and counted until
+    relations can be stored proposed.
+  - A kind that takes route parameters from a stopped kind is left out of
+    `complete_sync` too, and a view's snapshot lists only the relations its
+    route reads.
 - **O**
   - A branch, tag or short SHA is refused, and one changed byte stops
     boot.
@@ -242,6 +249,8 @@ Each is a test that fails if the rule breaks.
   - A Source that sets `adapter_mapping` for an adapter whose `Describe`
     doesn't take one, or leaves it unset for one that does, is refused at
     boot, naming both.
+  - `Describe` sets `takes_adapter_mapping` for the generic adapter, and boot
+    checks it.
   - Term rows record repo, commit, checksum and the check that passed.
   - A pinned namespace lets its named adapter claim it.
   - O adds the alias setting and gives `vocab.NewNames` its first real caller.
@@ -255,6 +264,12 @@ Each is a test that fails if the rule breaks.
   - A module defining a core term, or narrowing a stored shape, is
     refused, naming the source.
   - GitHub and authentik emit only their own terms.
+  - `Describe` publishes the generic adapter's `Module()` and
+    `Suggestions()`.
+  - The generic adapter's observations ingest unchanged: namespaced attribute
+    and relation names validate on the host, and
+    `adapters/openapi/store_test.go` drops `bare` and keeps entity
+    attributes. No demo of the generic adapter before A.
   - The five questions still answer from the demo's mappings and rules,
     in `internal/e2e` and in the Compose demo.
   - Adapter-declared predicates move from bare names in core to their adapter's namespace.
@@ -292,6 +307,9 @@ Each is a test that fails if the rule breaks.
     `spec.json`.
   - The generic adapter's five answers match the hand-written adapter's
     golden, recorded after A merges and before the switch.
+  - A dependency removed from a workload's env closes on the next sync.
+  - Workloads are keyed by kind, so a Deployment and a StatefulSet with the
+    same name stay two records.
   - The hand-written adapter is then deleted.
 - **docs**
   - Say where short names resolve (`entity_kinds` until O, then wherever O's config takes them).

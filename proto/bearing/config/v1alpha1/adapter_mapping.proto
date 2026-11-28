@@ -1,0 +1,250 @@
+// AdapterMapping: the file that tells the generic OpenAPI adapter how to read
+// one API (ADR 12, ADR 14). It is authored as YAML, checked against this
+// descriptor with file and line numbers, and loaded with protojson. The
+// comments here are its reference documentation.
+//
+// "Adapter mapping" is not ADR 13's "mapping" (broader, exact_match,
+// derives). An adapter mapping only suggests those, in Suggestion.
+
+syntax = "proto3";
+
+package bearing.config.v1alpha1;
+
+import "bearing/config/v1alpha1/resources.proto";
+import "bearing/model/v1alpha1/enums.proto";
+
+option go_package = "bearing.example/gen/go/bearing/config/v1alpha1;configv1alpha1";
+
+// AdapterMapping is one API's mapping, in the apiVersion/kind/metadata/spec
+// shape of Source.
+message AdapterMapping {
+  // "bearing/v1alpha1".
+  string api_version = 1;
+  // "AdapterMapping".
+  string kind = 2;
+  // The mapping's name, for example "k8s-apps".
+  Metadata metadata = 3;
+  // The mapping.
+  AdapterMappingSpec spec = 4;
+}
+
+// AdapterMappingSpec is an AdapterMapping's content. Nothing is emitted unless
+// the mapping lists it: a field no kind lists never leaves the process.
+message AdapterMappingSpec {
+  // The namespace the adapter's terms live in, a reverse domain for the API
+  // such as "io.k8s" or "com.github". It may not be Bearing's core namespace
+  // or end in "core": an adapter never emits a core term. Required.
+  string namespace = 1;
+  // The version of the vocabulary module this mapping publishes, such as
+  // "0.1.0". Raise it when a term is added. Required.
+  string version = 2;
+  // The namespace of the keys the adapter makes ("kubernetes" in
+  // "kubernetes:workload/prod/api"): lowercase letters, digits and "-".
+  // Required.
+  string key_namespace = 3;
+  // The kinds to read, in the order they are read. A route's parameters may
+  // come only from a kind listed before it.
+  repeated MappedKind kinds = 4;
+  // Mappings to ADR 13's core terms, which the operator accepts or rejects.
+  // They arrive proposed.
+  repeated Suggestion suggestions = 5;
+}
+
+// MappedKind is one kind of thing the API lists.
+message MappedKind {
+  // The kind's name in the namespace, such as "Deployment". Required.
+  string name = 1;
+  // The routes that list it. Several routes are views of one kind (GitHub's
+  // repository, full-repository and minimal-repository): their items merge
+  // into one record by key, and the module holds one term. Required.
+  repeated Route routes = 2;
+  // How an item's key is built. Required.
+  KeyRule key = 3;
+  // The fields to emit, one leaf at a time. A field with no path is declared
+  // for middleware to fill in.
+  repeated Field fields = 4;
+  // The relations an item has. A reference with no field is declared for
+  // middleware to assert (its value is read from a fixed field).
+  repeated Reference references = 5;
+}
+
+// HttpMethod is a request method the adapter may use.
+enum HttpMethod {
+  // Means GET.
+  HTTP_METHOD_UNSPECIFIED = 0;
+  // A read.
+  HTTP_METHOD_GET = 1;
+  // The HTTP QUERY method, a read with a body.
+  HTTP_METHOD_QUERY = 2;
+  // The one call that could write. Allowed only when the route names it and
+  // gives a reason; PUT, PATCH and DELETE are never called.
+  HTTP_METHOD_POST = 3;
+}
+
+// Route is one list operation.
+message Route {
+  // GET, QUERY or POST. Empty means GET.
+  HttpMethod method = 1;
+  // The path under the Source's base URL, with {name} parameters, such as
+  // "/apis/apps/v1/namespaces/{namespace}/deployments". Required.
+  string path = 2;
+  // The schema in the pinned spec that describes an item, such as
+  // "io.k8s.api.apps.v1.Deployment". Empty: the route's 200 response.
+  string view = 3;
+  // Why a named POST only reads. Required for POST, and refused otherwise.
+  string reason = 4;
+  // The JSON body sent with a QUERY or POST.
+  string request_body = 5;
+  // The field of the response that holds the items, such as "items". Empty:
+  // the response is the array.
+  string items = 6;
+  // Where each {name} in the path comes from.
+  repeated Param params = 7;
+  // How the API pages.
+  Paging paging = 8;
+}
+
+// Param says where one path parameter's values come from. Exactly one of
+// value, config and from_kind is set.
+message Param {
+  // The name in the path's braces. Required.
+  string name = 1;
+  // A constant.
+  string value = 2;
+  // The name of a key in the Source's settings "params".
+  string config = 3;
+  // An earlier kind whose items supply the values, one list per value.
+  string from_kind = 4;
+  // The field of that kind's items, such as "metadata.name". Required with
+  // from_kind.
+  string field = 5;
+}
+
+// PagingStyle is how a response points at the next page.
+enum PagingStyle {
+  // One page.
+  PAGING_STYLE_UNSPECIFIED = 0;
+  // The Link header's rel="next" URL.
+  PAGING_STYLE_LINK_HEADER = 1;
+  // A token in the response (next), sent back as a query parameter (param).
+  PAGING_STYLE_TOKEN = 2;
+  // A URL in the response (next).
+  PAGING_STYLE_NEXT_URL = 3;
+}
+
+// Paging describes a route's paging. A URL that comes from a response must
+// stay on the base URL's origin, or the kind's sync stops.
+message Paging {
+  // The style.
+  PagingStyle style = 1;
+  // The response field holding the token or the URL, such as
+  // "metadata.continue". For TOKEN and NEXT_URL.
+  string next = 2;
+  // The query parameter that carries the token, such as "continue". For TOKEN.
+  string param = 3;
+  // The query parameter that sets the page size, such as "limit". Optional.
+  string size_param = 4;
+  // The page size, sent in size_param.
+  uint32 size = 5;
+}
+
+// KeyRule builds a key, "<key_namespace>:<key_type>/<part>/<part>".
+message KeyRule {
+  // The key type, lowercase letters, digits and "_", such as "workload".
+  // Required.
+  string key_type = 1;
+  // The parts, joined with "/". Required.
+  repeated KeyPart parts = 2;
+}
+
+// KeyPart is one part of a key. Exactly one of field, config and value is set.
+message KeyPart {
+  // A field of the item, such as "metadata.name".
+  string field = 1;
+  // A key in the Source's settings "params", such as a cluster ID.
+  string config = 2;
+  // A constant.
+  string value = 3;
+}
+
+// Field is one attribute to emit. Listing is per leaf: a map is listed key by
+// key, as in "metadata.labels.team". A segment that holds a dot is written
+// with a backslash, "metadata.annotations.github\.com/project-slug", and
+// "[]" after a segment reads each element of a list.
+message Field {
+  // The path in the item. Empty: declared for middleware to fill in, and then
+  // name is required.
+  string path = 1;
+  // The attribute's name in the namespace: lowercase letters, digits and "_".
+  // Default: the path's segments, joined with "_".
+  string name = 2;
+  // Default: a string.
+  bearing.model.v1alpha1.ValueType type = 3;
+  // Default: one value.
+  bearing.model.v1alpha1.Cardinality cardinality = 4;
+  // Default: one value wins.
+  bearing.model.v1alpha1.ConflictPolicy conflict = 5;
+  // Why this field is safe to send, when it needs one: a path that names a
+  // whole map or list of objects, or a name that looks secret. Empty and
+  // TODO count as missing.
+  string reason = 6;
+}
+
+// ReferenceStyle says how sure a reference is.
+enum ReferenceStyle {
+  // Means EMBEDDED.
+  REFERENCE_STYLE_UNSPECIFIED = 0;
+  // The field holds an object that carries the target's key parts (an
+  // OpenAPI $ref inlined in the item). The relation is asserted, and only
+  // when the object has every part of the target's key.
+  REFERENCE_STYLE_EMBEDDED = 1;
+  // The field holds one value, such as owner_id or a name, that the target's
+  // key is guessed from. It is never asserted: it is dropped and counted
+  // until relations can be stored proposed.
+  REFERENCE_STYLE_GUESSED = 2;
+}
+
+// Reference is one relation from an item to another kind's record.
+message Reference {
+  // The relation's name in the namespace: lowercase letters, digits and "_".
+  // Required.
+  string name = 1;
+  // The field in the item. Empty: declared for middleware, which may assert
+  // it.
+  string field = 2;
+  // The kind the relation points at, by its name in this mapping. Required.
+  string target_kind = 3;
+  // EMBEDDED or GUESSED.
+  ReferenceStyle style = 4;
+  // Default: many.
+  bearing.model.v1alpha1.Cardinality cardinality = 5;
+  // Default: a set.
+  bearing.model.v1alpha1.ConflictPolicy conflict = 6;
+  // The qualifier names a middleware may attach to this relation, such as
+  // "port". Any other qualifier it adds is removed before the relation
+  // leaves the process.
+  repeated string qualifiers = 7;
+}
+
+// MappingPredicate is an ADR 13 mapping an adapter may suggest.
+enum MappingPredicate {
+  // Not set.
+  MAPPING_PREDICATE_UNSPECIFIED = 0;
+  // The term is narrower than the core term.
+  MAPPING_PREDICATE_BROADER = 1;
+  // The term has the same meaning and shape as the core term.
+  MAPPING_PREDICATE_EXACT_MATCH = 2;
+  // The term is close to the core term.
+  MAPPING_PREDICATE_CLOSE_MATCH = 3;
+}
+
+// Suggestion proposes one ADR 13 mapping from a term of this mapping to a
+// core term, such as Deployment broader Component.
+message Suggestion {
+  // A term of this mapping, by its name without the namespace. Required.
+  string term = 1;
+  // How it relates. Required.
+  MappingPredicate predicate = 2;
+  // The core term, such as "Component" or "owned_by". Required.
+  string object = 3;
+}

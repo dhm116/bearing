@@ -1,0 +1,77 @@
+{
+  "$defs": {
+    "bearing.config.v1alpha1.Paging.schema.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "description": "Paging describes a route's paging. A URL that comes from a response must\n stay on the base URL's origin, or the kind's sync stops.",
+      "patternProperties": {
+        "^(sizeParam)$": {
+          "default": "",
+          "description": "The query parameter that sets the page size, such as \"limit\". Optional.",
+          "type": "string"
+        }
+      },
+      "properties": {
+        "next": {
+          "default": "",
+          "description": "The response field holding the token or the URL, such as\n \"metadata.continue\". For TOKEN and NEXT_URL.",
+          "type": "string"
+        },
+        "param": {
+          "default": "",
+          "description": "The query parameter that carries the token, such as \"continue\". For TOKEN.",
+          "type": "string"
+        },
+        "size": {
+          "anyOf": [
+            {
+              "maximum": 4294967295,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "pattern": "^[0-9]+$",
+              "type": "string"
+            }
+          ],
+          "default": 0,
+          "description": "The page size, sent in size_param."
+        },
+        "size_param": {
+          "default": "",
+          "description": "The query parameter that sets the page size, such as \"limit\". Optional.",
+          "type": "string"
+        },
+        "style": {
+          "anyOf": [
+            {
+              "pattern": "^PAGING_STYLE_UNSPECIFIED$",
+              "type": "string"
+            },
+            {
+              "enum": [
+                "PAGING_STYLE_LINK_HEADER",
+                "PAGING_STYLE_TOKEN",
+                "PAGING_STYLE_NEXT_URL"
+              ],
+              "type": "string"
+            },
+            {
+              "maximum": 2147483647,
+              "minimum": -2147483648,
+              "type": "integer"
+            }
+          ],
+          "default": 0,
+          "description": "The style.",
+          "title": "Paging Style"
+        }
+      },
+      "title": "Paging",
+      "type": "object"
+    }
+  },
+  "$id": "bearing.config.v1alpha1.Paging.schema.bundle.json",
+  "$ref": "#/$defs/bearing.config.v1alpha1.Paging.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}

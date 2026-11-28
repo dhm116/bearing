@@ -1,0 +1,50 @@
+{
+  "$defs": {
+    "bearing.config.v1alpha1.Suggestion.schema.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "description": "Suggestion proposes one ADR 13 mapping from a term of this mapping to a\n core term, such as Deployment broader Component.",
+      "properties": {
+        "object": {
+          "default": "",
+          "description": "The core term, such as \"Component\" or \"owned_by\". Required.",
+          "type": "string"
+        },
+        "predicate": {
+          "anyOf": [
+            {
+              "pattern": "^MAPPING_PREDICATE_UNSPECIFIED$",
+              "type": "string"
+            },
+            {
+              "enum": [
+                "MAPPING_PREDICATE_BROADER",
+                "MAPPING_PREDICATE_EXACT_MATCH",
+                "MAPPING_PREDICATE_CLOSE_MATCH"
+              ],
+              "type": "string"
+            },
+            {
+              "maximum": 2147483647,
+              "minimum": -2147483648,
+              "type": "integer"
+            }
+          ],
+          "default": 0,
+          "description": "How it relates. Required.",
+          "title": "Mapping Predicate"
+        },
+        "term": {
+          "default": "",
+          "description": "A term of this mapping, by its name without the namespace. Required.",
+          "type": "string"
+        }
+      },
+      "title": "Suggestion",
+      "type": "object"
+    }
+  },
+  "$id": "bearing.config.v1alpha1.Suggestion.schema.bundle.json",
+  "$ref": "#/$defs/bearing.config.v1alpha1.Suggestion.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}

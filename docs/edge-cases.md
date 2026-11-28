@@ -466,3 +466,51 @@ Each entry:
 - **Example:** as of last week payments depended on ledger. Since then payments→cache opened, and cache→redis, valid since long before, is now reached at depth 2. The past answer's `changed_since` lists payments→cache but not cache→redis, which today's answer shows.
 - **Impact:** at depth > 1, today's answer can hold claims that neither the past answer nor `changed_since` mentions.
 - **Proposed fix:** list today's claims whose fact is not among the past claims, with kind `reached`.
+
+## An absent field is not an empty value (generic OpenAPI adapter)
+
+- **Found in:** the generic OpenAPI adapter (`adapters/openapi`)
+- **Area:** observations built from a mapping
+- **Example:** a Deployment's `spec.template.spec.containers[].image` or `metadata.labels.team` is listed; a response that lacks the field reads as "not read", so the attribute is omitted and the old value stays. A list that is present but empty is sent as an empty list.
+- **Impact:** a stale value until the field is present again. Rare: Kubernetes sends `containers` always, and a removed label usually leaves its parent map.
+- **Proposed fix:** let the mapping say per field that an absent value means none.
+
+## Guessed references and undeclared handler relations are dropped (generic OpenAPI adapter)
+
+- **Found in:** PR 344 review, round 1
+- **Area:** `adapters/openapi`, ADR 2
+- **Example:** a service has `owner_id: t9`. The mapping marks the reference `guessed`, so the adapter would send `owner` proposed. The store writes every relation it receives as asserted (`Relation` has no status), so the guess would answer "who owns this?".
+- **Impact:** guessed references and relations a handler adds without declaring them are dropped and counted in `bearing.openapi.fields.dropped`. Nothing is proposed yet.
+- **Proposed fix:** when stream D stores proposed facts, give `Relation` a status on the wire and send these proposed. The code has `shortcut:` comments where the drop happens.
+
+## Parameter values over 1 MiB fail the sync (generic OpenAPI adapter)
+
+- **Found in:** PR 344 review, round 1
+- **Area:** `adapters/openapi` cursor
+- **Example:** a route takes `{namespace}` from a kind with tens of thousands of items; the values ride in the cursor, which is capped at 1 MiB, and de-duplicating them is quadratic.
+- **Impact:** the sync fails with a cursor-too-large error; none of the data is wrong.
+- **Proposed fix:** keep the values in host state, or take the parameter from `params` in the Source's settings.
+
+## Relations a handler declares are never closed by snapshot (generic OpenAPI adapter)
+
+- **Found in:** PR 344 review
+- **Area:** `adapters/openapi`, snapshots
+- **Example:** `depends_on` is declared for middleware (a reference with no field), and a workload's env no longer names a Service. The mapping cannot say which views a handler reads it from, so no snapshot lists it. A complete sync closes only facts whose subject or object went unobserved, so the removed `depends_on` stays open while the workload is still listed.
+- **Impact:** a middleware relation that stops being sent stays open until its subject or object disappears.
+- **Proposed fix:** let a reference with no field name the views (routes) it is read from, and snapshot it there.
+
+## cursor.Seen grows with every page (generic OpenAPI adapter)
+
+- **Found in:** PR 344 review, round 2
+- **Area:** `adapters/openapi` paging guard
+- **Example:** `Seen` holds 16 hex characters per page of the current route, so about 60,000 pages reach the 1 MiB cursor cap.
+- **Impact:** the sync fails with a cursor error; it fails safe, and no list that large is expected.
+- **Proposed fix:** keep the last N hashes, or add a `page_limit` stop reason.
+
+## A route whose view is missing from the pinned spec gets no snapshot (generic OpenAPI adapter)
+
+- **Found in:** PR 344 review, round 2
+- **Area:** `adapters/openapi` snapshots
+- **Example:** a trimmed `spec.json` without `/services`: the route describes no fields, so its observations carry no snapshot and a removed relation is never closed.
+- **Impact:** stale relations, quietly. `check` (stream I) should catch it.
+- **Proposed fix:** `New` fails when a reference's field is in none of its kind's views.

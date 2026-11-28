@@ -107,7 +107,7 @@ shard-check:
 	@[ -z '$(SHARD)' ] || case ' $(SHARDS) ' in *' $(SHARD) '*) ;; *) echo 'SHARD=$(SHARD) is not one of: $(SHARDS)'; exit 1;; esac
 
 # The packages that take locks or run goroutines.
-RACE_PKGS ?= ./pkg/server/ ./pkg/server/boot/ ./pkg/store/ ./pkg/adapter/ ./pkg/model/ ./internal/duckstore/ ./internal/fakes/ ./internal/testkit/
+RACE_PKGS ?= ./pkg/server/ ./pkg/server/boot/ ./pkg/store/ ./pkg/adapter/ ./pkg/model/ ./internal/duckstore/ ./internal/fakes/ ./internal/testkit/ ./adapters/openapi/ ./adapters/github/ ./adapters/kubernetes/
 
 # race runs RACE_PKGS under the race detector, which needs cgo and a C
 # compiler.

@@ -1,0 +1,74 @@
+# A minimal adapter mapping for the Acme Kubernetes fake: namespaces, and the
+# workloads of each one as two views of a single kind. The real Kubernetes
+# mapping is stream K's; this one exists to test the engine.
+apiVersion: bearing/v1alpha1
+kind: AdapterMapping
+metadata:
+  name: test-k8s
+spec:
+  namespace: io.test.k8s
+  version: 0.1.0
+  key_namespace: kubernetes
+  kinds:
+    - name: Namespace
+      routes:
+        - path: /api/v1/namespaces
+          view: Namespace
+          items: items
+          paging:
+            style: token
+            next: metadata.continue
+            param: continue
+            size_param: limit
+            size: 2
+      key:
+        key_type: namespace
+        parts:
+          - config: cluster
+          - field: metadata.name
+      fields:
+        - path: metadata.name
+          name: name
+    - name: Workload
+      routes:
+        - path: /apis/apps/v1/namespaces/{namespace}/deployments
+          view: Deployment
+          items: items
+          params:
+            - name: namespace
+              from_kind: Namespace
+              field: metadata.name
+          paging: {style: token, next: metadata.continue, param: continue, size_param: limit, size: 3}
+        - path: /apis/apps/v1/namespaces/{namespace}/statefulsets
+          view: Deployment
+          items: items
+          params:
+            - name: namespace
+              from_kind: Namespace
+              field: metadata.name
+          paging: {style: token, next: metadata.continue, param: continue, size_param: limit, size: 3}
+      key:
+        key_type: workload
+        parts:
+          - config: cluster
+          - field: metadata.namespace
+          - field: metadata.name
+      fields:
+        - path: metadata.name
+          name: name
+        - path: metadata.namespace
+          name: namespace
+        - path: metadata.labels.team
+          name: team
+        - path: spec.replicas
+          name: replicas
+          type: float
+        - path: spec.template.spec.containers[].image
+          name: image
+        - path: metadata.creationTimestamp
+          name: created
+          type: time
+  suggestions:
+    - term: Workload
+      predicate: broader
+      object: Component

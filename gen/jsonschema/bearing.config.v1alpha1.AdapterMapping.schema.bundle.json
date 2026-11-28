@@ -1,0 +1,636 @@
+{
+  "$defs": {
+    "bearing.config.v1alpha1.AdapterMapping.schema.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "description": "AdapterMapping is one API's mapping, in the apiVersion/kind/metadata/spec\n shape of Source.",
+      "patternProperties": {
+        "^(apiVersion)$": {
+          "default": "",
+          "description": "\"bearing/v1alpha1\".",
+          "type": "string"
+        }
+      },
+      "properties": {
+        "api_version": {
+          "default": "",
+          "description": "\"bearing/v1alpha1\".",
+          "type": "string"
+        },
+        "kind": {
+          "default": "",
+          "description": "\"AdapterMapping\".",
+          "type": "string"
+        },
+        "metadata": {
+          "$ref": "#/$defs/bearing.config.v1alpha1.Metadata.schema.json",
+          "description": "The mapping's name, for example \"k8s-apps\"."
+        },
+        "spec": {
+          "$ref": "#/$defs/bearing.config.v1alpha1.AdapterMappingSpec.schema.json",
+          "description": "The mapping."
+        }
+      },
+      "title": "Adapter Mapping",
+      "type": "object"
+    },
+    "bearing.config.v1alpha1.AdapterMappingSpec.schema.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "description": "AdapterMappingSpec is an AdapterMapping's content. Nothing is emitted unless\n the mapping lists it: a field no kind lists never leaves the process.",
+      "patternProperties": {
+        "^(keyNamespace)$": {
+          "default": "",
+          "description": "The namespace of the keys the adapter makes (\"kubernetes\" in\n \"kubernetes:workload/prod/api\"): lowercase letters, digits and \"-\".\n Required.",
+          "type": "string"
+        }
+      },
+      "properties": {
+        "key_namespace": {
+          "default": "",
+          "description": "The namespace of the keys the adapter makes (\"kubernetes\" in\n \"kubernetes:workload/prod/api\"): lowercase letters, digits and \"-\".\n Required.",
+          "type": "string"
+        },
+        "kinds": {
+          "description": "The kinds to read, in the order they are read. A route's parameters may\n come only from a kind listed before it.",
+          "items": {
+            "$ref": "#/$defs/bearing.config.v1alpha1.MappedKind.schema.json"
+          },
+          "type": "array"
+        },
+        "namespace": {
+          "default": "",
+          "description": "The namespace the adapter's terms live in, a reverse domain for the API\n such as \"io.k8s\" or \"com.github\". It may not be Bearing's core namespace\n or end in \"core\": an adapter never emits a core term. Required.",
+          "type": "string"
+        },
+        "suggestions": {
+          "description": "Mappings to ADR 13's core terms, which the operator accepts or rejects.\n They arrive proposed.",
+          "items": {
+            "$ref": "#/$defs/bearing.config.v1alpha1.Suggestion.schema.json"
+          },
+          "type": "array"
+        },
+        "version": {
+          "default": "",
+          "description": "The version of the vocabulary module this mapping publishes, such as\n \"0.1.0\". Raise it when a term is added. Required.",
+          "type": "string"
+        }
+      },
+      "title": "Adapter Mapping Spec",
+      "type": "object"
+    },
+    "bearing.config.v1alpha1.Field.schema.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "description": "Field is one attribute to emit. Listing is per leaf: a map is listed key by\n key, as in \"metadata.labels.team\". A segment that holds a dot is written\n with a backslash, \"metadata.annotations.github\\.com/project-slug\", and\n \"[]\" after a segment reads each element of a list.",
+      "properties": {
+        "cardinality": {
+          "anyOf": [
+            {
+              "pattern": "^CARDINALITY_UNSPECIFIED$",
+              "type": "string"
+            },
+            {
+              "enum": [
+                "CARDINALITY_ONE",
+                "CARDINALITY_MANY"
+              ],
+              "type": "string"
+            },
+            {
+              "maximum": 2147483647,
+              "minimum": -2147483648,
+              "type": "integer"
+            }
+          ],
+          "default": 0,
+          "description": "Default: one value.",
+          "title": "Cardinality"
+        },
+        "conflict": {
+          "anyOf": [
+            {
+              "pattern": "^CONFLICT_POLICY_UNSPECIFIED$",
+              "type": "string"
+            },
+            {
+              "enum": [
+                "CONFLICT_POLICY_NONE",
+                "CONFLICT_POLICY_ONE",
+                "CONFLICT_POLICY_SET"
+              ],
+              "type": "string"
+            },
+            {
+              "maximum": 2147483647,
+              "minimum": -2147483648,
+              "type": "integer"
+            }
+          ],
+          "default": 0,
+          "description": "Default: one value wins.",
+          "title": "Conflict Policy"
+        },
+        "name": {
+          "default": "",
+          "description": "The attribute's name in the namespace: lowercase letters, digits and \"_\".\n Default: the path's segments, joined with \"_\".",
+          "type": "string"
+        },
+        "path": {
+          "default": "",
+          "description": "The path in the item. Empty: declared for middleware to fill in, and then\n name is required.",
+          "type": "string"
+        },
+        "reason": {
+          "default": "",
+          "description": "Why this field is safe to send, when it needs one: a path that names a\n whole map or list of objects, or a name that looks secret. Empty and\n TODO count as missing.",
+          "type": "string"
+        },
+        "type": {
+          "anyOf": [
+            {
+              "pattern": "^VALUE_TYPE_UNSPECIFIED$",
+              "type": "string"
+            },
+            {
+              "enum": [
+                "VALUE_TYPE_STRING",
+                "VALUE_TYPE_FLOAT",
+                "VALUE_TYPE_BOOL",
+                "VALUE_TYPE_TIME",
+                "VALUE_TYPE_JSON"
+              ],
+              "type": "string"
+            },
+            {
+              "maximum": 2147483647,
+              "minimum": -2147483648,
+              "type": "integer"
+            }
+          ],
+          "default": 0,
+          "description": "Default: a string.",
+          "title": "Value Type"
+        }
+      },
+      "title": "Field",
+      "type": "object"
+    },
+    "bearing.config.v1alpha1.KeyPart.schema.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "description": "KeyPart is one part of a key. Exactly one of field, config and value is set.",
+      "properties": {
+        "config": {
+          "default": "",
+          "description": "A key in the Source's settings \"params\", such as a cluster ID.",
+          "type": "string"
+        },
+        "field": {
+          "default": "",
+          "description": "A field of the item, such as \"metadata.name\".",
+          "type": "string"
+        },
+        "value": {
+          "default": "",
+          "description": "A constant.",
+          "type": "string"
+        }
+      },
+      "title": "Key Part",
+      "type": "object"
+    },
+    "bearing.config.v1alpha1.KeyRule.schema.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "description": "KeyRule builds a key, \"\u003ckey_namespace\u003e:\u003ckey_type\u003e/\u003cpart\u003e/\u003cpart\u003e\".",
+      "patternProperties": {
+        "^(keyType)$": {
+          "default": "",
+          "description": "The key type, lowercase letters, digits and \"_\", such as \"workload\".\n Required.",
+          "type": "string"
+        }
+      },
+      "properties": {
+        "key_type": {
+          "default": "",
+          "description": "The key type, lowercase letters, digits and \"_\", such as \"workload\".\n Required.",
+          "type": "string"
+        },
+        "parts": {
+          "description": "The parts, joined with \"/\". Required.",
+          "items": {
+            "$ref": "#/$defs/bearing.config.v1alpha1.KeyPart.schema.json"
+          },
+          "type": "array"
+        }
+      },
+      "title": "Key Rule",
+      "type": "object"
+    },
+    "bearing.config.v1alpha1.MappedKind.schema.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "description": "MappedKind is one kind of thing the API lists.",
+      "properties": {
+        "fields": {
+          "description": "The fields to emit, one leaf at a time. A field with no path is declared\n for middleware to fill in.",
+          "items": {
+            "$ref": "#/$defs/bearing.config.v1alpha1.Field.schema.json"
+          },
+          "type": "array"
+        },
+        "key": {
+          "$ref": "#/$defs/bearing.config.v1alpha1.KeyRule.schema.json",
+          "description": "How an item's key is built. Required."
+        },
+        "name": {
+          "default": "",
+          "description": "The kind's name in the namespace, such as \"Deployment\". Required.",
+          "type": "string"
+        },
+        "references": {
+          "description": "The relations an item has. A reference with no field is declared for\n middleware to assert (its value is read from a fixed field).",
+          "items": {
+            "$ref": "#/$defs/bearing.config.v1alpha1.Reference.schema.json"
+          },
+          "type": "array"
+        },
+        "routes": {
+          "description": "The routes that list it. Several routes are views of one kind (GitHub's\n repository, full-repository and minimal-repository): their items merge\n into one record by key, and the module holds one term. Required.",
+          "items": {
+            "$ref": "#/$defs/bearing.config.v1alpha1.Route.schema.json"
+          },
+          "type": "array"
+        }
+      },
+      "title": "Mapped Kind",
+      "type": "object"
+    },
+    "bearing.config.v1alpha1.Metadata.schema.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "description": "Metadata identifies a resource.",
+      "properties": {
+        "labels": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "Free-form labels for selecting and grouping.",
+          "propertyNames": {
+            "type": "string"
+          },
+          "type": "object"
+        },
+        "name": {
+          "default": "",
+          "description": "Unique among resources of one kind: lowercase letters, digits, \"-\" and\n \"_\". Required.",
+          "type": "string"
+        }
+      },
+      "title": "Metadata",
+      "type": "object"
+    },
+    "bearing.config.v1alpha1.Paging.schema.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "description": "Paging describes a route's paging. A URL that comes from a response must\n stay on the base URL's origin, or the kind's sync stops.",
+      "patternProperties": {
+        "^(sizeParam)$": {
+          "default": "",
+          "description": "The query parameter that sets the page size, such as \"limit\". Optional.",
+          "type": "string"
+        }
+      },
+      "properties": {
+        "next": {
+          "default": "",
+          "description": "The response field holding the token or the URL, such as\n \"metadata.continue\". For TOKEN and NEXT_URL.",
+          "type": "string"
+        },
+        "param": {
+          "default": "",
+          "description": "The query parameter that carries the token, such as \"continue\". For TOKEN.",
+          "type": "string"
+        },
+        "size": {
+          "anyOf": [
+            {
+              "maximum": 4294967295,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "pattern": "^[0-9]+$",
+              "type": "string"
+            }
+          ],
+          "default": 0,
+          "description": "The page size, sent in size_param."
+        },
+        "size_param": {
+          "default": "",
+          "description": "The query parameter that sets the page size, such as \"limit\". Optional.",
+          "type": "string"
+        },
+        "style": {
+          "anyOf": [
+            {
+              "pattern": "^PAGING_STYLE_UNSPECIFIED$",
+              "type": "string"
+            },
+            {
+              "enum": [
+                "PAGING_STYLE_LINK_HEADER",
+                "PAGING_STYLE_TOKEN",
+                "PAGING_STYLE_NEXT_URL"
+              ],
+              "type": "string"
+            },
+            {
+              "maximum": 2147483647,
+              "minimum": -2147483648,
+              "type": "integer"
+            }
+          ],
+          "default": 0,
+          "description": "The style.",
+          "title": "Paging Style"
+        }
+      },
+      "title": "Paging",
+      "type": "object"
+    },
+    "bearing.config.v1alpha1.Param.schema.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "description": "Param says where one path parameter's values come from. Exactly one of\n value, config and from_kind is set.",
+      "patternProperties": {
+        "^(fromKind)$": {
+          "default": "",
+          "description": "An earlier kind whose items supply the values, one list per value.",
+          "type": "string"
+        }
+      },
+      "properties": {
+        "config": {
+          "default": "",
+          "description": "The name of a key in the Source's settings \"params\".",
+          "type": "string"
+        },
+        "field": {
+          "default": "",
+          "description": "The field of that kind's items, such as \"metadata.name\". Required with\n from_kind.",
+          "type": "string"
+        },
+        "from_kind": {
+          "default": "",
+          "description": "An earlier kind whose items supply the values, one list per value.",
+          "type": "string"
+        },
+        "name": {
+          "default": "",
+          "description": "The name in the path's braces. Required.",
+          "type": "string"
+        },
+        "value": {
+          "default": "",
+          "description": "A constant.",
+          "type": "string"
+        }
+      },
+      "title": "Param",
+      "type": "object"
+    },
+    "bearing.config.v1alpha1.Reference.schema.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "description": "Reference is one relation from an item to another kind's record.",
+      "patternProperties": {
+        "^(targetKind)$": {
+          "default": "",
+          "description": "The kind the relation points at, by its name in this mapping. Required.",
+          "type": "string"
+        }
+      },
+      "properties": {
+        "cardinality": {
+          "anyOf": [
+            {
+              "pattern": "^CARDINALITY_UNSPECIFIED$",
+              "type": "string"
+            },
+            {
+              "enum": [
+                "CARDINALITY_ONE",
+                "CARDINALITY_MANY"
+              ],
+              "type": "string"
+            },
+            {
+              "maximum": 2147483647,
+              "minimum": -2147483648,
+              "type": "integer"
+            }
+          ],
+          "default": 0,
+          "description": "Default: many.",
+          "title": "Cardinality"
+        },
+        "conflict": {
+          "anyOf": [
+            {
+              "pattern": "^CONFLICT_POLICY_UNSPECIFIED$",
+              "type": "string"
+            },
+            {
+              "enum": [
+                "CONFLICT_POLICY_NONE",
+                "CONFLICT_POLICY_ONE",
+                "CONFLICT_POLICY_SET"
+              ],
+              "type": "string"
+            },
+            {
+              "maximum": 2147483647,
+              "minimum": -2147483648,
+              "type": "integer"
+            }
+          ],
+          "default": 0,
+          "description": "Default: a set.",
+          "title": "Conflict Policy"
+        },
+        "field": {
+          "default": "",
+          "description": "The field in the item. Empty: declared for middleware, which may assert\n it.",
+          "type": "string"
+        },
+        "name": {
+          "default": "",
+          "description": "The relation's name in the namespace: lowercase letters, digits and \"_\".\n Required.",
+          "type": "string"
+        },
+        "qualifiers": {
+          "description": "The qualifier names a middleware may attach to this relation, such as\n \"port\". Any other qualifier it adds is removed before the relation\n leaves the process.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "style": {
+          "anyOf": [
+            {
+              "pattern": "^REFERENCE_STYLE_UNSPECIFIED$",
+              "type": "string"
+            },
+            {
+              "enum": [
+                "REFERENCE_STYLE_EMBEDDED",
+                "REFERENCE_STYLE_GUESSED"
+              ],
+              "type": "string"
+            },
+            {
+              "maximum": 2147483647,
+              "minimum": -2147483648,
+              "type": "integer"
+            }
+          ],
+          "default": 0,
+          "description": "EMBEDDED or GUESSED.",
+          "title": "Reference Style"
+        },
+        "target_kind": {
+          "default": "",
+          "description": "The kind the relation points at, by its name in this mapping. Required.",
+          "type": "string"
+        }
+      },
+      "title": "Reference",
+      "type": "object"
+    },
+    "bearing.config.v1alpha1.Route.schema.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "description": "Route is one list operation.",
+      "patternProperties": {
+        "^(requestBody)$": {
+          "default": "",
+          "description": "The JSON body sent with a QUERY or POST.",
+          "type": "string"
+        }
+      },
+      "properties": {
+        "items": {
+          "default": "",
+          "description": "The field of the response that holds the items, such as \"items\". Empty:\n the response is the array.",
+          "type": "string"
+        },
+        "method": {
+          "anyOf": [
+            {
+              "pattern": "^HTTP_METHOD_UNSPECIFIED$",
+              "type": "string"
+            },
+            {
+              "enum": [
+                "HTTP_METHOD_GET",
+                "HTTP_METHOD_QUERY",
+                "HTTP_METHOD_POST"
+              ],
+              "type": "string"
+            },
+            {
+              "maximum": 2147483647,
+              "minimum": -2147483648,
+              "type": "integer"
+            }
+          ],
+          "default": 0,
+          "description": "GET, QUERY or POST. Empty means GET.",
+          "title": "Http Method"
+        },
+        "paging": {
+          "$ref": "#/$defs/bearing.config.v1alpha1.Paging.schema.json",
+          "description": "How the API pages."
+        },
+        "params": {
+          "description": "Where each {name} in the path comes from.",
+          "items": {
+            "$ref": "#/$defs/bearing.config.v1alpha1.Param.schema.json"
+          },
+          "type": "array"
+        },
+        "path": {
+          "default": "",
+          "description": "The path under the Source's base URL, with {name} parameters, such as\n \"/apis/apps/v1/namespaces/{namespace}/deployments\". Required.",
+          "type": "string"
+        },
+        "reason": {
+          "default": "",
+          "description": "Why a named POST only reads. Required for POST, and refused otherwise.",
+          "type": "string"
+        },
+        "request_body": {
+          "default": "",
+          "description": "The JSON body sent with a QUERY or POST.",
+          "type": "string"
+        },
+        "view": {
+          "default": "",
+          "description": "The schema in the pinned spec that describes an item, such as\n \"io.k8s.api.apps.v1.Deployment\". Empty: the route's 200 response.",
+          "type": "string"
+        }
+      },
+      "title": "Route",
+      "type": "object"
+    },
+    "bearing.config.v1alpha1.Suggestion.schema.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "description": "Suggestion proposes one ADR 13 mapping from a term of this mapping to a\n core term, such as Deployment broader Component.",
+      "properties": {
+        "object": {
+          "default": "",
+          "description": "The core term, such as \"Component\" or \"owned_by\". Required.",
+          "type": "string"
+        },
+        "predicate": {
+          "anyOf": [
+            {
+              "pattern": "^MAPPING_PREDICATE_UNSPECIFIED$",
+              "type": "string"
+            },
+            {
+              "enum": [
+                "MAPPING_PREDICATE_BROADER",
+                "MAPPING_PREDICATE_EXACT_MATCH",
+                "MAPPING_PREDICATE_CLOSE_MATCH"
+              ],
+              "type": "string"
+            },
+            {
+              "maximum": 2147483647,
+              "minimum": -2147483648,
+              "type": "integer"
+            }
+          ],
+          "default": 0,
+          "description": "How it relates. Required.",
+          "title": "Mapping Predicate"
+        },
+        "term": {
+          "default": "",
+          "description": "A term of this mapping, by its name without the namespace. Required.",
+          "type": "string"
+        }
+      },
+      "title": "Suggestion",
+      "type": "object"
+    }
+  },
+  "$id": "bearing.config.v1alpha1.AdapterMapping.schema.bundle.json",
+  "$ref": "#/$defs/bearing.config.v1alpha1.AdapterMapping.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}

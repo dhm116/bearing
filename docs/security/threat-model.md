@@ -213,6 +213,47 @@ credentials; the server never sends it any.
   client's configuration. An agent's `--store` must never be the live store
   file (whoever can write it can change links); use a copy or a demo store.
 
+**Generic OpenAPI adapter**
+
+- **C-OPENAPI-1** What the generic adapter (`adapters/openapi`, ADR 12 and
+  ADR 14) reads, sends and emits is decided by an adapter mapping and a pinned
+  spec, and three rules hold whatever the mapping says.
+  *Method rule:* every request it builds is a `GET` or `QUERY`, or a `POST`
+  only when the mapping names that route with a reason; the check runs where
+  the request is built and again on each redirect, so no `PUT`, `PATCH` or
+  `DELETE` can be sent.
+  *Field check:* nothing is emitted unless the mapping lists it, map by map
+  and key by key (`metadata.labels.team`, never all of `metadata.labels`). The
+  check runs again after middleware: an attribute the mapping does not
+  declare, an alias, linked ID or attribute claim, a snapshot or evidence a
+  handler rewrote, a qualifier a reference does not list, and any term outside
+  the mapping's namespace (the core's included) are removed. Every attribute
+  is checked against its declared type, and a JSON field holding an object, or
+  a list that holds one, leaves only when the mapping gives a `reason:`. The
+  mapping's own relations are cloned before a handler sees them, so a handler
+  cannot rewrite one; a relation a handler adds without the mapping declaring
+  it for middleware is dropped and counted, as is a reference guessed from a
+  name, until relations can be stored proposed (ADR 2, stream D). A
+  middleware may read a secret to parse it, but cannot send it on by
+  accident; it is Go code in the adapter's own process, so reviewing it is
+  reviewing the adapter.
+  *Origin rule:* the base URL comes from the Source's settings, never from the
+  spec or the mapping, and the token is sent only to its origin (scheme, host
+  and port). A URL taken from a response (a paging `Link`, a next URL, a
+  cursor the core hands back) that names another origin, another scheme
+  downgraded from https, or carries userinfo stops that kind's sync before any
+  request is made, and a redirect to another origin is never followed. The log
+  and the error give the reason and the URL without its query or userinfo, and
+  the kind is left out of the sync's completeness, so nothing is closed on a
+  partial read.
+  The adapter reads `adapter_mapping.yaml`, `spec.lock` and `spec.json` only,
+  each size-limited, and refuses a `spec.json` that does not match its lock,
+  naming both sums. Who may write them is C-OPS-3's check on the directory
+  and those files, since write access to them decides what leaves a system.
+  That check comes with stream O, which wires the directory in; until then the
+  operator keeps the directory unwritable by anyone but the service user and
+  root.
+
 **Operations and store**
 
 - **C-OPS-3** The settings file and each adapter command must be owned by the

@@ -1,0 +1,59 @@
+{
+  "$defs": {
+    "bearing.config.v1alpha1.KeyPart.schema.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "description": "KeyPart is one part of a key. Exactly one of field, config and value is set.",
+      "properties": {
+        "config": {
+          "default": "",
+          "description": "A key in the Source's settings \"params\", such as a cluster ID.",
+          "type": "string"
+        },
+        "field": {
+          "default": "",
+          "description": "A field of the item, such as \"metadata.name\".",
+          "type": "string"
+        },
+        "value": {
+          "default": "",
+          "description": "A constant.",
+          "type": "string"
+        }
+      },
+      "title": "Key Part",
+      "type": "object"
+    },
+    "bearing.config.v1alpha1.KeyRule.schema.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "description": "KeyRule builds a key, \"\u003ckey_namespace\u003e:\u003ckey_type\u003e/\u003cpart\u003e/\u003cpart\u003e\".",
+      "patternProperties": {
+        "^(keyType)$": {
+          "default": "",
+          "description": "The key type, lowercase letters, digits and \"_\", such as \"workload\".\n Required.",
+          "type": "string"
+        }
+      },
+      "properties": {
+        "key_type": {
+          "default": "",
+          "description": "The key type, lowercase letters, digits and \"_\", such as \"workload\".\n Required.",
+          "type": "string"
+        },
+        "parts": {
+          "description": "The parts, joined with \"/\". Required.",
+          "items": {
+            "$ref": "#/$defs/bearing.config.v1alpha1.KeyPart.schema.json"
+          },
+          "type": "array"
+        }
+      },
+      "title": "Key Rule",
+      "type": "object"
+    }
+  },
+  "$id": "bearing.config.v1alpha1.KeyRule.schema.bundle.json",
+  "$ref": "#/$defs/bearing.config.v1alpha1.KeyRule.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}

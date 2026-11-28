@@ -1,0 +1,115 @@
+{
+  "$defs": {
+    "bearing.config.v1alpha1.Reference.schema.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "description": "Reference is one relation from an item to another kind's record.",
+      "patternProperties": {
+        "^(targetKind)$": {
+          "default": "",
+          "description": "The kind the relation points at, by its name in this mapping. Required.",
+          "type": "string"
+        }
+      },
+      "properties": {
+        "cardinality": {
+          "anyOf": [
+            {
+              "pattern": "^CARDINALITY_UNSPECIFIED$",
+              "type": "string"
+            },
+            {
+              "enum": [
+                "CARDINALITY_ONE",
+                "CARDINALITY_MANY"
+              ],
+              "type": "string"
+            },
+            {
+              "maximum": 2147483647,
+              "minimum": -2147483648,
+              "type": "integer"
+            }
+          ],
+          "default": 0,
+          "description": "Default: many.",
+          "title": "Cardinality"
+        },
+        "conflict": {
+          "anyOf": [
+            {
+              "pattern": "^CONFLICT_POLICY_UNSPECIFIED$",
+              "type": "string"
+            },
+            {
+              "enum": [
+                "CONFLICT_POLICY_NONE",
+                "CONFLICT_POLICY_ONE",
+                "CONFLICT_POLICY_SET"
+              ],
+              "type": "string"
+            },
+            {
+              "maximum": 2147483647,
+              "minimum": -2147483648,
+              "type": "integer"
+            }
+          ],
+          "default": 0,
+          "description": "Default: a set.",
+          "title": "Conflict Policy"
+        },
+        "field": {
+          "default": "",
+          "description": "The field in the item. Empty: declared for middleware, which may assert\n it.",
+          "type": "string"
+        },
+        "name": {
+          "default": "",
+          "description": "The relation's name in the namespace: lowercase letters, digits and \"_\".\n Required.",
+          "type": "string"
+        },
+        "qualifiers": {
+          "description": "The qualifier names a middleware may attach to this relation, such as\n \"port\". Any other qualifier it adds is removed before the relation\n leaves the process.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "style": {
+          "anyOf": [
+            {
+              "pattern": "^REFERENCE_STYLE_UNSPECIFIED$",
+              "type": "string"
+            },
+            {
+              "enum": [
+                "REFERENCE_STYLE_EMBEDDED",
+                "REFERENCE_STYLE_GUESSED"
+              ],
+              "type": "string"
+            },
+            {
+              "maximum": 2147483647,
+              "minimum": -2147483648,
+              "type": "integer"
+            }
+          ],
+          "default": 0,
+          "description": "EMBEDDED or GUESSED.",
+          "title": "Reference Style"
+        },
+        "target_kind": {
+          "default": "",
+          "description": "The kind the relation points at, by its name in this mapping. Required.",
+          "type": "string"
+        }
+      },
+      "title": "Reference",
+      "type": "object"
+    }
+  },
+  "$id": "bearing.config.v1alpha1.Reference.schema.bundle.json",
+  "$ref": "#/$defs/bearing.config.v1alpha1.Reference.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}
