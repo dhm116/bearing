@@ -466,3 +466,11 @@ Each entry:
 - **Example:** as of last week payments depended on ledger. Since then payments→cache opened, and cache→redis, valid since long before, is now reached at depth 2. The past answer's `changed_since` lists payments→cache but not cache→redis, which today's answer shows.
 - **Impact:** at depth > 1, today's answer can hold claims that neither the past answer nor `changed_since` mentions.
 - **Proposed fix:** list today's claims whose fact is not among the past claims, with kind `reached`.
+
+## A list field that is absent is not an empty list (generic OpenAPI adapter)
+
+- **Found in:** the generic OpenAPI adapter (`adapters/openapi`)
+- **Area:** observations built from a mapping
+- **Example:** a Deployment's `spec.template.spec.containers[].image` is listed; a response that has no `containers` at all reads as "not read", so the attribute is omitted, and a workload that really lost its last container keeps its old images.
+- **Impact:** a stale list until the field is present again. Rare: Kubernetes always sends `containers`.
+- **Proposed fix:** emit an empty list when the list's parent object is present and the list is absent, or let the mapping say per field which reading it wants.

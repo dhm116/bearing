@@ -1,0 +1,38 @@
+{
+  "openapi": "3.0.0",
+  "paths": {
+    "/api/v1/namespaces": {"get": {"responses": {"200": {"content": {"application/json": {"schema": {"$ref": "#/components/schemas/NamespaceList"}}}}}}},
+    "/apis/apps/v1/namespaces/{namespace}/deployments": {"get": {"responses": {"200": {"content": {"application/json": {"schema": {"$ref": "#/components/schemas/DeploymentList"}}}}}}}
+  },
+  "components": {"schemas": {
+    "ObjectMeta": {"properties": {
+      "name": {"type": "string"}, "namespace": {"type": "string"}, "uid": {"type": "string"},
+      "resourceVersion": {"type": "string"}, "creationTimestamp": {"type": "string"},
+      "labels": {"type": "object", "additionalProperties": {"type": "string"}},
+      "annotations": {"type": "object", "additionalProperties": {"type": "string"}}
+    }},
+    "ListMeta": {"properties": {"continue": {"type": "string"}, "resourceVersion": {"type": "string"}}},
+    "NamespaceList": {"properties": {"metadata": {"$ref": "#/components/schemas/ListMeta"}, "items": {"type": "array", "items": {"$ref": "#/components/schemas/Namespace"}}}},
+    "Namespace": {"properties": {"metadata": {"$ref": "#/components/schemas/ObjectMeta"}}},
+    "DeploymentList": {"properties": {"metadata": {"$ref": "#/components/schemas/ListMeta"}, "items": {"type": "array", "items": {"$ref": "#/components/schemas/Deployment"}}}},
+    "Container": {"properties": {
+      "name": {"type": "string"}, "image": {"type": "string"},
+      "args": {"type": "array", "items": {"type": "string"}},
+      "command": {"type": "array", "items": {"type": "string"}},
+      "env": {"type": "array", "items": {"properties": {"name": {"type": "string"}, "value": {"type": "string"}}}}
+    }},
+    "Deployment": {"properties": {
+      "metadata": {"$ref": "#/components/schemas/ObjectMeta"},
+      "spec": {"properties": {
+        "replicas": {"type": "integer"},
+        "template": {"properties": {
+          "metadata": {"$ref": "#/components/schemas/ObjectMeta"},
+          "spec": {"properties": {
+            "containers": {"type": "array", "items": {"$ref": "#/components/schemas/Container"}},
+            "serviceAccountName": {"type": "string"}
+          }}
+        }}
+      }}
+    }}
+  }}
+}

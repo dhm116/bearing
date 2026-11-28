@@ -1,0 +1,480 @@
+package openapi
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+
+	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/structpb"
+
+	adapterv1alpha1 "bearing.example/gen/go/bearing/adapter/v1alpha1"
+	modelv1alpha1 "bearing.example/gen/go/bearing/model/v1alpha1"
+	"bearing.example/internal/testkit"
+	"bearing.example/pkg/adapter"
+)
+
+// The svc API: teams, and services that point at them. A service's owner is an
+// embedded object (a $ref in its schema), its maintainer a bare id, and it may
+// be listed by two routes, which are two views of one kind.
+func svcMapping(ns string) string {
+	return fmt.Sprintf(`apiVersion: bearing/v1alpha1
+kind: AdapterMapping
+metadata: {name: svc}
+spec:
+  namespace: %s
+  version: 0.2.0
+  key_namespace: svc
+  kinds:
+    - name: Team
+      routes: [{path: /teams, items: data}]
+      key: {key_type: team, parts: [{field: id}]}
+      fields: [{path: name}]
+    - name: Service
+      routes:
+        - path: /services
+          items: data
+          paging: {style: link_header}
+        - path: /services/minimal
+          items: data
+      key: {key_type: service, parts: [{field: id}]}
+      fields:
+        - path: name
+        - path: tags[]
+          name: tags
+        - name: port
+          type: float
+      references:
+        - {name: owner, field: owner, target_kind: Team, style: embedded}
+        - {name: maintainer, field: owner_id, target_kind: Team, style: guessed}
+        - {name: calls, target_kind: Service, qualifiers: [port]}
+  suggestions:
+    - {term: Service, predicate: broader, object: Component}
+`, ns)
+}
+
+const svcSpec = `{"openapi":"3.0.0","paths":{},"components":{"schemas":{}}}`
+
+// svcServer serves the svc API and records what it was sent.
+type svcServer struct {
+	*httptest.Server
+	mu   sync.Mutex
+	reqs []*http.Request
+}
+
+func newSvc(t *testing.T, h http.HandlerFunc) *svcServer {
+	t.Helper()
+	s := &svcServer{}
+	s.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		s.mu.Lock()
+		s.reqs = append(s.reqs, r)
+		s.mu.Unlock()
+		h(w, r)
+	}))
+	t.Cleanup(s.Close)
+	return s
+}
+
+func (s *svcServer) requests() []*http.Request {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]*http.Request(nil), s.reqs...)
+}
+
+func writeBody(w http.ResponseWriter, body string) {
+	w.Header().Set("Content-Type", "application/json")
+	_, _ = w.Write([]byte(body))
+}
+
+const (
+	svcSecret = "svc-secret-canary-5e1d" //nolint:gosec // G101: a canary
+)
+
+func svcHandler(w http.ResponseWriter, r *http.Request) {
+	switch r.URL.Path {
+	case "/teams":
+		writeBody(w, `{"data":[{"id":"t1","name":"Payments"},{"id":"t9","name":"Ghost"}]}`)
+	case "/services":
+		writeBody(w, `{"data":[
+		  {"id":1,"name":"api","tags":["a","b"],"owner":{"id":"t1","name":"Payments"},"secret":"`+svcSecret+`"},
+		  {"id":2,"name":"web","owner":{"name":"NoKey"}},
+		  {"id":3,"name":"jobs","owner_id":"t9","unknown_field":"x"},
+		  {"id":4,"name":"both","owner":{"id":"t1"},"owner_id":"t1"}]}`)
+	case "/services/minimal":
+		writeBody(w, `{"data":[{"id":1,"name":"api-minimal"}]}`)
+	default:
+		http.NotFound(w, r)
+	}
+}
+
+func svcRig(t *testing.T, ns string, h http.HandlerFunc) (*Adapter, Config, *svcServer) {
+	t.Helper()
+	srv := newSvc(t, h)
+	a := openDir(t, adapterDir(t, svcMapping(ns), svcSpec), func(a *Adapter) { a.HTTP = srv.Client() })
+	return a, Config{BaseURL: srv.URL, TokenEnv: "TEST_TOKEN"}, srv
+}
+
+func relationsOf(o interface {
+	GetData() *modelv1alpha1.ObservationData
+},
+) map[string][]*modelv1alpha1.Relation {
+	out := map[string][]*modelv1alpha1.Relation{}
+	for _, r := range o.GetData().GetRelations() {
+		out[r.GetType()] = append(out[r.GetType()], r)
+	}
+	return out
+}
+
+func TestAnEmbeddedRefIsAssertedOnlyWithTheTargetsKeyAndAGuessedOneIsProposed(t *testing.T) {
+	t.Parallel()
+	const ns = "io.test.refs"
+	a, cfg, _ := svcRig(t, ns, svcHandler)
+	obs, _ := syncAll(t, a, cfg)
+	byKey := map[string]map[string][]*modelv1alpha1.Relation{}
+	for _, o := range obs {
+		k := o.GetData().GetEntity().GetKey()
+		if byKey[k] == nil {
+			byKey[k] = map[string][]*modelv1alpha1.Relation{}
+		}
+		for typ, rs := range relationsOf(o) { // a key seen in two views merges
+			byKey[k][typ] = append(byKey[k][typ], rs...)
+		}
+	}
+	// An owner with the target's key: asserted, with no confidence discount.
+	owner := byKey["svc:service/1"][ns+":owner"]
+	if len(owner) != 1 || owner[0].GetTo() != "svc:team/t1" || IsProposed(owner[0]) || owner[0].ConfidencePpm != nil {
+		t.Errorf("service 1 owner = %v, want one asserted relation to svc:team/t1", owner)
+	}
+	// An owner object that lacks the key is no reference at all.
+	if got := byKey["svc:service/2"]; len(got[ns+":owner"]) != 0 || len(got[ns+":maintainer"]) != 0 {
+		t.Errorf("service 2 relations = %v, want none: its owner has no id", got)
+	}
+	// owner_id is a guess from a name: proposed, never asserted.
+	m := byKey["svc:service/3"][ns+":maintainer"]
+	if len(m) != 1 || m[0].GetTo() != "svc:team/t9" || !IsProposed(m[0]) || m[0].GetConfidencePpm() != ProposedPPM {
+		t.Errorf("service 3 maintainer = %v, want one proposed relation to svc:team/t9", m)
+	}
+	// The same item can carry both, each by its own rule.
+	if o, m := byKey["svc:service/4"][ns+":owner"], byKey["svc:service/4"][ns+":maintainer"]; len(o) != 1 || IsProposed(o[0]) || len(m) != 1 || !IsProposed(m[0]) {
+		t.Errorf("service 4 owner %v and maintainer %v, want asserted and proposed", o, m)
+	}
+}
+
+func TestNoCoreTermIsEmittedAndViewsMergeIntoOneKind(t *testing.T) {
+	t.Parallel()
+	const ns = "io.test.views"
+	a, cfg, _ := svcRig(t, ns, svcHandler)
+	obs, _ := syncAll(t, a, cfg)
+	var api int
+	for _, o := range obs {
+		d := o.GetData()
+		terms := []string{d.GetEntity().GetKind()}
+		for name := range d.GetEntity().GetAttributes() {
+			terms = append(terms, name)
+		}
+		for _, r := range d.GetRelations() {
+			terms = append(terms, r.GetType())
+		}
+		for _, p := range d.GetSnapshots() {
+			terms = append(terms, p.GetPredicates()...)
+		}
+		for _, term := range terms {
+			if !strings.HasPrefix(term, ns+":") {
+				t.Errorf("observation %s carries %q, which is not in %s", d.GetEntity().GetKey(), term, ns)
+			}
+		}
+		if o.GetModuleVersion() != "0.2.0" {
+			t.Errorf("module_version = %q, want the mapping's 0.2.0", o.GetModuleVersion())
+		}
+		if d.GetEntity().GetKey() == "svc:service/1" {
+			api++
+		}
+	}
+	// /services and /services/minimal both list service 1: one key, one kind.
+	if api != 2 {
+		t.Errorf("service 1 was observed %d times, want 2 (once per view, one key)", api)
+	}
+	mod := a.Module()
+	kinds := map[string]int{}
+	for _, term := range mod.GetTerms() {
+		if strings.Contains(term.GetName(), ":") {
+			t.Errorf("module term %q is not bare", term.GetName())
+		}
+		if term.GetType() == modelv1alpha1.TermType_TERM_TYPE_KIND {
+			kinds[term.GetName()]++
+		}
+	}
+	if len(kinds) != 2 || kinds["Service"] != 1 || kinds["Team"] != 1 {
+		t.Errorf("module kinds = %v, want Team and Service once each despite two Service views", kinds)
+	}
+}
+
+func TestModuleIsBuiltFromTheMappingInItsOwnNamespace(t *testing.T) {
+	t.Parallel()
+	const ns = "io.test.module"
+	a, _, _ := svcRig(t, ns, svcHandler)
+	mod := a.Module()
+	if mod.GetNamespace() != ns || mod.GetVersion() != "0.2.0" {
+		t.Errorf("module = %s %s, want %s 0.2.0", mod.GetNamespace(), mod.GetVersion(), ns)
+	}
+	got := map[string]*adapterv1alpha1.VocabularyTerm{}
+	for _, term := range mod.GetTerms() {
+		got[term.GetName()] = term
+	}
+	for name, typ := range map[string]modelv1alpha1.TermType{
+		"Team": modelv1alpha1.TermType_TERM_TYPE_KIND, "Service": modelv1alpha1.TermType_TERM_TYPE_KIND,
+		"name": modelv1alpha1.TermType_TERM_TYPE_ATTRIBUTE, "tags": modelv1alpha1.TermType_TERM_TYPE_ATTRIBUTE, "port": modelv1alpha1.TermType_TERM_TYPE_ATTRIBUTE,
+		"owner": modelv1alpha1.TermType_TERM_TYPE_RELATION, "maintainer": modelv1alpha1.TermType_TERM_TYPE_RELATION, "calls": modelv1alpha1.TermType_TERM_TYPE_RELATION,
+	} {
+		if got[name] == nil || got[name].GetType() != typ {
+			t.Errorf("term %s = %v, want a %s", name, got[name], typ)
+		}
+	}
+	if len(got) != 8 {
+		t.Errorf("module has %d terms, want 8", len(got))
+	}
+	// One shape per name: name is a string for both kinds that list it.
+	if n := got["name"]; len(n.GetDomain()) != 2 || n.GetValueType() != modelv1alpha1.ValueType_VALUE_TYPE_STRING || n.GetCardinality() != modelv1alpha1.Cardinality_CARDINALITY_ONE {
+		t.Errorf("name = %v, want one string term in two kinds' domain", n)
+	}
+	if tg := got["tags"]; tg.GetCardinality() != modelv1alpha1.Cardinality_CARDINALITY_MANY || tg.GetConflict() != modelv1alpha1.ConflictPolicy_CONFLICT_POLICY_SET {
+		t.Errorf("tags = %v, want many and a set", tg)
+	}
+	if o := got["owner"]; len(o.GetRange()) != 1 || o.GetRange()[0] != ns+":Team" || o.GetDomain()[0] != ns+":Service" {
+		t.Errorf("owner = %v, want Service to Team in full names", o)
+	}
+	if s := a.Suggestions(); len(s) != 1 || s[0].GetTerm() != "Service" || s[0].GetObject() != "Component" {
+		t.Errorf("suggestions = %v, want Service broader Component", s)
+	}
+	d, err := a.Describe(t.Context())
+	if err != nil || len(d.Emits) != 2 || string(d.Emits[0]) != ns+":Team" {
+		t.Errorf("Describe = %+v, %v; want the two kinds in full names", d, err)
+	}
+}
+
+func TestMiddlewareAddsOnlyWhatTheModuleDeclaresAndTheRestGoesOutProposedOrNotAtAll(t *testing.T) {
+	t.Parallel()
+	const ns = "io.test.mw"
+	a, cfg, _ := svcRig(t, ns, svcHandler)
+	if err := a.Use("Nope", nil); err == nil {
+		t.Error("Use of a kind the mapping lacks = nil error, want one")
+	}
+	if err := a.Use("Service", func(next Handler) Handler {
+		return func(ctx context.Context, it Item) (*modelv1alpha1.ObservationData, error) {
+			d, err := next(ctx, it)
+			if d == nil || err != nil {
+				return d, err
+			}
+			secret, _ := it.Raw["secret"].(string) // a middleware may read a secret to parse it
+			d.Entity.Attributes[a.Term("port")] = structValue(8080)
+			d.Entity.Attributes[a.Term("leak")] = structValue(secret)
+			d.Entity.Attributes["not-even-a-term"] = structValue(secret)
+			d.Entity.Aliases = []string{"svc:service/" + secret}
+			d.Entity.LinkedIds = []string{"other:thing/" + secret}
+			d.Snapshots = append(d.Snapshots, &modelv1alpha1.SnapshotScope{Predicates: []string{"*"}})
+			d.Evidence = &modelv1alpha1.Evidence{Url: "http://evil.example/" + secret}
+			d.Relations = append(d.Relations,
+				// Declared for middleware: asserted, with only the qualifier it lists.
+				&modelv1alpha1.Relation{
+					Type: a.Term("calls"), End: &modelv1alpha1.Relation_To{To: "svc:service/2"},
+					Attributes: map[string]*structpb.Value{"port": structValue(8080), "token": structValue(secret)},
+				},
+				// Not declared: proposed, in the namespace.
+				&modelv1alpha1.Relation{Type: "watches", End: &modelv1alpha1.Relation_To{To: "svc:service/2"}},
+				// A core term: never emitted.
+				&modelv1alpha1.Relation{Type: "com.dougmccall.bearing.core:owned_by", End: &modelv1alpha1.Relation_To{To: "svc:team/t1"}},
+				&modelv1alpha1.Relation{Type: "other.ns:thing", End: &modelv1alpha1.Relation_To{To: "svc:team/t1"}},
+			)
+			return d, nil
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	obs, _ := syncAll(t, a, cfg)
+	var api *modelv1alpha1.ObservationData
+	for _, o := range obs {
+		if o.GetData().GetEntity().GetKey() == "svc:service/1" && o.GetData().GetEntity().GetAttributes()[ns+":name"].GetStringValue() == "api" {
+			api = o.GetData()
+			testkit.AssertNoLeaks(t, protojsonOf(t, o), svcSecret)
+		}
+	}
+	if api == nil {
+		t.Fatal("no observation for service 1")
+	}
+	if _, ok := api.GetEntity().GetAttributes()[ns+":leak"]; ok {
+		t.Error("an attribute no mapped field declares left the process")
+	}
+	if got := api.GetEntity().GetAttributes()[ns+":port"].GetNumberValue(); got != 8080 {
+		t.Errorf("declared attribute port = %v, want 8080", got)
+	}
+	if got := len(api.GetEntity().GetAttributes()); got != 3 {
+		t.Errorf("entity has %d attributes, want name, tags and port only", got)
+	}
+	if e := api.GetEntity(); len(e.GetAliases())+len(e.GetLinkedIds()) != 0 || api.GetEvidence().GetUrl() == "" || strings.Contains(api.GetEvidence().GetUrl(), "evil") {
+		t.Errorf("entity %v and evidence %v, want aliases, linked ids and evidence untouched by a handler", e, api.GetEvidence())
+	}
+	if len(api.GetSnapshots()) != 1 || len(api.GetSnapshots()[0].GetPredicates()) != 3 {
+		t.Errorf("snapshots = %v, want the mapping's one scope over its three relations", api.GetSnapshots())
+	}
+	rels := relationsOf(&obsData{api})
+	calls := rels[ns+":calls"]
+	if len(calls) != 1 || IsProposed(calls[0]) || len(calls[0].GetAttributes()) != 1 || calls[0].GetAttributes()["port"] == nil {
+		t.Errorf("calls = %v, want one asserted relation with only its port qualifier", calls)
+	}
+	if w := rels[ns+":watches"]; len(w) != 1 || !IsProposed(w[0]) {
+		t.Errorf("watches = %v, want one proposed relation", w)
+	}
+	for typ := range rels {
+		if !strings.HasPrefix(typ, ns+":") {
+			t.Errorf("relation %q is outside %s", typ, ns)
+		}
+	}
+}
+
+func TestAHandlerMayDropAnItem(t *testing.T) {
+	t.Parallel()
+	a, cfg, _ := svcRig(t, "io.test.drop", svcHandler)
+	if err := a.Use("Service", func(next Handler) Handler {
+		return func(ctx context.Context, it Item) (*modelv1alpha1.ObservationData, error) {
+			if it.Raw["name"] == "web" {
+				return nil, nil
+			}
+			return next(ctx, it)
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	obs, _ := syncAll(t, a, cfg)
+	for _, o := range obs {
+		if o.GetData().GetEntity().GetKey() == "svc:service/2" {
+			t.Error("the item the handler dropped was sent")
+		}
+	}
+}
+
+func TestOnlyReadMethodsAndANamedPostAreSent(t *testing.T) {
+	t.Parallel()
+	for _, m := range []string{"PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "TRACE", "CONNECT", "get", ""} {
+		if err := checkMethod(m, true); err == nil {
+			t.Errorf("checkMethod(%q, named) = nil, want a refusal", m)
+		}
+	}
+	for _, m := range []string{"GET", "QUERY"} {
+		if err := checkMethod(m, false); err != nil {
+			t.Errorf("checkMethod(%q) = %v, want none", m, err)
+		}
+	}
+	if err := checkMethod("POST", false); err == nil {
+		t.Error("an unnamed POST was allowed")
+	}
+	if err := checkMethod("POST", true); err != nil {
+		t.Errorf("a named POST = %v, want it allowed", err)
+	}
+
+	const ns = "io.test.methods"
+	mapping := fmt.Sprintf(`apiVersion: bearing/v1alpha1
+kind: AdapterMapping
+metadata: {name: methods}
+spec:
+  namespace: %s
+  version: 0.1.0
+  key_namespace: m
+  kinds:
+    - name: Got
+      routes: [{path: /got, items: data}]
+      key: {key_type: got, parts: [{field: id}]}
+    - name: Queried
+      routes: [{method: query, path: /queried, items: data, request_body: '{"q":"all"}'}]
+      key: {key_type: queried, parts: [{field: id}]}
+    - name: Searched
+      routes:
+        - method: post
+          path: /search
+          reason: The search API takes its filter in a POST body and changes nothing.
+          request_body: '{"filter":"all"}'
+          items: data
+      key: {key_type: searched, parts: [{field: id}]}
+`, ns)
+	var mu sync.Mutex
+	seen := map[string]string{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b := make([]byte, 64)
+		n, _ := r.Body.Read(b)
+		mu.Lock()
+		seen[r.Method+" "+r.URL.Path] = string(b[:n])
+		mu.Unlock()
+		writeBody(w, `{"data":[{"id":"1"}]}`)
+	}))
+	t.Cleanup(srv.Close)
+	a := openDir(t, adapterDir(t, mapping, svcSpec), func(a *Adapter) { a.HTTP = srv.Client() })
+	obs, _ := syncAll(t, a, Config{BaseURL: srv.URL})
+	if len(obs) != 3 {
+		t.Errorf("got %d observations, want one per kind", len(obs))
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	want := map[string]string{"GET /got": "", "QUERY /queried": `{"q":"all"}`, "POST /search": `{"filter":"all"}`}
+	if !equalJSON(seen, want) {
+		t.Errorf("requests = %v, want exactly %v", seen, want)
+	}
+}
+
+func TestRelativePagingStaysOnTheOriginAndFollowsLinks(t *testing.T) {
+	t.Parallel()
+	srv := newSvc(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/services" && r.URL.Query().Get("page") == "" {
+			w.Header().Set("Link", `</services?page=2>; rel="next", </services?page=9>; rel="last"`)
+			writeBody(w, `{"data":[{"id":1,"name":"a"}]}`)
+			return
+		}
+		if r.URL.Path == "/services" {
+			writeBody(w, `{"data":[{"id":2,"name":"b"}]}`)
+			return
+		}
+		writeBody(w, `{"data":[]}`)
+	})
+	a := openDir(t, adapterDir(t, svcMapping("io.test.relpage"), svcSpec), func(a *Adapter) { a.HTTP = srv.Client() })
+	obs, res := syncAll(t, a, Config{BaseURL: srv.URL})
+	keys := map[string]bool{}
+	for _, o := range obs {
+		keys[o.GetData().GetEntity().GetKey()] = true
+	}
+	if !keys["svc:service/1"] || !keys["svc:service/2"] || len(res.CompleteSync.GetKinds()) != 2 {
+		t.Errorf("keys %v, complete %v; want both pages read and both kinds complete", keys, res.CompleteSync.GetKinds())
+	}
+}
+
+// context.Context and the structpb helpers keep the tests' signatures short.
+func structValue(v any) *structpb.Value {
+	sv, err := structpb.NewValue(v)
+	if err != nil {
+		panic(err)
+	}
+	return sv
+}
+
+type obsData struct {
+	d *modelv1alpha1.ObservationData
+}
+
+func (o *obsData) GetData() *modelv1alpha1.ObservationData { return o.d }
+
+func protojsonOf(t *testing.T, m proto.Message) []byte {
+	t.Helper()
+	b, err := protojson.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+var (
+	_                 = json.Marshal
+	_ adapter.Adapter = (*Adapter)(nil)
+)
