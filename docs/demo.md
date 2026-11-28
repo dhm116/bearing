@@ -366,3 +366,39 @@ take a restart.
 `entity_kinds` and checks the adapter's observations against it, so a
 configured kind passes. It does not read adapter declarations or run the
 active-kind checks. See [ADR 10](adr/0010-configured-namespaced-kinds.md).
+
+## Map terms and add rules
+
+`mappings` and `rules` sit at the top level of the settings file too
+([ADR 13](adr/0013-vocabulary-as-data.md)). A mapping relates two terms:
+`broader` between two kinds, `exact_match` or `close_match` between two
+kinds or two predicates. A rule says how to make a relation from each
+observation of a kind: `key` is a Go template that renders the key of the
+record the relation points at. Names are written as in `entity_kinds`.
+
+```json
+{
+  "mappings": [{
+    "id": "svc-is-component", "version": 1,
+    "subject": "k8s:Service", "predicate": "broader", "object": "Component",
+    "justification": "Every Service fronts one of our components"
+  }],
+  "rules": [{
+    "id": "team-label", "version": 1,
+    "kind": "Component", "relation": "owned_by", "target_kind": "Team",
+    "key": "{{ .team }}",
+    "justification": "The team label names the owner"
+  }]
+}
+```
+
+The server records each one, with `settings` as its author, the first time
+it starts with it. Starting again with the same entry records nothing new.
+To change an entry, raise its `version`: the new version replaces the old
+from that start on, and the old one stays on record with the time it ended.
+Editing an entry without raising its version, or lowering a version, stops
+the start and names the entry. An `id` names one entry across mappings and
+rules.
+
+For now the server only records mappings and rules: answers don't read them
+yet.
