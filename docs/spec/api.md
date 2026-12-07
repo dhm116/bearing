@@ -302,8 +302,10 @@ Before logging, the server asks the store to check the decision, and answers
 The same checks run at boot on the settings' mappings, so no decision can
 stop Bearing booting. Who may decide is `api.link_decisions`' to say, and a
 decision the store refuses when it is applied becomes a dead letter at once,
-as for links. Rejecting or ending a `derives` rule does not yet close the
-facts only it made.
+as for links. Rejecting or ending a `derives` rule in force, or dropping one
+from the settings, closes in the same transaction the open facts that only
+its versions back, at the decision's time; a fact an observation states, or
+another rule makes, stays open.
 
 ### Changes answer
 

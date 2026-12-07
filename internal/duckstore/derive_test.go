@@ -460,3 +460,58 @@ func TestPutSuggestionsRefusesAnIDThatIsNotASettingsID(t *testing.T) {
 		})
 	}
 }
+
+// rulesWorld holds an accepted suggested rule, team-label, beside a
+// settings rule, team-copy, and three Components: api, whose payments owner
+// only team-label makes; db, whose platform owner its observation also
+// states; and web, whose owner both rules make.
+func rulesWorld(t *testing.T) *Store {
+	t.Helper()
+	s := ingestStore(t)
+	putOK(t, s, 0, ownerRule("team-copy", 1, `k:team/{{ .backup }}`, false))
+	label := ownerRule("team-label", 1, ownerOf, false)
+	label.Author = "io.k8s"
+	if err := s.PutSuggestions(t.Context(), "io.k8s@1.0.0", []vocab.Mapping{label}, at(0)); err != nil {
+		t.Fatal(err)
+	}
+	decideOK(t, s, "accept", graph.MappingAccept, "team-label", 0)
+	ingestOK(t, s, "gh",
+		obs("o1", 1, "Component", apiKey, attrs("team", "payments", "backup", "platform")),
+		obs("o2", 2, "Component", "k:component/db", attrs("team", "platform"), rel("owned_by", "k:team/platform", false)),
+		obs("o3", 3, "Component", "k:component/web", attrs("team", "web", "backup", "web")),
+	)
+	return s
+}
+
+// What is left after team-label leaves force at minute 8.
+var afterTeamLabelEnds = []string{
+	"api payments asserted [1,8) o1:team-label@1",   // only team-label backs it
+	"api platform asserted [1,open) o1:team-copy@1", // another rule's
+	"db platform asserted [2,open) o2:stated,team-label@1",
+	"web web asserted [3,open) o3:team-copy@1,team-label@1",
+}
+
+func TestDecideMappingEndingOrRejectingAnAcceptedRuleClosesTheFactsOnlyItBacks(t *testing.T) {
+	t.Parallel()
+	for _, kind := range []graph.MappingDecisionKind{graph.MappingEnd, graph.MappingReject} {
+		t.Run(string(kind), func(t *testing.T) {
+			t.Parallel()
+			s := rulesWorld(t)
+			decideOK(t, s, "out", kind, "team-label", 8)
+			wantOwners(t, s, afterTeamLabelEnds...)
+		})
+	}
+}
+
+func TestPutMappingsDroppingASettingsRuleClosesTheFactsOnlyItBacks(t *testing.T) {
+	t.Parallel()
+	s := ingestStore(t)
+	putOK(t, s, 0, ownerRule("team-label", 1, ownerOf, false), ownerRule("team-copy", 1, `k:team/{{ .backup }}`, false))
+	ingestOK(t, s, "gh",
+		obs("o1", 1, "Component", apiKey, attrs("team", "payments", "backup", "platform")),
+		obs("o2", 2, "Component", "k:component/db", attrs("team", "platform"), rel("owned_by", "k:team/platform", false)),
+		obs("o3", 3, "Component", "k:component/web", attrs("team", "web", "backup", "web")),
+	)
+	putOK(t, s, 8, ownerRule("team-copy", 1, `k:team/{{ .backup }}`, false)) // team-label dropped from the settings
+	wantOwners(t, s, afterTeamLabelEnds...)
+}

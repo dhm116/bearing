@@ -19,10 +19,8 @@ import (
 // decision's time; rejecting and ending close the open row. A settings
 // mapping is changed only by editing the settings.
 //
-// shortcut: rejecting or ending a derives rule does not yet close the facts
-// only it backs; whichever of D (#347) and M lands second calls
-// closeRuleFacts here and on both settings end paths (endDropped,
-// endSettingsRow).
+// Rejecting or ending a derives rule in force closes, in the transaction,
+// the facts only its versions back.
 func (s *Store) DecideMapping(ctx context.Context, d graph.MappingDecision) error {
 	if d.ID == "" || d.Actor == "" || d.MappingID == "" || d.Version < 1 {
 		return fmt.Errorf("mapping decision: %w: an ID, an actor, a mapping and its version are required", graph.ErrInvalidDecision)
@@ -86,7 +84,7 @@ func (s *Store) decideMapping(ctx context.Context, tx *sql.Tx, d graph.MappingDe
 		}
 		fallthrough
 	case graph.MappingReject:
-		if err := closeMapping(ctx, tx, m.ID, at); err != nil {
+		if err := endMapping(ctx, tx, m.Mapping, at); err != nil {
 			return err
 		}
 	default:

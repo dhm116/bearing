@@ -142,8 +142,6 @@ func (s *Store) endDropped(ctx context.Context, tx *sql.Tx, found map[string]boo
 		if r.Author != vocab.SettingsAuthor || found[r.ID] || strings.HasPrefix(r.ID, extendsPrefix) {
 			continue
 		}
-		// shortcut: a dropped derives rule's facts stay open until
-		// closeRuleFacts (D, #347) is called here or in endSettingsRow.
 		if err := s.endSettingsRow(ctx, tx, r.Mapping, "no longer in the settings", now); err != nil {
 			return err
 		}
@@ -151,13 +149,10 @@ func (s *Store) endDropped(ctx context.Context, tx *sql.Tx, found map[string]boo
 	return nil
 }
 
-// endSettingsRow closes a settings row boot no longer finds, as a decision.
-//
-// shortcut: ending a settings derives rule does not yet close the facts only
-// it backs; whichever of D (#347) and M lands second calls closeRuleFacts
-// here, as in DecideMapping.
+// endSettingsRow closes a settings row boot no longer finds, as a decision,
+// and for a derives rule the facts only it backs (ADR 13).
 func (s *Store) endSettingsRow(ctx context.Context, tx *sql.Tx, m vocab.Mapping, why string, now time.Time) error {
-	if err := closeMapping(ctx, tx, m.ID, now); err != nil {
+	if err := endMapping(ctx, tx, m, now); err != nil {
 		return err
 	}
 	return s.noteDecision(ctx, tx, "", m, graph.MappingEnd, vocab.SettingsAuthor, why, now)
@@ -250,10 +245,11 @@ func scanMapping(sc scanner) (storedMapping, error) {
 	return r, err
 }
 
-// newestMapping is id's newest row (highest version, then latest opened),
-// or sql.ErrNoRows.
+// newestMapping is id's newest row (highest version, then the open one, then
+// the latest opened: an accept at the instant a proposal arrived closes the
+// proposal and opens a row with the same valid_from), or sql.ErrNoRows.
 func newestMapping(ctx context.Context, tx *sql.Tx, id string) (storedMapping, error) {
-	return scanMapping(tx.QueryRowContext(ctx, `SELECT `+mappingCols+` FROM mapping WHERE id = ? ORDER BY version DESC, valid_from DESC LIMIT 1`, id))
+	return scanMapping(tx.QueryRowContext(ctx, `SELECT `+mappingCols+` FROM mapping WHERE id = ? ORDER BY version DESC, valid_to IS NULL DESC, valid_from DESC LIMIT 1`, id))
 }
 
 // openMappings returns the open mapping rows matching f, by id.
@@ -270,6 +266,21 @@ func openMappings(ctx context.Context, db querier, f graph.MappingFilter) ([]sto
 // Mappings implements graph.Graph.
 func (s *Store) Mappings(ctx context.Context, f graph.MappingFilter) ([]graph.MappingRow, error) {
 	return read(ctx, s, func(db querier) ([]graph.MappingRow, error) { return openMappings(ctx, db, f) })
+}
+
+// endMapping closes m's open row at at, taking a derives rule out of force:
+// the facts only its versions back close in the same transaction.
+func endMapping(ctx context.Context, tx *sql.Tx, m vocab.Mapping, at time.Time) error {
+	if err := closeMapping(ctx, tx, m.ID, at); err != nil {
+		return err
+	}
+	if m.Predicate != vocab.Derives || m.Proposed {
+		return nil
+	}
+	if _, err := closeRuleFacts(ctx, tx, m.ID, at); err != nil {
+		return fmt.Errorf("close the rule's facts: %w", err)
+	}
+	return nil
 }
 
 func closeMapping(ctx context.Context, tx *sql.Tx, id string, at time.Time) error {
