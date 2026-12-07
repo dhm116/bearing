@@ -5,8 +5,10 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"regexp"
 	"time"
 
+	"bearing.example/pkg/graph"
 	"bearing.example/pkg/model"
 	"bearing.example/pkg/store"
 	"bearing.example/pkg/vocab"
@@ -18,25 +20,58 @@ import (
 // a new event. A higher version closes the id's open rows at now and opens
 // its own: it supersedes them. A lower version, or the same version with
 // another record, is refused, wrapping store.ErrVocabularyChanged and naming
-// the mapping: editing a mapping is a new version.
+// the mapping: editing a mapping is a new version. A rule whose key template
+// does not parse is refused too, before anything is stored.
 func (s *Store) PutMappings(ctx context.Context, ms []vocab.Mapping, now time.Time) error {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return fmt.Errorf("duckstore: put mappings: begin: %w", err)
-	}
-	defer func() { _ = tx.Rollback() }()
-	for _, m := range ms {
-		if err := putMapping(ctx, tx, m, now.UTC()); err != nil {
-			return fmt.Errorf("duckstore: put mappings: mapping %s@%d: %w", model.Clip(m.ID), m.Version, err)
-		}
-	}
-	if err := tx.Commit(); err != nil {
+	if err := putMappings(ctx, s.db, ms, graph.Asserted, now); err != nil {
 		return fmt.Errorf("duckstore: put mappings: %w", err)
 	}
 	return nil
 }
 
-func putMapping(ctx context.Context, tx *sql.Tx, m vocab.Mapping, now time.Time) error {
+// PutSuggestions stores the mappings and rules an adapter module suggests,
+// proposed until the operator accepts them (ADR 13), with the same version
+// rules as PutMappings. Any refusal refuses the whole module: nothing of it
+// is written, and the error names the module, so the caller reports it and
+// boots without the module's suggestions. A changed body at a stored
+// id@version wraps store.ErrVocabularyChanged.
+func (s *Store) PutSuggestions(ctx context.Context, module string, ms []vocab.Mapping, now time.Time) error {
+	for _, m := range ms {
+		if !suggestionID.MatchString(m.ID) {
+			// An @ or , would break how fact_source.rule names a version.
+			return fmt.Errorf("duckstore: put suggestions: module %s refused: id %q must be lowercase letters, digits, - and _, as a settings id", model.Clip(module), model.Clip(m.ID))
+		}
+	}
+	if err := putMappings(ctx, s.db, ms, graph.Proposed, now); err != nil {
+		return fmt.Errorf("duckstore: put suggestions: module %s refused: %w", model.Clip(module), err)
+	}
+	return nil
+}
+
+// suggestionID is the settings' id pattern (pkg/server/boot resourceName).
+var suggestionID = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,62}$`)
+
+// putMappings writes ms with status in one transaction.
+func putMappings(ctx context.Context, db *sql.DB, ms []vocab.Mapping, status graph.Status, now time.Time) error {
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	for _, m := range ms {
+		if err := putMapping(ctx, tx, m, status, now.UTC()); err != nil {
+			return fmt.Errorf("mapping %s@%d: %w", model.Clip(m.ID), m.Version, err)
+		}
+	}
+	return tx.Commit()
+}
+
+func putMapping(ctx context.Context, tx *sql.Tx, m vocab.Mapping, status graph.Status, now time.Time) error {
+	if m.Rule != nil {
+		if _, err := vocab.ParseKey(m.Ref(), m.Rule.Key); err != nil {
+			return err
+		}
+	}
 	old, err := newestMapping(ctx, tx, m.ID)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
@@ -58,8 +93,8 @@ func putMapping(ctx context.Context, tx *sql.Tx, m vocab.Mapping, now time.Time)
 		r = *m.Rule
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO mapping (id, version, subject, predicate, object, target_kind, key_template, guess,
-		status, author, justification, valid_from) VALUES (?, ?, ?, ?, ?, nullif(?, ''), nullif(?, ''), ?, 'asserted', ?, ?, ?)`,
-		m.ID, m.Version, m.Subject, string(m.Predicate), m.Object, r.TargetKind, r.Key, r.Guess, m.Author, m.Justification, now); err != nil {
+		status, author, justification, valid_from) VALUES (?, ?, ?, ?, ?, nullif(?, ''), nullif(?, ''), ?, ?, ?, ?, ?)`,
+		m.ID, m.Version, m.Subject, string(m.Predicate), m.Object, r.TargetKind, r.Key, r.Guess, string(status), m.Author, m.Justification, now); err != nil {
 		return fmt.Errorf("insert: %w", err)
 	}
 	return nil

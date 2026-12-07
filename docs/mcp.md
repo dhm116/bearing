@@ -3,7 +3,10 @@
 `bearing mcp` is a [Model Context Protocol](https://modelcontextprotocol.io)
 server on stdin and stdout. An agent runs it as a command and asks the same
 questions as the `bearing` queries, getting the same answers with their
-sources, observed times and confidence.
+sources, observed times and confidence. A source names the derives rules,
+as `id@version`, that made the fact from its observation (`rules`), and
+says whether the observation stated it (`stated`); see
+[the API spec](spec/api.md).
 
 It reads from a running server (`--server`, a Unix socket path or
 `https://host:port`, with the bearer token in the variable `--token-env`

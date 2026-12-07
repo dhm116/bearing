@@ -171,3 +171,34 @@ func TestAssembleLoadsSettingsMappingsAndSupersedesANewVersion(t *testing.T) {
 		t.Errorf("got %v, want a refusal naming svc-is-component@2", err)
 	}
 }
+
+// A rule's template parses at boot, before the rule is stored, and a stored
+// operator rule edited without a new version stops the start; each error
+// names the rule.
+func TestAssembleStopsOnABadTemplateOrAnEditedRuleNamingTheRule(t *testing.T) {
+	t.Parallel()
+	file := filepath.Join(t.TempDir(), "bearing.duckdb")
+	boot := func(rule RuleSettings) error {
+		w := newWorld(t, func(s *Settings) {
+			s.Store.URL = "duckdb://" + file
+			s.Rules = []RuleSettings{rule}
+		})
+		w.useOperator(t, k8sService)
+		writeDecl(t, w, svcDecl(true))
+		r, err := Assemble(t.Context(), w.settings, w.boot(testkit.NewClock(time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC))))
+		if err == nil {
+			r.Close()
+		}
+		return err
+	}
+	if err := boot(teamRule(1, `{{ now }}`)); err == nil || !strings.Contains(err.Error(), "team-topic@1") || !strings.Contains(err.Error(), `"now" not defined`) {
+		t.Fatalf("got %v, want a refusal naming team-topic@1 and now", err)
+	}
+	if err := boot(teamRule(1, `github:team/acme/{{ first .topics }}`)); err != nil {
+		t.Fatalf("a good template: %v", err)
+	}
+	err := boot(teamRule(1, `github:team/acme/{{ last .topics }}`))
+	if !errors.Is(err, store.ErrVocabularyChanged) || !strings.Contains(err.Error(), "team-topic@1") {
+		t.Errorf("got %v, want store.ErrVocabularyChanged naming team-topic@1", err)
+	}
+}

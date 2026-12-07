@@ -111,7 +111,7 @@ func svcHandler(w http.ResponseWriter, r *http.Request) {
 	case "/services":
 		writeBody(w, `{"data":[
 		  {"id":1,"name":"api","tags":["a","b"],"owner":{"id":"t1","name":"Payments"},"secret":"`+svcSecret+`"},
-		  {"id":2,"name":"web","owner":{"name":"NoKey"}},
+		  {"id":2,"name":"web","owner":{"name":"NoKey"},"owner_id":"a/b"},
 		  {"id":3,"name":"jobs","owner_id":"t9","unknown_field":"x"},
 		  {"id":4,"name":"both","owner":{"id":"t1"},"owner_id":"t1"}]}`)
 	case "/services/minimal":
@@ -139,7 +139,7 @@ func relationsOf(o interface {
 	return out
 }
 
-func TestAnEmbeddedRefIsAssertedOnlyWithTheTargetsKeyAndAGuessedOneNeverLeavesAndIsCounted(t *testing.T) {
+func TestAnEmbeddedRefIsAssertedOnlyWithTheTargetsKeyAndAGuessedOneGoesOutProposed(t *testing.T) {
 	t.Parallel()
 	const ns = "io.test.refs"
 	a, cfg, _ := svcRig(t, ns, svcHandler)
@@ -163,16 +163,22 @@ func TestAnEmbeddedRefIsAssertedOnlyWithTheTargetsKeyAndAGuessedOneNeverLeavesAn
 	if got := byKey["svc:service/2"]; len(got[ns+":owner"]) != 0 {
 		t.Errorf("service 2 relations = %v, want none: its owner has no id", got)
 	}
-	// owner_id is a guess from a name. The store would take it as asserted, so
-	// it never leaves, for services 3 and 4, and each is counted.
-	for typ, rs := range byKey["svc:service/3"] {
-		t.Errorf("service 3 sent %s %v, want nothing: its only reference is a guess", typ, rs)
+	// owner_id is a guess from a name: it goes out proposed, so the store
+	// never answers ownership from it. One that cannot be a key is dropped.
+	for k, team := range map[string]string{"svc:service/3": "svc:team/t9", "svc:service/4": "svc:team/t1"} {
+		got := byKey[k][ns+":maintainer"]
+		if len(got) != 1 || !got[0].GetProposed() || got[0].GetTo() != team {
+			t.Errorf("%s maintainer = %v, want one proposed relation to %s", k, got, team)
+		}
 	}
-	if got := byKey["svc:service/4"][ns+":maintainer"]; len(got) != 0 {
-		t.Errorf("service 4 maintainer = %v, want the guess dropped", got)
+	if owner[0].GetProposed() {
+		t.Errorf("service 1 owner is proposed, want it asserted: it carries the target's key")
 	}
-	if n := labelCount(t, ns+":Service", "owner_id"); n != 2 {
-		t.Errorf("dropped owner_id fields = %d, want 2 (services 3 and 4)", n)
+	if got := byKey["svc:service/2"][ns+":maintainer"]; len(got) != 0 {
+		t.Errorf("service 2 maintainer = %v, want none: a/b cannot be a key", got)
+	}
+	if n := labelCount(t, ns+":Service", "owner_id"); n != 1 {
+		t.Errorf("dropped owner_id fields = %d, want 1 (service 2)", n)
 	}
 }
 
@@ -295,8 +301,10 @@ func TestMiddlewareAddsOnlyWhatTheModuleDeclaresAndTheRestIsDropped(t *testing.T
 					Type: a.Term("calls"), End: &modelv1alpha1.Relation_To{To: "svc:service/2"},
 					Attributes: map[string]*structpb.Value{"port": structValue(8080), "token": structValue(secret)},
 				},
-				// Not declared: dropped, until relations can be stored proposed.
-				&modelv1alpha1.Relation{Type: "watches", End: &modelv1alpha1.Relation_To{To: "svc:service/2"}},
+				// Declared and guessed by the handler: stays proposed.
+				&modelv1alpha1.Relation{Type: a.Term("calls"), End: &modelv1alpha1.Relation_To{To: "svc:service/3"}, Proposed: true},
+				// Not declared: dropped, whatever its status.
+				&modelv1alpha1.Relation{Type: "watches", End: &modelv1alpha1.Relation_To{To: "svc:service/2"}, Proposed: true},
 				// A core term: never emitted.
 				&modelv1alpha1.Relation{Type: "com.dougmccall.bearing.core:owned_by", End: &modelv1alpha1.Relation_To{To: "svc:team/t1"}},
 				&modelv1alpha1.Relation{Type: "other.ns:thing", End: &modelv1alpha1.Relation_To{To: "svc:team/t1"}},
@@ -334,8 +342,11 @@ func TestMiddlewareAddsOnlyWhatTheModuleDeclaresAndTheRestIsDropped(t *testing.T
 	}
 	rels := relationsOf(&obsData{api})
 	calls := rels[ns+":calls"]
-	if len(calls) != 1 || len(calls[0].GetAttributes()) != 1 || calls[0].GetAttributes()["port"] == nil {
-		t.Errorf("calls = %v, want one relation with only its port qualifier", calls)
+	if len(calls) != 2 || len(calls[0].GetAttributes()) != 1 || calls[0].GetAttributes()["port"] == nil || calls[0].GetProposed() {
+		t.Errorf("calls = %v, want an asserted relation with only its port qualifier first", calls)
+	}
+	if len(calls) == 2 && (!calls[1].GetProposed() || calls[1].GetTo() != "svc:service/3") {
+		t.Errorf("calls[1] = %v, want the handler's guess to service 3, proposed", calls[1])
 	}
 	if w := rels[ns+":watches"]; len(w) != 0 {
 		t.Errorf("watches = %v, want the undeclared relation dropped", w)
