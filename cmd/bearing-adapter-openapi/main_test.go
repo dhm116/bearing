@@ -15,8 +15,8 @@ import (
 
 func TestOpenNamesTheVariableOrThePathWhenTheDirectoryIsNotUsable(t *testing.T) {
 	t.Parallel()
-	if _, err := open(func(string) string { return "" }); err == nil || !strings.Contains(err.Error(), EnvMappingDir) {
-		t.Errorf("open with no variable = %v, want an error naming %s", err, EnvMappingDir)
+	if _, err := open(func(string) string { return "" }); err == nil || !strings.Contains(err.Error(), adapter.EnvMappingDir) {
+		t.Errorf("open with no variable = %v, want an error naming %s", err, adapter.EnvMappingDir)
 	}
 	missing := filepath.Join(t.TempDir(), "nope")
 	if _, err := open(func(string) string { return missing }); err == nil || !strings.Contains(err.Error(), missing) {
@@ -29,6 +29,29 @@ func TestOpenNamesTheVariableOrThePathWhenTheDirectoryIsNotUsable(t *testing.T) 
 	}
 	if _, err := os.Stat(empty); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestRunWithNoDirectoryServesDescribeAloneAndSaysItTakesAnAdapterMapping(t *testing.T) {
+	t.Parallel()
+	var d adapter.DescribeResult
+	var syncErr error
+	serve := func(_, _ string, a adapter.Adapter) int {
+		var err error
+		if d, err = a.Describe(t.Context()); err != nil {
+			t.Error(err)
+		}
+		_, syncErr = a.Sync(t.Context(), adapter.SyncParams{})
+		if _, err := a.Handle(t.Context(), adapter.HandleParams{}); err == nil {
+			t.Error("Handle succeeded with no adapter directory")
+		}
+		return 0
+	}
+	if code := run(func(string) string { return "" }, io.Discard, serve); code != 0 {
+		t.Fatalf("run = %d, want it to serve", code)
+	}
+	if !d.TakesAdapterMapping || syncErr == nil {
+		t.Errorf("Describe takes_adapter_mapping = %v, Sync error %v; want true and a refusal", d.TakesAdapterMapping, syncErr)
 	}
 }
 

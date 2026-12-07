@@ -133,12 +133,12 @@ func (i *instrumented) SetRegistry(r *model.Registry) {
 
 // SyncVocabulary writes the booted vocabulary to a backend that keeps one
 // (internal/duckstore) and returns the registry to read with; others return
-// reg unchanged.
-func (i *instrumented) SyncVocabulary(ctx context.Context, reg *model.Registry, now time.Time) (*model.Registry, error) {
+// reg unchanged. modules are the non-core modules to record beside it.
+func (i *instrumented) SyncVocabulary(ctx context.Context, reg *model.Registry, now time.Time, modules ...vocab.Module) (*model.Registry, error) {
 	if s, ok := i.Store.(interface {
-		SyncVocabulary(context.Context, *model.Registry, time.Time) (*model.Registry, error)
+		SyncVocabulary(context.Context, *model.Registry, time.Time, ...vocab.Module) (*model.Registry, error)
 	}); ok {
-		return s.SyncVocabulary(ctx, reg, now)
+		return s.SyncVocabulary(ctx, reg, now, modules...)
 	}
 	return reg, nil
 }

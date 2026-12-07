@@ -432,7 +432,7 @@ Each entry:
 - **Found in:** [PR #336](https://github.com/dhm116/bearing/pull/336), ponytail referee
 - **Area:** adapter authoring (ADR 14), remote adapters (ADR 4)
 - **Example:** `bearing-adapter-openapi` runs on another host, and its adapter mapping directory lives there.
-- **Impact:** the server can't resolve the path or run C-OPS-3's check on it, so a writable directory on that host could widen what the adapter sends. This needs a remote generic adapter, which the MVP doesn't run.
+- **Impact:** the server can't resolve the path or run C-OPS-3's check on it, so a writable directory on that host could widen what the adapter sends. Today boot refuses it: `adapter_mapping` is refused for an adapter at an address, and a remote adapter that says it takes an adapter mapping is refused, with "a remote adapter can't take an adapter mapping yet".
 - **Proposed fix:** the remote adapter embeds its adapter mapping, as a middleware build already does, or checks the owner and mode of its own `--adapter-mapping` path at start.
 
 ## A name lookup caps entities, not records
@@ -506,6 +506,38 @@ Each entry:
 - **Example:** a trimmed `spec.json` without `/services`: the route describes no fields, so its observations carry no snapshot and a removed relation is never closed.
 - **Impact:** stale relations, quietly. `check` (stream I) should catch it.
 - **Proposed fix:** `New` fails when a reference's field is in none of its kind's views.
+
+## A writable ancestor or symlink-target directory can swap a checked file
+
+- **Found in:** PR 348 review, round 1
+- **Area:** adapter directories (C-OPS-3, ADR 14)
+- **Example:** `adapters/k8s/spec.json` passes the check, but `adapters/` is writable by another user, who replaces `k8s` with a directory of their own before the adapter reopens the path. Or `spec.json` is a symlink into a directory others can write.
+- **Impact:** the check holds at start only, and the adapter reads whatever the path names later, so a field the mapping did not list could leave.
+- **Proposed fix:** walk each ancestor's owner and mode up to the root, and refuse symlinks with `Lstat`, or have the server pass an open descriptor.
+
+## The git timeout kills git but not its helpers
+
+- **Found in:** PR 348 review, round 1
+- **Area:** operator module (`pkg/vocab/operator.go`)
+- **Example:** `git fetch` over ssh starts `ssh` or `git-remote-https`, which keep running after the timeout kills `git`.
+- **Impact:** a stray process may hold a connection until it gives up; boot itself is not held.
+- **Proposed fix:** start git in its own process group and kill the group.
+
+## An abandoned operator namespace stays owned forever
+
+- **Found in:** PR 348 review, round 1
+- **Area:** `prefix` table (ADR 13)
+- **Example:** the operator moves its module from `com.acme` to `com.acme.eng`. The old prefix row stays with owner `operator`, and an adapter that later wants `com.acme` is refused.
+- **Impact:** an old namespace cannot be reused, which is what "a term only grows" asks for, but nothing says how to release one on purpose.
+- **Proposed fix:** a `bearing vocab` command that releases a namespace with no active terms, recorded as an event.
+
+## The same module version with a different commit or sha256 is accepted
+
+- **Found in:** PR 348 review, round 1
+- **Area:** `prefix` table (ADR 13)
+- **Example:** the operator edits the module file, pins a new commit, and leaves `version: 1.0.0`.
+- **Impact:** the prefix row is replaced, and new terms say version 1.0.0 with another commit. Terms keep their own first commit, so nothing is lost, but the version no longer names one body.
+- **Proposed fix:** refuse a stored version that arrives with another commit or checksum, as boot refuses a rule version with another body.
 
 ## Undeclared handler relations are dropped (generic OpenAPI adapter)
 

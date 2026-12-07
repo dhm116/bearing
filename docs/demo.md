@@ -315,57 +315,137 @@ questions against a server started in-process from the same settings file.
 
 ## Add a kind of your own
 
-Put `entity_kinds` at the top level of the settings file, beside `sources`.
-Each `EntityKind` adds a kind to the core ones (`Person`, `Team`,
-`Component`, ...), named `<namespace>:<Kind>` with a reverse-domain
-namespace. `extends` names a parent, so
-questions about `Component` include it. Attributes and relations are declared
-with their type, cardinality and conflict policy; a name has one shape across
-the whole vocabulary.
+Your own kinds, relations and attributes come from an **operator module**
+([ADR 13](adr/0013-vocabulary-as-data.md)): one YAML file, kept in a git
+repository, in your org's namespace (`com.acme`). The settings pin it, and
+the server reads it only after checking it.
 
 ```json
 {
-  "entity_kinds": [{
-    "apiVersion": "bearing/v1alpha1", "kind": "EntityKind",
-    "metadata": {"name": "k8s-service"},
-    "spec": {
-      "name": "io.k8s:Service",
-      "extends": "Component",
-      "attributes": [{"name": "cluster_ip", "type": "VALUE_TYPE_STRING",
-                      "cardinality": "CARDINALITY_ONE", "conflict": "CONFLICT_POLICY_NONE"}],
-      "relations": [{"name": "exposes", "range": ["Component"],
-                     "cardinality": "CARDINALITY_MANY", "conflict": "CONFLICT_POLICY_NONE"}]
+  "vocabulary": {
+    "operator_module": {
+      "repo": "https://github.com/acme/vocab",
+      "path": "vocab/acme.yaml",
+      "commit": "0123456789abcdef0123456789abcdef01234567",
+      "sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+      "file": "vocab/acme.yaml"
     }
-  }],
+  },
   "sources": [ ... ]
 }
 ```
+
+- `repo` is an `https` or `ssh` URL with no user name or password in it.
+  Credentials belong in git's own configuration.
+- `commit` is the full 40-character SHA. A branch, a tag or a short SHA is
+  refused, since each can name other bytes tomorrow.
+- `file` is the local copy the server reads: absolute, or relative to the
+  settings file's directory.
+- The server checks the copy against the commit by running git (no
+  prompts, a 30 second limit), and against `sha256` when you give one. If
+  git can't reach the repository, the checksum has to carry it. If no check
+  can run, or one fails, the server doesn't start. To pin a new version,
+  commit it, then change `commit` and `sha256`.
+
+The module file lists terms, in the layout of `pkg/vocab/core.yaml` with an
+`extends` for a kind's parent:
+
+```yaml
+namespace: com.acme
+version: 1.0.0
+terms:
+  - name: Workload
+    is: kind
+    extends: Component        # questions about Component include it
+  - name: shift
+    is: attribute
+    type: string
+    cardinality: one
+    conflict: none
+    domain: [com.acme:Workload]
+  - name: fronts
+    is: relation
+    cardinality: many
+    conflict: none
+    domain: [com.acme:Workload]
+    range: [Component]
+```
+
+Names inside the file are written as in the settings: a core term bare or
+as `core:Component`, a term of the module as `com.acme:Workload` (or
+`acme:Workload`, while one namespace ends in `acme`). A term is stored
+under its full name, `com.acme:Workload`, and each one's row records the
+repository, commit, checksum and which check passed. A namespace ending in
+`core` is the core module's alone.
+
+Three more settings go beside it, under `vocabulary`:
+
+```json
+"namespaces": [{"namespace": "io.k8s", "adapter": "kubernetes"}],
+"aliases": {"k8s": "io.k8s"}
+```
+
+- `namespaces` pins a namespace to the one adapter that may publish it. An
+  adapter's own module is claimed by whichever adapter asks first, unless
+  you pin it.
+- `aliases` give a namespace a short name of your choosing. An alias wins
+  over a namespace's last segment, so it settles a short name that two
+  namespaces share.
 
 The adapter has to declare the kind too, in the declaration file the
 settings name. Add an entry to its `kinds`:
 
 ```json
-{"kind": "io.k8s:Service", "optional": true}
+{"kind": "com.acme:Workload", "optional": true}
 ```
 
 A declared kind the server does not hold is refused at start unless it is
 `optional`. To see the refusal, drop `optional` from the entry and remove the
-`EntityKind` above: the kind is then required and not held, and the start
+operator module: the kind is then required and not held, and the start
 stops with:
 
 ```
-boot: settings: adapters[0].declaration: ... kinds[3].kind: "io.k8s:Service" is not a registered kind: define it with an EntityKind in the settings, or mark it optional
+boot: settings: adapters[0].declaration: ... kinds[3].kind: "com.acme:Workload" is not a registered kind: define it in the operator module, or mark it optional
 ```
 
 An optional one is accepted and logged as inactive: its records are dropped
-until the kind is configured. A source whose adapter has no active kinds is
+until the kind is defined. A source whose adapter has no active kinds is
 neither synced nor sent webhooks; the server logs it once at start. Changes
 take a restart.
 
 `bearing adapter sync --settings FILE` builds the vocabulary from the same
-`entity_kinds` and checks the adapter's observations against it, so a
-configured kind passes. It does not read adapter declarations or run the
-active-kind checks. See [ADR 10](adr/0010-configured-namespaced-kinds.md).
+operator module and checks the adapter's observations against it. It does
+not read adapter declarations or run the active-kind checks. See
+[ADR 10](adr/0010-configured-namespaced-kinds.md).
+
+## Point a source at an adapter directory
+
+An adapter that reads its API from a mapping, such as the generic OpenAPI
+adapter, takes a directory ([ADR 14](adr/0014-adapter-authoring-golden-path.md))
+holding `adapter_mapping.yaml`, `spec.lock` and `spec.json`. A Source names
+it in `adapter_mapping`, next to `adapter`, never inside `settings`:
+
+```json
+"spec": {
+  "adapter": "openapi",
+  "adapter_mapping": "adapters/payments",
+  "settings": {"base_url": "https://payments.example.com"}
+}
+```
+
+- It is a local path, relative to the settings file's directory or
+  absolute. A URL is refused, and so is anything that isn't a directory.
+- Before the adapter starts, the server checks the directory and each of
+  the three files: the owner must be the service user or root, and neither
+  the group nor others may write them. Write access to these files decides
+  what leaves your systems. The error names the path
+  ([C-OPS-3](security/threat-model.md)).
+- The server passes the adapter the checked, absolute path in
+  `BEARING_ADAPTER_MAPPING_DIR`. Nothing else sets it.
+- The adapter says in `Describe` whether it takes a directory. A Source that
+  sets `adapter_mapping` for one that doesn't, or leaves it out for one that
+  does, stops the start, naming the source and the adapter. An adapter at an
+  address (`address` in `adapters`) can't have one: it reads its own files.
 
 ## Map terms and add rules
 
@@ -376,14 +456,14 @@ kinds or two predicates. A rule says how to make a relation from each
 observation of a kind: `key` is a Go template that renders the key of the
 record the relation points at. A rule with `"guess": true` guesses, so
 its facts are only proposed ([ADR 2](adr/0002-facts-carry-provenance.md)).
-Names are written as in `entity_kinds`; the example's mapping uses the
-`io.k8s:Service` kind added in the previous section.
+Names are written as in the operator module; the example's mapping uses a
+`com.acme:Workload` kind defined there.
 
 ```json
 {
   "mappings": [{
     "id": "svc-is-component", "version": 1,
-    "subject": "k8s:Service", "predicate": "broader", "object": "Component",
+    "subject": "acme:Workload", "predicate": "broader", "object": "Component",
     "justification": "Every Service fronts one of our components"
   }],
   "rules": [{

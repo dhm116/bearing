@@ -27,10 +27,10 @@ func init() {
 	store.Register("novocab", func(context.Context, *url.URL) (store.Store, error) { return bareStore{}, nil })
 }
 
-func syncer(t *testing.T, s store.Store) func(context.Context, *model.Registry, time.Time) (*model.Registry, error) {
+func syncer(t *testing.T, s store.Store) func(context.Context, *model.Registry, time.Time, ...vocab.Module) (*model.Registry, error) {
 	t.Helper()
 	v, ok := s.(interface {
-		SyncVocabulary(context.Context, *model.Registry, time.Time) (*model.Registry, error)
+		SyncVocabulary(context.Context, *model.Registry, time.Time, ...vocab.Module) (*model.Registry, error)
 	})
 	if !ok {
 		t.Fatal("the opened store does not expose SyncVocabulary")
@@ -58,19 +58,19 @@ func TestSyncVocabularyThroughTheWrapperKeepsErrVocabularyChanged(t *testing.T) 
 		t.Fatal(err)
 	}
 	defer func() { _ = s.Close() }()
-	first, err := model.Core().Extend([]model.KindDef{{Name: "io.k8s:Service", Parent: model.KindComponent}}, nil)
+	first, err := model.Core().Extend([]model.KindDef{{Name: "com.acme:Service", Parent: model.KindComponent}}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := model.Core().Extend([]model.KindDef{{Name: "io.k8s:Service", Parent: model.KindPackage}}, nil)
+	second, err := model.Core().Extend([]model.KindDef{{Name: "com.acme:Service", Parent: model.KindPackage}}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	sync := syncer(t, s)
-	if _, err := sync(t.Context(), first, time.Unix(1, 0)); err != nil {
+	if _, err := sync(t.Context(), first, time.Unix(1, 0), vocab.Module{Namespace: "com.acme", Version: "1"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := sync(t.Context(), second, time.Unix(2, 0)); !errors.Is(err, store.ErrVocabularyChanged) {
+	if _, err := sync(t.Context(), second, time.Unix(2, 0), vocab.Module{Namespace: "com.acme", Version: "1"}); !errors.Is(err, store.ErrVocabularyChanged) {
 		t.Fatalf("got %v, want ErrVocabularyChanged", err)
 	}
 }

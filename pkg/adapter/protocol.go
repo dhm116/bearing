@@ -64,6 +64,11 @@ type DescribeResult struct {
 	// host can verify one before it is logged. Absent when the source does
 	// not sign them.
 	WebhookSignature *WebhookSignature `json:"webhook_signature,omitempty"`
+	// TakesAdapterMapping says the adapter reads an adapter directory (ADR 14),
+	// such as the generic OpenAPI adapter, so a Source for it must name one
+	// in adapter_mapping and any other Source must not. Boot refuses a Source
+	// that gets it wrong.
+	TakesAdapterMapping bool `json:"takes_adapter_mapping,omitempty"`
 }
 
 // WebhookSignature is the JSON form of the declaration's WebhookSignature

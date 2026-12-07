@@ -28,7 +28,7 @@ the code already uses.
 | `bearing mcp` (stdin and stdout) | The agent that launched it, and the model behind it | The launcher's own rights: the same socket or token as any `bearing` command, and no write tools (C-MCP-1) |
 | Local adapter | A process the server starts | A private socket directory (mode 0700) and an environment the server builds (C-SECRET-3) |
 | Remote adapter | A process on another host | Mutual TLS 1.3, each side's certificate from a CA it trusts and, optionally, holding the SPIFFE ID it expects (below) |
-| Settings file and adapter commands | An operator | File ownership and mode checks at start (C-OPS-3) |
+| Settings file, adapter commands and adapter mapping directories | An operator | File ownership and mode checks at start (C-OPS-3); the operator module is pinned and verified before it is parsed (C-OPS-6) |
 
 The Docker Compose demo (`compose.yaml`, `demo/settings.json`,
 `cmd/bearing-demo-fakes`, [`docs/demo.md`](../demo.md)) is for demos only.
@@ -267,16 +267,42 @@ credentials; the server never sends it any.
   each size-limited, and refuses a `spec.json` that does not match its lock,
   naming both sums. Who may write them is C-OPS-3's check on the directory
   and those files, since write access to them decides what leaves a system.
-  That check comes with stream O, which wires the directory in; until then the
-  operator keeps the directory unwritable by anyone but the service user and
-  root.
+  The server runs that check at start, on the directory a Source names in
+  `adapter_mapping`, and passes the adapter the checked absolute path.
 
 **Operations and store**
 
-- **C-OPS-3** The settings file and each adapter command must be owned by the
-  service user or root and not writable by others, because write access to
-  either is code execution. The check runs at start; a restart does not
-  repeat it.
+- **C-OPS-3** The settings file, each adapter command and each adapter
+  mapping directory must be owned by the service user or root and not writable
+  by others, because write access to any of them is code execution or decides
+  what leaves a system. For an adapter mapping directory (a Source's
+  `adapter_mapping`, ADR 14) the check covers the directory and each of the
+  three files the adapter reads, `adapter_mapping.yaml`, `spec.lock` and
+  `spec.json`. Each is opened, and the owner and mode are read from the open
+  file after symlinks are resolved, so a link to a file others can write is
+  refused; an error names the path. The check is made at start and the adapter
+  reopens the files by path later, so the operator must keep every directory
+  above the adapter directory, and the directory a symlinked file's target
+  lives in, writable by the service user and root only; the server does not
+  check them (see `docs/edge-cases.md`). The directory the adapter is given is the resolved one. The path
+  is local: a URL is refused, a path is resolved against the settings file's
+  directory, and a Source for an adapter at an address cannot set one. A
+  Source whose `adapter_mapping` does not match what its adapter's `Describe`
+  says (`takes_adapter_mapping`) is refused, naming both. The check runs at
+  start; a restart does not repeat it.
+- **C-OPS-6** The operator module (ADR 13) defines terms, so it is read only
+  after it is verified. It is pinned to a repository, a path and a full commit
+  SHA (a branch, a tag or a short SHA is refused, since each can name other
+  bytes later), plus an optional sha256. The local copy is checked against the
+  commit through git when git can reach the repository, and against the
+  checksum when it is pinned; boot stops if neither check can run or one
+  fails, and the file is not parsed before then. git is run with an argument
+  list and `--`, never through a shell, with no terminal prompt, only the
+  https and ssh transports, a timeout, and a fixed environment that leaves out
+  the server's secrets. Only `https` and `ssh` URLs without userinfo are
+  accepted. Each term's module records the repository, commit, checksum and the
+  check that passed. A namespace belongs to one owner, and `core` and any
+  namespace ending in `core` are the core module's alone.
 - **C-OPS-5** An adapter that fails to start or answer is restarted with a pause
   that doubles from one second to one minute, so a broken adapter cannot spin.
 - **C-STORE-9** Reads that scan or walk many rows (`changes`, `find`,

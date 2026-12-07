@@ -31,7 +31,7 @@ func ValidateDeclaration(reg *Registry, d *modelv1alpha1.AdapterDeclaration) err
 		case kinds[kind]:
 			c.add(codeMalformed, kp+".kind", "%q is declared twice", clip(string(kind)))
 		case !c.reg.Valid(kind) && !k.GetOptional():
-			c.add(codeNotDeclared, kp+".kind", "%q is not a registered kind: define it with an EntityKind in the settings, or mark it optional", clip(string(kind)))
+			c.add(codeNotDeclared, kp+".kind", "%q is not a registered kind: define it in the operator module in the settings, or mark it optional", clip(string(kind)))
 		}
 		kinds[kind] = true
 		for j, key := range k.GetKeys() {

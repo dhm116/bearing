@@ -68,3 +68,28 @@ func TestOpenNamesTheMappingFileWhenItIsWrong(t *testing.T) {
 		t.Errorf("Open error = %v, want the mapping's path and line", err)
 	}
 }
+
+func TestDescribeSaysTheAdapterTakesAnAdapterMappingOnlyWhenTheServerNamedTheDirectory(t *testing.T) {
+	t.Parallel()
+	dir := fixtureDir(t, "k8s")
+	opened, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d, err := opened.Describe(t.Context()); err != nil || !d.TakesAdapterMapping {
+		t.Errorf("Open: Describe = %+v, %v, want takes_adapter_mapping", d, err)
+	}
+	// An adapter built from embedded files comes with its own binary: ADR 14
+	// has it declare that it takes none.
+	f, err := spec.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	embedded, err := New(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d, err := embedded.Describe(t.Context()); err != nil || d.TakesAdapterMapping {
+		t.Errorf("New: Describe = %+v, %v, want takes_adapter_mapping unset", d, err)
+	}
+}
