@@ -97,7 +97,7 @@ func TestCheckMappingDirRefusesADirectoryOrFileOthersCouldWriteNamingThePath(t *
 				t.Parallel()
 				dir := writeAdapterDir(t)
 				path := filepath.Join(dir, target)
-				if err := os.Chmod(path, mode); err != nil { //nolint:gosec // G302: the test makes it unsafe
+				if err := os.Chmod(path, mode); err != nil {
 					t.Fatal(err)
 				}
 				_, err := checkMappingDir(dir, okOwner)
@@ -190,6 +190,15 @@ func TestCheckMappingDirChecksWhatASymlinkPointsAt(t *testing.T) {
 	}
 	if _, err := checkMappingDir(filepath.Join(good, "nope"), okOwner); err == nil || !strings.Contains(err.Error(), "nope") {
 		t.Errorf("a missing directory: got %v, want a refusal naming it", err)
+	}
+	if err := os.Remove(filepath.Join(good, "spec.lock")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(good, "spec.lock"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := checkMappingDir(good, okOwner); err == nil || !strings.Contains(err.Error(), "spec.lock") || !strings.Contains(err.Error(), "not a regular file") {
+		t.Errorf("spec.lock as a directory: got %v, want a refusal", err)
 	}
 	if err := os.Remove(filepath.Join(good, "spec.lock")); err != nil {
 		t.Fatal(err)

@@ -226,3 +226,113 @@ func TestHalfLifeKeysResolveThroughNames(t *testing.T) {
 		t.Errorf("got %v, want an unknown kind refused", err)
 	}
 }
+
+func TestLoadOperatorRefusesAFileItCannotResolve(t *testing.T) {
+	t.Parallel()
+	s := &Settings{} // from Parse: no settings file to resolve against
+	s.Vocabulary.OperatorModule = &OperatorModuleSettings{Repo: "https://github.com/acme/vocab", Path: "acme.yaml", Commit: operatorCommit, File: "acme.yaml"}
+	if _, err := s.LoadOperator(t.Context(), Env{}); err == nil || !strings.Contains(err.Error(), "operator_module.file") || !strings.Contains(err.Error(), "absolute") {
+		t.Errorf("a relative file with no settings file: got %v", err)
+	}
+	s.Vocabulary.OperatorModule.File = "https://example.com/acme.yaml"
+	if _, err := s.LoadOperator(t.Context(), Env{}); err == nil || !strings.Contains(err.Error(), "not a URL") {
+		t.Errorf("a URL: got %v", err)
+	}
+	if m, err := (&Settings{}).LoadOperator(t.Context(), Env{}); m != nil || err != nil {
+		t.Errorf("no module: got %v, %v, want none", m, err)
+	}
+}
+
+func TestOperatorModuleFileResolvesAgainstTheSettingsDirectory(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, nil)
+	w.useOperator(t, k8sService)
+	om := w.settings.Vocabulary.OperatorModule
+	om.File = filepath.Base(om.File)
+	w.settings.dir = w.dir
+	m, err := w.settings.LoadOperator(t.Context(), w.boot(nil))
+	if err != nil || m.Namespace != "io.k8s" {
+		t.Fatalf("got %+v, %v, want the module read from beside the settings", m, err)
+	}
+}
+
+func TestOperatorModuleNamesThatDoNotResolveAreRefusedNamingTheTerm(t *testing.T) {
+	t.Parallel()
+	edit := func(from, to string) string { return strings.Replace(k8sService, from, to, 1) }
+	for name, tc := range map[string]struct{ yaml, want string }{
+		"a range in an unknown namespace":  {edit("range: [Component]", "range: [vault:Policy]"), "io.k8s:exposes"},
+		"a domain in an unknown namespace": {edit("domain: [io.k8s:Service]\n  - name: exposes", "domain: [vault:Policy]\n  - name: exposes"), "io.k8s:cluster_ip"},
+		"a range kind nobody defines":      {edit("range: [Component]", "range: [Missing]"), "unknown kind"},
+	} {
+		if _, err := registryOf(&Settings{}, tc.yaml); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: got %v, want %q", name, err, tc.want)
+		}
+	}
+}
+
+func TestSettingsRefuseAnAdapterMappingThatIsAURLAndASourceThatIsNotASource(t *testing.T) {
+	t.Parallel()
+	with := func(from, to string) error {
+		s, err := Parse([]byte(strings.Replace(goodSettings, from, to, 1)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s.Validate()
+	}
+	if err := with(`"schedule": "PT1H",`, `"schedule": "PT1H", "adapter_mapping": "https://example.com/k8s",`); err == nil || !strings.Contains(err.Error(), "spec.adapter_mapping") || !strings.Contains(err.Error(), "not a URL") {
+		t.Errorf("a URL: got %v", err)
+	}
+	if err := with(`"schedule": "PT1H",`, `"schedule": "PT1H", "adapter_mapping": "/srv/adapters/k8s",`); err != nil {
+		t.Errorf("a local path: %v", err)
+	}
+	if err := with(`"kind": "Source"`, `"kind": "Thing"`); err == nil || !strings.Contains(err.Error(), "kind Source are required") {
+		t.Errorf("another kind: got %v", err)
+	}
+	if err := with(`"name": "github-acme"`, `"name": "GitHub Acme"`); err == nil || !strings.Contains(err.Error(), "metadata.name") {
+		t.Errorf("a bad name: got %v", err)
+	}
+}
+
+func TestAssembleRefusesAnAliasForANamespaceNobodyLoaded(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, func(s *Settings) { s.Vocabulary.Aliases = map[string]string{"k8s": "io.k8s"} })
+	if _, err := Assemble(t.Context(), w.settings, w.boot(nil)); err == nil || !strings.Contains(err.Error(), "not a loaded namespace") {
+		t.Errorf("got %v, want the alias refused", err)
+	}
+}
+
+func TestSettingsMappingNamesInAnUnknownNamespaceAreRefusedNamingTheField(t *testing.T) {
+	t.Parallel()
+	reg, err := registryOf(&Settings{}, k8sService)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, tc := range map[string]struct {
+		edit func(*Settings)
+		want string
+	}{
+		"an object": {func(s *Settings) { s.Mappings = []MappingSettings{svcBroader(1, "vault:Policy")} }, "object:"},
+		"a rule's kind": {func(s *Settings) {
+			r := teamRule(1, "{{ .team }}")
+			r.Kind = "vault:Policy"
+			s.Rules = []RuleSettings{r}
+		}, "kind:"},
+		"a rule's relation": {func(s *Settings) {
+			r := teamRule(1, "{{ .team }}")
+			r.Relation = "vault:owns"
+			s.Rules = []RuleSettings{r}
+		}, "relation:"},
+		"a rule's target": {func(s *Settings) {
+			r := teamRule(1, "{{ .team }}")
+			r.TargetKind = "vault:Policy"
+			s.Rules = []RuleSettings{r}
+		}, "target_kind:"},
+		"a bad alias": {func(s *Settings) { s.Vocabulary.Aliases = map[string]string{"x": "io.nowhere"} }, "not a loaded namespace"},
+	} {
+		s := &Settings{}
+		tc.edit(s)
+		if _, err := s.mappings(reg); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: got %v, want %q", name, err, tc.want)
+		}
+	}
+}

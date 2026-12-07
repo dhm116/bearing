@@ -521,19 +521,14 @@ type checked struct {
 // Validate checks the settings that need no environment, file or network.
 // The operator module is not read, so a kind it defines is not checked here.
 func (s *Settings) Validate() error {
-	reg, err := s.Registry(nil)
+	names, err := s.names() // checks the pins, the operator module's pin and the aliases
 	if err != nil {
 		return err
 	}
 	if s.Vocabulary.OperatorModule != nil {
-		_, err = s.check(reg, nil)
-		return err
+		names = nil // the module that names the kinds is not loaded
 	}
-	names, err := s.names()
-	if err != nil {
-		return err
-	}
-	_, err = s.check(reg, names)
+	_, err = s.check(model.Core(), names)
 	return err
 }
 

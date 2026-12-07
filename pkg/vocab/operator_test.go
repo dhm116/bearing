@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -86,8 +87,8 @@ func TestOperatorOneChangedByteStopsTheLoadNamingTheFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	b[len(b)-2] ^= 1 // one bit of the last term
-	if err := os.WriteFile(p.File, b, 0o600); err != nil {
+	b[len(b)-2] ^= 1                                       // one bit of the last term
+	if err := os.WriteFile(p.File, b, 0o600); err != nil { //nolint:gosec // G703: a temp file of the test
 		t.Fatal(err)
 	}
 	_, err = OperatorLoader{Git: noGit}.Load(t.Context(), p)
@@ -248,7 +249,7 @@ func gitRepo(t *testing.T, path, body string) (repo, commit string) {
 	work := t.TempDir()
 	run := func(dir string, args ...string) string {
 		t.Helper()
-		cmd := exec.CommandContext(t.Context(), bin, args...)
+		cmd := exec.CommandContext(t.Context(), bin, args...) //nolint:gosec // G204: the git on PATH, in a repository the test makes
 		cmd.Dir = dir
 		cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + work, "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1"}
 		out, err := cmd.CombinedOutput()
@@ -364,5 +365,104 @@ func TestPinsLetOnlyTheNamedAdapterClaimAPinnedNamespace(t *testing.T) {
 	}
 	if (Pins{}).Allows("", "") {
 		t.Error("nothing is pinned to nothing")
+	}
+}
+
+func TestOperatorPinRefusesABadChecksumOrNoFile(t *testing.T) {
+	t.Parallel()
+	p := pinFor(t, acmeModule)
+	p.SHA256 = strings.ToUpper(p.SHA256)
+	if err := p.Validate(); err == nil || !strings.Contains(err.Error(), "sha256") {
+		t.Errorf("an upper-case checksum: got %v", err)
+	}
+	p = pinFor(t, acmeModule)
+	p.File = ""
+	if err := p.Validate(); err == nil || !strings.Contains(err.Error(), "file") {
+		t.Errorf("no file: got %v", err)
+	}
+}
+
+func TestOperatorLoadRefusesAFileItCannotUseNamingIt(t *testing.T) {
+	t.Parallel()
+	l := OperatorLoader{Git: noGit}
+	p := pinFor(t, acmeModule)
+	p.File = filepath.Join(t.TempDir(), "missing.yaml")
+	if _, err := l.Load(t.Context(), p); err == nil || !strings.Contains(err.Error(), p.File) {
+		t.Errorf("a missing file: got %v, want it named", err)
+	}
+	p.File = t.TempDir() // a directory
+	if _, err := l.Load(t.Context(), p); err == nil || !strings.Contains(err.Error(), "not a regular file") {
+		t.Errorf("a directory: got %v", err)
+	}
+	big := pinFor(t, strings.Repeat("#", maxOperatorBytes+1))
+	if _, err := l.Load(t.Context(), big); err == nil || !strings.Contains(err.Error(), "larger than") {
+		t.Errorf("a file over the limit: got %v", err)
+	}
+	// Bytes that verify but are not a module are refused after the check, naming the file.
+	bad := pinFor(t, "namespace: [")
+	if _, err := l.Load(t.Context(), bad); err == nil || !strings.Contains(err.Error(), bad.File) {
+		t.Errorf("a verified file that is not YAML: got %v, want it named", err)
+	}
+}
+
+func TestParseOperatorRefusesTooManyTermsAndMalformedShapes(t *testing.T) {
+	t.Parallel()
+	var many strings.Builder
+	many.WriteString("namespace: com.acme\nversion: 1\nterms:\n")
+	for i := range maxOperatorTerms + 1 {
+		many.WriteString("  - {name: K" + strconv.Itoa(i) + ", is: kind}\n")
+	}
+	if _, err := ParseOperator([]byte(many.String())); err == nil || !strings.Contains(err.Error(), "more than") {
+		t.Errorf("too many terms: got %v", err)
+	}
+	attr := func(extra string) string {
+		return "namespace: com.acme\nversion: 1\nterms:\n  - {name: x, is: attribute, type: string, cardinality: one, conflict: none" + extra + "}\n"
+	}
+	for name, tc := range map[string]struct{ yaml, want string }{
+		"an attribute with a range": {attr(", range: [Component]"), "no range"},
+		"a bad cardinality":         {strings.Replace(attr(""), "cardinality: one", "cardinality: lots", 1), "cardinality"},
+		"a bad conflict":            {strings.Replace(attr(""), "conflict: none", "conflict: maybe", 1), "conflict"},
+		"a relation with a type":    {"namespace: com.acme\nversion: 1\nterms:\n  - {name: r, is: relation, type: string, cardinality: one, conflict: none, range: [Component]}\n", "relation has none"},
+	} {
+		if _, err := ParseOperator([]byte(tc.yaml)); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: got %v, want %q", name, err, tc.want)
+		}
+	}
+	if _, err := ParseOperator([]byte(attr(""))); err != nil {
+		t.Errorf("a plain attribute: %v", err)
+	}
+}
+
+func TestExecGitReportsAFailureWithItsStderrAndStopsAtTheDeadline(t *testing.T) {
+	t.Parallel()
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not installed")
+	}
+	dir := t.TempDir()
+	env := []string{"PATH=" + os.Getenv("PATH"), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1"}
+	if out, err := execGit(t.Context(), dir, env, "--version"); err != nil || !strings.HasPrefix(string(out), "git version") {
+		t.Errorf("git --version = %q, %v", out, err)
+	}
+	if _, err := execGit(t.Context(), dir, env, "no-such-subcommand"); err == nil || !strings.Contains(err.Error(), "no-such-subcommand") {
+		t.Errorf("a bad subcommand: got %v, want git's complaint", err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := execGit(ctx, dir, env, "--version"); err == nil || !strings.Contains(err.Error(), "in time") {
+		t.Errorf("a cancelled context: got %v, want a timeout error", err)
+	}
+}
+
+func TestLimitedBufferKeepsTheFirstBytesAndReportsAllWritten(t *testing.T) {
+	t.Parallel()
+	var b limitedBuffer
+	chunk := make([]byte, maxGitOutput/2+1)
+	for range 3 {
+		if n, err := b.Write(chunk); err != nil || n != len(chunk) {
+			t.Fatalf("Write = %d, %v, want all %d reported", n, err, len(chunk))
+		}
+	}
+	if b.Len() != maxGitOutput {
+		t.Errorf("kept %d bytes, want %d", b.Len(), maxGitOutput)
 	}
 }

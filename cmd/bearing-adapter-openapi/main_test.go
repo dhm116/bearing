@@ -42,6 +42,9 @@ func TestRunWithNoDirectoryServesDescribeAloneAndSaysItTakesAnAdapterMapping(t *
 			t.Error(err)
 		}
 		_, syncErr = a.Sync(t.Context(), adapter.SyncParams{})
+		if _, err := a.Handle(t.Context(), adapter.HandleParams{}); err == nil {
+			t.Error("Handle succeeded with no adapter directory")
+		}
 		return 0
 	}
 	if code := run(func(string) string { return "" }, io.Discard, serve); code != 0 {

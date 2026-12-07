@@ -40,16 +40,6 @@ terms:
 // yaml, which Registry needs and Validate does not.
 func kindsSettings() *Settings { return &Settings{} }
 
-// moduleOf parses an operator module's YAML.
-func moduleOf(t *testing.T, yaml string) *vocab.Module {
-	t.Helper()
-	m, err := vocab.ParseOperator([]byte(yaml))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return &m
-}
-
 // registryOf is parse and Registry in one, for tests of what refuses.
 func registryOf(s *Settings, yaml string) (*model.Registry, error) {
 	m, err := vocab.ParseOperator([]byte(yaml))
