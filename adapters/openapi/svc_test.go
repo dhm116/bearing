@@ -111,7 +111,7 @@ func svcHandler(w http.ResponseWriter, r *http.Request) {
 	case "/services":
 		writeBody(w, `{"data":[
 		  {"id":1,"name":"api","tags":["a","b"],"owner":{"id":"t1","name":"Payments"},"secret":"`+svcSecret+`"},
-		  {"id":2,"name":"web","owner":{"name":"NoKey"}},
+		  {"id":2,"name":"web","owner":{"name":"NoKey"},"owner_id":"a/b"},
 		  {"id":3,"name":"jobs","owner_id":"t9","unknown_field":"x"},
 		  {"id":4,"name":"both","owner":{"id":"t1"},"owner_id":"t1"}]}`)
 	case "/services/minimal":
@@ -164,7 +164,7 @@ func TestAnEmbeddedRefIsAssertedOnlyWithTheTargetsKeyAndAGuessedOneGoesOutPropos
 		t.Errorf("service 2 relations = %v, want none: its owner has no id", got)
 	}
 	// owner_id is a guess from a name: it goes out proposed, so the store
-	// never answers ownership from it, and nothing is dropped.
+	// never answers ownership from it. One that cannot be a key is dropped.
 	for k, team := range map[string]string{"svc:service/3": "svc:team/t9", "svc:service/4": "svc:team/t1"} {
 		got := byKey[k][ns+":maintainer"]
 		if len(got) != 1 || !got[0].GetProposed() || got[0].GetTo() != team {
@@ -174,8 +174,11 @@ func TestAnEmbeddedRefIsAssertedOnlyWithTheTargetsKeyAndAGuessedOneGoesOutPropos
 	if owner[0].GetProposed() {
 		t.Errorf("service 1 owner is proposed, want it asserted: it carries the target's key")
 	}
-	if n := labelCount(t, ns+":Service", "owner_id"); n != 0 {
-		t.Errorf("dropped owner_id fields = %d, want 0", n)
+	if got := byKey["svc:service/2"][ns+":maintainer"]; len(got) != 0 {
+		t.Errorf("service 2 maintainer = %v, want none: a/b cannot be a key", got)
+	}
+	if n := labelCount(t, ns+":Service", "owner_id"); n != 1 {
+		t.Errorf("dropped owner_id fields = %d, want 1 (service 2)", n)
 	}
 }
 

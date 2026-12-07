@@ -11,6 +11,7 @@ import (
 
 	"google.golang.org/protobuf/types/known/structpb"
 
+	eventv1alpha1 "bearing.example/gen/go/bearing/event/v1alpha1"
 	modelv1alpha1 "bearing.example/gen/go/bearing/model/v1alpha1"
 	"bearing.example/pkg/graph"
 	"bearing.example/pkg/model"
@@ -350,5 +351,43 @@ func TestAGuessOnlyProposesAndNeverMergesWithAnAssertion(t *testing.T) {
 				t.Errorf("got %d current asserted and %+v with proposals, want none and the proposal", len(asserted), all)
 			}
 		})
+	}
+}
+
+func TestIngestRunsWithoutARuleThatNoLongerParses(t *testing.T) {
+	t.Parallel()
+	s := ingestStore(t)
+	putOK(t, s, 0, ownerRule("team-label", 1, ownerOf, false), ownerRule("team-old", 1, ownerOf, false))
+	// A function a later build dropped: the stored template no longer parses.
+	execSQL(t, s, `UPDATE mapping SET key_template = '{{ dropped }}' WHERE id = 'team-old'`)
+	ingestOK(t, s, "gh", obs("o1", 1, "Component", apiKey, team("payments")))
+	wantOwners(t, s, "api payments asserted [1,open) o1:team-label@1")
+}
+
+func TestDeriveReportsWhatItCannotReadNamingTheRule(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct{ name, broken, want string }{
+		{"the rules", `ALTER TABLE mapping RENAME TO mapping_gone`, "load rules"},
+		{"the rule's facts", `ALTER TABLE fact_source RENAME TO fact_source_gone`, "rule team-label@1"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			s := ingestStore(t)
+			putOK(t, s, 0, ownerRule("team-label", 1, "k:team/payments", false))
+			execSQL(t, s, tt.broken)
+			_, err := s.Ingest(t.Context(), graph.IngestRequest{Source: "gh", Observations: []*eventv1alpha1.Observation{obs("o1", 1, "Component", apiKey)}})
+			if err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Fatalf("got %v, want an error containing %q", err, tt.want)
+			}
+		})
+	}
+}
+
+func TestCloseRuleFactsReportsAFailureNamingTheRule(t *testing.T) {
+	t.Parallel()
+	s := ingestStore(t)
+	execSQL(t, s, `ALTER TABLE fact_source RENAME TO fact_source_gone`)
+	if _, err := s.CloseRuleFacts(t.Context(), "team-label", at(1)); err == nil || !strings.Contains(err.Error(), "rule team-label") {
+		t.Fatalf("got %v, want an error naming the rule", err)
 	}
 }

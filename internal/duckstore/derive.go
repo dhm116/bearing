@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"strings"
 	"time"
 
 	modelv1alpha1 "bearing.example/gen/go/bearing/model/v1alpha1"
@@ -64,10 +65,7 @@ func (g *ingest) derive(ctx context.Context, e *modelv1alpha1.Entity) error {
 		attrs[k] = v.AsInterface()
 	}
 	fields := vocab.Fields(e.GetKind(), e.GetKey(), attrs)
-	ns, _, _, err := model.Key(e.GetKey()).Parse()
-	if err != nil {
-		return err
-	}
+	ns, _, _ := strings.Cut(e.GetKey(), ":") // validated before ingest
 	for _, r := range rules {
 		if err := g.deriveOne(ctx, r, fields, ns); err != nil {
 			return fmt.Errorf("rule %s: %w", r.ref, err)
