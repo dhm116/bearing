@@ -289,7 +289,7 @@ func syncCmd(ctx context.Context, args []string, stdout io.Writer) (err error) {
 		if err != nil {
 			return err
 		}
-		reg, err = st.Registry()
+		reg, _, err = st.LoadRegistry(ctx, boot.Env{})
 		return err
 	})
 	if err != nil {

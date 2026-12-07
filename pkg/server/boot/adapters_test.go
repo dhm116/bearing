@@ -201,7 +201,11 @@ func mustPlans(t *testing.T, w *world) []sourcePlan {
 }
 
 func plans(w *world) ([]sourcePlan, error) {
-	c, err := w.settings.check(model.Core())
+	names, err := w.settings.names()
+	if err != nil {
+		return nil, err
+	}
+	c, err := w.settings.check(model.Core(), names)
 	if err != nil {
 		return nil, err
 	}
@@ -209,7 +213,7 @@ func plans(w *world) ([]sourcePlan, error) {
 	if err != nil {
 		return nil, err
 	}
-	return planSources(w.settings, c, decls, w.getenv)
+	return planSources(w.settings, c, decls, w.getenv, checkOwner)
 }
 
 // The server refuses TLS files others could change or read, and says which

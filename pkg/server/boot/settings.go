@@ -8,6 +8,7 @@ package boot
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -21,6 +22,7 @@ import (
 	"time"
 
 	configv1alpha1 "bearing.example/gen/go/bearing/config/v1alpha1"
+	modelv1alpha1 "bearing.example/gen/go/bearing/model/v1alpha1"
 	"bearing.example/pkg/adapter"
 	"bearing.example/pkg/match"
 	"bearing.example/pkg/model"
@@ -57,10 +59,9 @@ type Settings struct {
 	// Sources are Source resources in ProtoJSON (kind Source, apiVersion
 	// bearing/v1alpha1): the same objects a later config store would hold.
 	Sources []json.RawMessage `json:"sources"`
-	// EntityKinds are EntityKind resources in ProtoJSON (kind EntityKind,
-	// apiVersion bearing/v1alpha1): the kinds added to the vocabulary beside
-	// the core kinds (ADR 10). Changing them takes a restart.
-	EntityKinds []json.RawMessage `json:"entity_kinds,omitempty"`
+	// Vocabulary says where terms beyond the core's and the adapters' come
+	// from, and how names are written (ADR 13). Changing it takes a restart.
+	Vocabulary VocabularySettings `json:"vocabulary,omitempty"`
 	// Mappings relate the vocabulary's terms (ADR 13). Boot asserts each
 	// when it first finds it; editing one takes a new version, which
 	// supersedes the old.
@@ -68,6 +69,46 @@ type Settings struct {
 	// Rules are derives rules (ADR 13): a relation made from each
 	// observation of a kind. Versioned as mappings are.
 	Rules []RuleSettings `json:"rules,omitempty"`
+
+	// dir is the settings file's directory, which a relative path (an adapter
+	// mapping, the operator module's file) resolves against. Load sets it; a
+	// Settings from Parse has none, and then a path must be absolute.
+	dir string
+}
+
+// VocabularySettings is the operator's say over names (ADR 13).
+type VocabularySettings struct {
+	// OperatorModule is the operator's own terms, in the org's namespace
+	// (com.acme), pinned to a commit and verified before use. Absent: none.
+	OperatorModule *OperatorModuleSettings `json:"operator_module,omitempty"`
+	// Namespaces pin a namespace to the one adapter that may publish it.
+	Namespaces []NamespacePin `json:"namespaces,omitempty"`
+	// Aliases are short names for namespaces, alias to namespace, such as
+	// {"k8s": "io.k8s"}. An alias wins over a namespace's last segment.
+	Aliases map[string]string `json:"aliases,omitempty"`
+}
+
+// OperatorModuleSettings names the operator module's pin (vocab.OperatorPin).
+type OperatorModuleSettings struct {
+	// Repo is an https or ssh URL with no userinfo.
+	Repo string `json:"repo"`
+	// Path is the module file's path in the repository.
+	Path string `json:"path"`
+	// Commit is the full commit SHA; a branch, tag or short SHA is refused.
+	Commit string `json:"commit"`
+	// SHA256 is the file's checksum, hex. Optional; it is the only check that
+	// can run when git cannot reach the repository.
+	SHA256 string `json:"sha256,omitempty"`
+	// File is the local copy that is read, an absolute path or one relative to
+	// the settings file's directory.
+	File string `json:"file"`
+}
+
+// NamespacePin lets Adapter, a name from the settings' adapters, publish
+// Namespace although another adapter might claim it.
+type NamespacePin struct {
+	Namespace string `json:"namespace"`
+	Adapter   string `json:"adapter"`
 }
 
 // MappingSettings is one version of a mapping. Names are written as config
@@ -107,13 +148,7 @@ const settingsAuthor = "settings"
 // mappings checks the settings' mappings and rules against reg, the booted
 // vocabulary, and returns them with stored names.
 func (s *Settings) mappings(reg *model.Registry) ([]vocab.Mapping, error) {
-	var namespaces []string
-	for _, k := range reg.Kinds() {
-		if ns, _, ok := strings.Cut(string(k), ":"); ok {
-			namespaces = append(namespaces, ns)
-		}
-	}
-	names, err := vocab.NewNames(namespaces, nil)
+	names, err := s.names(loadedNamespaces(reg)...)
 	if err != nil {
 		return nil, fmt.Errorf("boot: settings: mappings: %w", err)
 	}
@@ -299,23 +334,31 @@ type MatchRule struct {
 }
 
 // config checks the matching settings and returns them as a match.Config.
-func (m MatchingSettings) config(reg *model.Registry) (match.Config, error) {
+func (m MatchingSettings) config(reg *model.Registry, names *vocab.Names) (match.Config, error) {
 	cfg := match.Config{ProposeAt: m.ProposeAt, Floor: m.Floor, ReviewAt: m.ReviewAt, Registry: reg}
 	for _, r := range m.Rules {
 		cfg.Rules = append(cfg.Rules, match.KeyRule{Name: r.Name, A: r.A, B: r.B})
 	}
 	for k, v := range m.HalfLife {
-		if !reg.Valid(model.Kind(k)) {
-			return cfg, fmt.Errorf("boot: settings: matching.half_life: %q is not a kind", model.Clip(k))
+		kind := model.Kind(k)
+		if names != nil { // nil: the module that names the kinds is not loaded yet
+			stored, err := names.Resolve(k)
+			if err != nil {
+				return cfg, fmt.Errorf("boot: settings: matching.half_life[%q]: %w", model.Clip(k), err)
+			}
+			kind = model.Kind(stored)
+			if !reg.Valid(kind) {
+				return cfg, fmt.Errorf("boot: settings: matching.half_life: %q is not a kind", model.Clip(k))
+			}
 		}
 		d, err := parseISO(v, time.Hour, 3650*24*time.Hour)
 		if err != nil {
-			return cfg, fmt.Errorf("boot: settings: matching.half_life[%q]: %w", k, err)
+			return cfg, fmt.Errorf("boot: settings: matching.half_life[%q]: %w", model.Clip(k), err)
 		}
 		if cfg.HalfLife == nil {
 			cfg.HalfLife = map[model.Kind]time.Duration{}
 		}
-		cfg.HalfLife[model.Kind(k)] = d
+		cfg.HalfLife[kind] = d
 	}
 	if err := cfg.Validate(); err != nil {
 		return cfg, fmt.Errorf("boot: settings: matching: %w", err)
@@ -394,7 +437,14 @@ func Load(file string) (*Settings, error) {
 	if err != nil {
 		return nil, err
 	}
-	return Parse(b)
+	s, err := Parse(b)
+	if err != nil {
+		return nil, err
+	}
+	if s.dir, err = filepath.Abs(filepath.Dir(file)); err != nil {
+		return nil, fmt.Errorf("boot: settings: %w", err)
+	}
+	return s, nil
 }
 
 // readTrusted reads a file that names code or trust (the settings, an adapter
@@ -463,90 +513,199 @@ type checked struct {
 	sources  []*configv1alpha1.Source
 	schedule map[string]time.Duration
 	adapters map[string]*AdapterSettings
+	// mappingDirs are the sources' adapter_mapping paths, resolved and
+	// cleaned; Assemble checks the directories.
+	mappingDirs map[string]string
 }
 
 // Validate checks the settings that need no environment, file or network.
+// The operator module is not read, so a kind it defines is not checked here.
 func (s *Settings) Validate() error {
-	reg, err := s.Registry()
+	reg, err := s.Registry(nil)
 	if err != nil {
 		return err
 	}
-	_, err = s.check(reg)
+	if s.Vocabulary.OperatorModule != nil {
+		_, err = s.check(reg, nil)
+		return err
+	}
+	names, err := s.names()
+	if err != nil {
+		return err
+	}
+	_, err = s.check(reg, names)
 	return err
 }
 
-// Registry builds the vocabulary the settings define: the core kinds and the
-// EntityKind resources. Assemble extends it with the adapters' declared
-// attributes, which live in files.
-func (s *Settings) Registry() (*model.Registry, error) {
-	var defs []model.KindDef
-	var entries [][]model.Predicate
-	seen := map[string]bool{}
-	eks := make([]*configv1alpha1.EntityKind, len(s.EntityKinds))
-	var namespaces []string
-	for i, raw := range s.EntityKinds {
-		eks[i] = &configv1alpha1.EntityKind{}
-		if err := model.DecodeJSON(raw, eks[i]); err != nil {
-			return nil, fmt.Errorf("boot: settings: entity_kinds[%d]: %w", i, err)
-		}
-		// A malformed name is refused by Extend, naming it.
-		if ns, _, ok := strings.Cut(eks[i].GetSpec().GetName(), ":"); ok && vocab.ValidNamespace(ns) {
-			namespaces = append(namespaces, ns)
-		}
+// LoadOperator reads and verifies the operator module, nil if none is
+// configured. Boot stops on an error: nothing unverified defines a term.
+func (s *Settings) LoadOperator(ctx context.Context, env Env) (*vocab.Module, error) {
+	om := s.Vocabulary.OperatorModule
+	if om == nil {
+		return nil, nil
 	}
-	names, err := vocab.NewNames(namespaces, nil)
+	file, err := s.resolvePath(om.File)
 	if err != nil {
-		return nil, fmt.Errorf("boot: settings: entity_kinds: %w", err)
+		return nil, fmt.Errorf("boot: settings: vocabulary.operator_module.file: %w", err)
 	}
-	for i, ek := range eks {
-		name := ek.GetMetadata().GetName()
+	l := env.Operator
+	if l.Getenv == nil {
+		l.Getenv = env.Getenv
+	}
+	m, err := l.Load(ctx, vocab.OperatorPin{Repo: om.Repo, Path: om.Path, Commit: om.Commit, SHA256: om.SHA256, File: file})
+	if err != nil {
+		return nil, fmt.Errorf("boot: settings: vocabulary.operator_module: %w", err)
+	}
+	return &m, nil
+}
+
+// LoadRegistry is LoadOperator and Registry together: the vocabulary the
+// settings define, and the module behind it.
+func (s *Settings) LoadRegistry(ctx context.Context, env Env) (*model.Registry, *vocab.Module, error) {
+	mod, err := s.LoadOperator(ctx, env)
+	if err != nil {
+		return nil, nil, err
+	}
+	reg, err := s.Registry(mod)
+	return reg, mod, err
+}
+
+// pins checks the namespace pins: each names a loadable namespace and an
+// adapter the settings install, and none is pinned twice.
+func (s *Settings) pins() (vocab.Pins, error) {
+	adapters := map[string]bool{}
+	for _, a := range s.Adapters {
+		adapters[a.Name] = true
+	}
+	pins := vocab.Pins{}
+	for i, p := range s.Vocabulary.Namespaces {
 		switch {
-		case ek.GetKind() != "EntityKind" || ek.GetApiVersion() != "bearing/v1alpha1":
-			return nil, fmt.Errorf("boot: settings: entity_kinds[%d]: apiVersion bearing/v1alpha1 and kind EntityKind are required, not %q and %q", i, model.Clip(ek.GetApiVersion()), model.Clip(ek.GetKind()))
-		case !resourceName.MatchString(name):
-			return nil, fmt.Errorf("boot: settings: entity_kinds[%d]: metadata.name %q must be lowercase letters, digits, - and _", i, model.Clip(name))
-		case seen[name]:
-			return nil, fmt.Errorf("boot: settings: entity_kinds[%d]: the name %q is used twice", i, name)
+		case !vocab.ValidNamespace(p.Namespace) || p.Namespace == vocab.CoreNamespace || vocab.CoreLast(p.Namespace):
+			return nil, fmt.Errorf("boot: settings: vocabulary.namespaces[%d]: %q must be a reverse domain such as io.k8s that does not end in core", i, model.Clip(p.Namespace))
+		case !adapters[p.Adapter]:
+			return nil, fmt.Errorf("boot: settings: vocabulary.namespaces[%d]: adapter %q is not in adapters", i, model.Clip(p.Adapter))
 		}
-		seen[name] = true
-		kind := model.Kind(ek.GetSpec().GetName())
-		preds, err := kindPredicates(names, kind, ek.GetSpec())
-		if err != nil {
-			return nil, fmt.Errorf("boot: settings: entity_kinds[%d]: %w", i, err)
+		if _, dup := pins[p.Namespace]; dup {
+			return nil, fmt.Errorf("boot: settings: vocabulary.namespaces[%d]: %s is pinned twice", i, p.Namespace)
 		}
-		parent, err := names.Resolve(ek.GetSpec().GetExtends())
-		if err != nil {
-			return nil, fmt.Errorf("boot: settings: entity_kinds[%d]: spec.extends: %w", i, err)
-		}
-		defs = append(defs, model.KindDef{Name: kind, Parent: model.Kind(parent)})
-		entries = append(entries, preds)
+		pins[p.Namespace] = p.Adapter
 	}
-	if len(defs) == 0 {
+	if om := s.Vocabulary.OperatorModule; om != nil {
+		if err := (vocab.OperatorPin{Repo: om.Repo, Path: om.Path, Commit: om.Commit, SHA256: om.SHA256, File: om.File}).Validate(); err != nil {
+			return nil, fmt.Errorf("boot: settings: vocabulary.operator_module: %w", err)
+		}
+	}
+	return pins, nil
+}
+
+// names builds the names config may write: the namespaces loaded, the pinned
+// ones (an adapter will publish them), and the operator's aliases.
+func (s *Settings) names(loaded ...string) (*vocab.Names, error) {
+	pins, err := s.pins()
+	if err != nil {
+		return nil, err
+	}
+	for ns := range pins {
+		loaded = append(loaded, ns)
+	}
+	names, err := vocab.NewNames(loaded, s.Vocabulary.Aliases)
+	if err != nil {
+		return nil, fmt.Errorf("boot: settings: vocabulary: %w", err)
+	}
+	return names, nil
+}
+
+// loadedNamespaces are the non-core namespaces reg's kinds and predicates use.
+func loadedNamespaces(reg *model.Registry) []string {
+	var out []string
+	for _, k := range reg.Kinds() {
+		if ns, _, ok := strings.Cut(string(k), ":"); ok {
+			out = append(out, ns)
+		}
+	}
+	for _, p := range reg.Predicates() {
+		if ns, _, ok := strings.Cut(p.Name, ":"); ok {
+			out = append(out, ns)
+		}
+	}
+	return out
+}
+
+// Registry builds the vocabulary the settings define: the core, and the
+// operator module's terms when mod is not nil. Assemble extends it with the
+// adapters' declared attributes, which live in files. Names in the module's
+// extends, domain and range are written as settings write names: a core term
+// bare or as core:Component, another by full name, short name or alias, so
+// a kind of the module itself is com.acme:Workload or acme:Workload.
+func (s *Settings) Registry(mod *vocab.Module) (*model.Registry, error) {
+	var loaded []string
+	if mod != nil {
+		loaded = append(loaded, mod.Namespace)
+	}
+	names, err := s.names(loaded...)
+	if err != nil {
+		return nil, err
+	}
+	if mod == nil {
 		return model.Core(), nil
 	}
-	// Kinds first, so a parent, domain or range may be defined later in the list.
+	if pins, _ := s.pins(); pins[mod.Namespace] != "" { // names checked the pins
+		return nil, fmt.Errorf("boot: settings: vocabulary.namespaces: %s is the operator module's namespace, so adapter %s cannot be pinned to it", mod.Namespace, pins[mod.Namespace])
+	}
+	var defs []model.KindDef
+	var preds []model.Predicate
+	for _, t := range mod.Terms {
+		full := vocab.Full(mod.Namespace, t.Name)
+		if t.Type == modelv1alpha1.TermType_TERM_TYPE_KIND {
+			parent, err := names.Resolve(t.Extends)
+			if err != nil {
+				return nil, fmt.Errorf("boot: operator module: %s: extends: %w", full, err)
+			}
+			defs = append(defs, model.KindDef{Name: model.Kind(full), Parent: model.Kind(parent)})
+			continue
+		}
+		p := model.Predicate{
+			Name: full, Relation: t.Type == modelv1alpha1.TermType_TERM_TYPE_RELATION,
+			Type: t.ValueType, Cardinality: t.Cardinality, Conflict: t.Conflict,
+		}
+		if p.Domain, err = resolveKinds(names, nil, t.Domain); err == nil {
+			p.Range, err = resolveKinds(names, nil, t.Range)
+		}
+		if err != nil {
+			return nil, fmt.Errorf("boot: operator module: %s: %w", full, err)
+		}
+		preds = append(preds, p)
+	}
+	// Kinds first, so a parent, domain or range may be defined later in the file.
 	reg, err := model.Core().Extend(defs, nil)
 	if err != nil {
-		return nil, fmt.Errorf("boot: settings: entity_kinds%s: %w", kindIndex(defs, err), err)
+		return nil, fmt.Errorf("boot: operator module: %w", err)
 	}
-	for i, preds := range entries {
-		if reg, err = reg.Extend(nil, preds); err != nil {
-			return nil, fmt.Errorf("boot: settings: entity_kinds[%d]: %w", i, err)
-		}
+	if reg, err = reg.Extend(nil, preds); err != nil {
+		return nil, fmt.Errorf("boot: operator module: %w", err)
 	}
 	return reg, nil
 }
 
-// kindIndex is "[i]" for the first EntityKind whose name err quotes, so a
-// kinds-phase error points at its resource like the others do.
-func kindIndex(defs []model.KindDef, err error) string {
-	for i, d := range defs {
-		if strings.Contains(err.Error(), fmt.Sprintf("kind %q", model.Clip(string(d.Name)))) {
-			return fmt.Sprintf("[%d]", i)
-		}
+// resolvePath is p as an absolute, cleaned path: a relative one resolves
+// against the settings file's directory. A URL is refused, since what it
+// names is not on this machine's disk to check.
+func (s *Settings) resolvePath(p string) (string, error) {
+	switch {
+	case p == "":
+		return "", errors.New("is required")
+	case urlLike.MatchString(p):
+		return "", errors.New("must be a local path, not a URL")
+	case filepath.IsAbs(p):
+		return filepath.Clean(p), nil
+	case s.dir == "":
+		return "", fmt.Errorf("%q is relative, and these settings have no file to resolve it against: write an absolute path", model.Clip(p))
 	}
-	return ""
+	return filepath.Join(s.dir, p), nil
 }
+
+// urlLike matches a scheme prefix, such as https: or file:.
+var urlLike = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]*:`)
 
 // resolveKinds appends to out the stored names of kinds as config writes
 // them: bare or core: for a core kind, full, or short (k8s:Service).
@@ -561,41 +720,8 @@ func resolveKinds(names *vocab.Names, out []model.Kind, written []string) ([]mod
 	return out, nil
 }
 
-// kindPredicates turns an EntityKind's attributes and relations into
-// predicates with the kind in their domain.
-func kindPredicates(vn *vocab.Names, kind model.Kind, spec *configv1alpha1.EntityKindSpec) ([]model.Predicate, error) {
-	var preds []model.Predicate
-	names := map[string]bool{}
-	for _, a := range spec.GetAttributes() {
-		if names[a.GetName()] {
-			return nil, fmt.Errorf("spec: %q is declared twice", model.Clip(a.GetName()))
-		}
-		names[a.GetName()] = true
-		preds = append(preds, model.Predicate{Name: a.GetName(), Type: a.GetType(), Cardinality: a.GetCardinality(), Conflict: a.GetConflict(), Domain: []model.Kind{kind}})
-	}
-	for _, r := range spec.GetRelations() {
-		if names[r.GetName()] {
-			return nil, fmt.Errorf("spec: %q is declared twice", model.Clip(r.GetName()))
-		}
-		names[r.GetName()] = true
-		if len(r.GetRange()) == 0 {
-			return nil, fmt.Errorf("spec: relation %q needs a range", model.Clip(r.GetName()))
-		}
-		p := model.Predicate{Name: r.GetName(), Relation: true, Cardinality: r.GetCardinality(), Conflict: r.GetConflict(), Domain: []model.Kind{kind}}
-		var err error
-		if p.Domain, err = resolveKinds(vn, p.Domain, r.GetDomain()); err == nil {
-			p.Range, err = resolveKinds(vn, nil, r.GetRange())
-		}
-		if err != nil {
-			return nil, fmt.Errorf("spec: relation %q: %w", model.Clip(r.GetName()), err)
-		}
-		preds = append(preds, p)
-	}
-	return preds, nil
-}
-
-func (s *Settings) check(reg *model.Registry) (*checked, error) {
-	c := &checked{schedule: map[string]time.Duration{}, adapters: map[string]*AdapterSettings{}}
+func (s *Settings) check(reg *model.Registry, names *vocab.Names) (*checked, error) {
+	c := &checked{schedule: map[string]time.Duration{}, adapters: map[string]*AdapterSettings{}, mappingDirs: map[string]string{}}
 	if s.Store.URL == "" {
 		return nil, errors.New("boot: settings: store.url is required, for example duckdb:///var/lib/bearing/bearing.duckdb")
 	}
@@ -632,6 +758,13 @@ func (s *Settings) check(reg *model.Registry) (*checked, error) {
 			return nil, fmt.Errorf("boot: settings: sources[%d]: the name %q is used twice", i, name)
 		}
 		seen[name] = true
+		if dir := src.GetSpec().GetAdapterMapping(); dir != "" {
+			abs, err := s.mappingDir(dir, c.adapters[src.GetSpec().GetAdapter()])
+			if err != nil {
+				return nil, fmt.Errorf("boot: settings: sources[%d]: spec.adapter_mapping: %w", i, err)
+			}
+			c.mappingDirs[name] = abs
+		}
 		c.sources = append(c.sources, src)
 		c.schedule[name] = every
 	}
@@ -648,10 +781,19 @@ func (s *Settings) check(reg *model.Registry) (*checked, error) {
 			}
 		}
 	}
-	if _, err := s.Matching.config(reg); err != nil {
+	if _, err := s.Matching.config(reg, names); err != nil {
 		return nil, err
 	}
 	return c, nil
+}
+
+// mappingDir resolves a source's adapter_mapping. An adapter at an address
+// cannot read this machine's directory, so it is refused for one.
+func (s *Settings) mappingDir(dir string, a *AdapterSettings) (string, error) {
+	if a.Address != "" {
+		return "", errors.New("is for an adapter the server starts: one at an address reads its own files")
+	}
+	return s.resolvePath(dir)
 }
 
 // checkSecretIsolation refuses an adapter env entry or source secret that

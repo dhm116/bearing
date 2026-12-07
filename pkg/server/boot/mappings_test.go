@@ -26,10 +26,10 @@ func teamRule(version int, key string) RuleSettings {
 
 func TestSettingsMappingsResolveNamesAndMarkTheSettingsAsAuthor(t *testing.T) {
 	t.Parallel()
-	s := kindsSettings(k8sService)
-	s.Mappings = []MappingSettings{svcBroader(1, "core:Component"), {ID: "ip-is-name", Version: 1, Subject: "cluster_ip", Predicate: "close_match", Object: "name", Justification: "j"}}
+	s := kindsSettings()
+	s.Mappings = []MappingSettings{svcBroader(1, "core:Component"), {ID: "ip-is-name", Version: 1, Subject: "k8s:cluster_ip", Predicate: "close_match", Object: "name", Justification: "j"}}
 	s.Rules = []RuleSettings{teamRule(2, "{{ .team }}")}
-	reg, err := s.Registry()
+	reg, err := registryOf(s, k8sService)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -39,7 +39,7 @@ func TestSettingsMappingsResolveNamesAndMarkTheSettingsAsAuthor(t *testing.T) {
 	}
 	want := []vocab.Mapping{
 		{ID: "svc-is-component", Version: 1, Subject: "io.k8s:Service", Predicate: vocab.Broader, Object: "Component", Author: "settings", Justification: "a Service fronts a component"},
-		{ID: "ip-is-name", Version: 1, Subject: "cluster_ip", Predicate: vocab.CloseMatch, Object: "name", Author: "settings", Justification: "j"},
+		{ID: "ip-is-name", Version: 1, Subject: "io.k8s:cluster_ip", Predicate: vocab.CloseMatch, Object: "name", Author: "settings", Justification: "j"},
 		{ID: "team-topic", Version: 2, Subject: "Repository", Predicate: vocab.Derives, Object: "owned_by", Rule: &vocab.Rule{TargetKind: "Team", Key: "{{ .team }}"}, Author: "settings", Justification: "the team- topic names the owner"},
 	}
 	if !reflect.DeepEqual(got, want) {
@@ -93,9 +93,9 @@ func TestSettingsMappingsRefuseWhatNoTermBacks(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			s := kindsSettings(k8sService)
+			s := kindsSettings()
 			tt.edit(s)
-			reg, err := s.Registry()
+			reg, err := registryOf(s, k8sService)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -115,11 +115,11 @@ func TestAssembleLoadsSettingsMappingsAndSupersedesANewVersion(t *testing.T) {
 	boot := func(day int, mapping MappingSettings, rule RuleSettings) error {
 		w := newWorld(t, func(s *Settings) {
 			s.Store.URL = "duckdb://" + file
-			s.EntityKinds = kindsSettings(k8sService).EntityKinds
 			s.Mappings, s.Rules = []MappingSettings{mapping}, []RuleSettings{rule}
 		})
+		w.useOperator(t, k8sService)
 		writeDecl(t, w, svcDecl(true))
-		r, err := Assemble(t.Context(), w.settings, Env{Getenv: w.getenv, Clock: testkit.NewClock(epoch.AddDate(0, 0, day))})
+		r, err := Assemble(t.Context(), w.settings, w.boot(testkit.NewClock(epoch.AddDate(0, 0, day))))
 		if err == nil {
 			r.Close()
 		}

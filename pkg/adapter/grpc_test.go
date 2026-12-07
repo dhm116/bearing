@@ -352,3 +352,13 @@ func TestSupportedProtocolVersionsCannotBeChangedByACaller(t *testing.T) {
 		t.Fatalf("got %v, want [1]", got)
 	}
 }
+
+func TestDescribeCarriesTakesAdapterMappingOverTheWire(t *testing.T) {
+	t.Parallel()
+	for _, takes := range []bool{true, false} {
+		in := DescribeResult{Name: "x", Version: "1", TakesAdapterMapping: takes}
+		if got := describeFromProto(describeToProto(in)); got.TakesAdapterMapping != takes {
+			t.Errorf("takes %v came back %v", takes, got.TakesAdapterMapping)
+		}
+	}
+}

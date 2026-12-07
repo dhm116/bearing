@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"bearing.example/internal/testkit"
+
 	modelv1alpha1 "bearing.example/gen/go/bearing/model/v1alpha1"
 	"bearing.example/pkg/model"
 	"bearing.example/pkg/store"
@@ -33,7 +35,7 @@ func withKinds(t *testing.T, kinds []model.KindDef, preds ...model.Predicate) *m
 
 func syncOK(t *testing.T, s *Store, r *model.Registry, n int) *model.Registry {
 	t.Helper()
-	read, err := s.SyncVocabulary(t.Context(), r, at(n))
+	read, err := s.SyncVocabulary(t.Context(), r, at(n), testkit.ModulesOf(r)...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -136,7 +138,7 @@ func TestSyncVocabularyRefusesAChangeToAStoredKindOrPredicate(t *testing.T) {
 			t.Parallel()
 			s := newStore(t, Config{})
 			syncOK(t, s, tc.first, 1)
-			_, err := s.SyncVocabulary(t.Context(), tc.second, at(2))
+			_, err := s.SyncVocabulary(t.Context(), tc.second, at(2), testkit.ModulesOf(tc.second)...)
 			if !errors.Is(err, store.ErrVocabularyChanged) || !strings.Contains(err.Error(), tc.subject) {
 				t.Fatalf("got %v, want ErrVocabularyChanged naming %s", err, tc.subject)
 			}
@@ -153,7 +155,7 @@ func TestSyncVocabularyRefusalRollsBackKindWritesMadeBeforeIt(t *testing.T) {
 	many := attrP
 	many.Cardinality, many.Conflict = modelv1alpha1.Cardinality_CARDINALITY_MANY, modelv1alpha1.ConflictPolicy_CONFLICT_POLICY_SET
 	// Adds com.acme:New and drops io.systemd:Unit (kind writes), then fails on pager_rota.
-	_, err := s.SyncVocabulary(t.Context(), withKinds(t, []model.KindDef{svc, {Name: "com.acme:New", Parent: model.KindComponent}}, many, anyRel), at(2))
+	_, err := s.SyncVocabulary(t.Context(), withKinds(t, []model.KindDef{svc, {Name: "com.acme:New", Parent: model.KindComponent}}, many, anyRel), at(2), testkit.ModulesOf(withKinds(t, []model.KindDef{svc, {Name: "com.acme:New", Parent: model.KindComponent}}, many, anyRel))...)
 	if !errors.Is(err, store.ErrVocabularyChanged) {
 		t.Fatalf("got %v, want ErrVocabularyChanged", err)
 	}
@@ -206,7 +208,7 @@ func TestSyncVocabularyErrorsOnAStoredShapeWithAnUnknownEnumName(t *testing.T) {
 	if _, err := s.db.ExecContext(t.Context(), `INSERT INTO term (name, namespace, type, origin, value_type, cardinality, conflict, added_at) VALUES ('old_attr', 'com.dougmccall.bearing.core', 'TERM_TYPE_ATTRIBUTE', 'configured', 'NOPE', 'CARDINALITY_ONE', 'CONFLICT_POLICY_ONE', now())`); err != nil {
 		t.Fatal(err)
 	}
-	_, err := s.SyncVocabulary(t.Context(), model.Core(), at(1))
+	_, err := s.SyncVocabulary(t.Context(), model.Core(), at(1), testkit.ModulesOf(model.Core())...)
 	if err == nil || !strings.Contains(err.Error(), "old_attr") {
 		t.Fatalf("got %v, want an error naming old_attr", err)
 	}
@@ -225,7 +227,7 @@ func TestSyncVocabularyKeepsTheTablesAcrossARestart(t *testing.T) {
 	}
 
 	s = newStore(t, Config{Path: path})
-	if _, err := s.SyncVocabulary(t.Context(), withKinds(t, []model.KindDef{{Name: "io.k8s:Service", Parent: model.KindPackage}}), at(2)); !errors.Is(err, store.ErrVocabularyChanged) {
+	if _, err := s.SyncVocabulary(t.Context(), withKinds(t, []model.KindDef{{Name: "io.k8s:Service", Parent: model.KindPackage}}), at(2), testkit.ModulesOf(withKinds(t, []model.KindDef{{Name: "io.k8s:Service", Parent: model.KindPackage}}))...); !errors.Is(err, store.ErrVocabularyChanged) {
 		t.Fatalf("got %v after restart, want the stored parent refused", err)
 	}
 	read := syncOK(t, s, withKinds(t, []model.KindDef{svc, unit}, attrP, relP), 3)
@@ -302,9 +304,68 @@ func TestSyncVocabularyRefusesNarrowingACorePredicateWhileItsKindIsConfigured(t 
 	}
 	s := newStore(t, Config{})
 	syncOK(t, s, withKinds(t, []model.KindDef{{Name: "io.k8s:Service"}}, dep), 1)
-	_, err := s.SyncVocabulary(t.Context(), withKinds(t, []model.KindDef{{Name: "io.k8s:Service"}}), at(2))
+	_, err := s.SyncVocabulary(t.Context(), withKinds(t, []model.KindDef{{Name: "io.k8s:Service"}}), at(2), testkit.ModulesOf(withKinds(t, []model.KindDef{{Name: "io.k8s:Service"}}))...)
 	if !errors.Is(err, store.ErrVocabularyChanged) || !strings.Contains(err.Error(), "depends_on") || !strings.Contains(err.Error(), "io.k8s:Service") {
 		t.Fatalf("got %v, want ErrVocabularyChanged naming depends_on and io.k8s:Service", err)
 	}
 	syncOK(t, s, nil, 3)
+}
+
+func TestSyncVocabularyRecordsAnOperatorModuleWithItsSourceAndTheChecksThatPassed(t *testing.T) {
+	t.Parallel()
+	s := newStore(t, Config{})
+	reg := withKinds(t, []model.KindDef{svc})
+	mod := vocab.Module{Namespace: "io.k8s", Version: "1.2.0", Source: vocab.Source{
+		Repo: "https://github.com/acme/vocab", Path: "k8s.yaml", Commit: strings.Repeat("a", 40), SHA256: strings.Repeat("b", 64), VerifiedBy: "commit+sha256",
+	}}
+	if _, err := s.SyncVocabulary(t.Context(), reg, at(1), mod); err != nil {
+		t.Fatal(err)
+	}
+	var owner, version, repo, path, commit, sum, verified string
+	if err := s.db.QueryRowContext(t.Context(), `SELECT owner, version, repo, path, commit_sha, sha256, verified_by FROM prefix WHERE namespace = 'io.k8s'`).
+		Scan(&owner, &version, &repo, &path, &commit, &sum, &verified); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join([]string{owner, version, repo, path, commit, sum, verified}, " "); got != "operator 1.2.0 "+mod.Source.Repo+" k8s.yaml "+mod.Source.Commit+" "+mod.Source.SHA256+" commit+sha256" {
+		t.Errorf("prefix row = %q", got)
+	}
+	// A later version replaces the row.
+	mod.Version, mod.Source.VerifiedBy = "1.3.0", "sha256"
+	if _, err := s.SyncVocabulary(t.Context(), reg, at(2), mod); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.db.QueryRowContext(t.Context(), `SELECT version, verified_by FROM prefix WHERE namespace = 'io.k8s'`).Scan(&version, &verified); err != nil || version != "1.3.0" || verified != "sha256" {
+		t.Errorf("after a new version: %q %q, %v", version, verified, err)
+	}
+}
+
+func TestSyncVocabularyRefusesATermWhoseNamespaceHasNoModule(t *testing.T) {
+	t.Parallel()
+	s := newStore(t, Config{})
+	_, err := s.SyncVocabulary(t.Context(), withKinds(t, []model.KindDef{svc}), at(1))
+	if !errors.Is(err, store.ErrVocabularyChanged) || !strings.Contains(err.Error(), "io.k8s:Service") || !strings.Contains(err.Error(), "no module") {
+		t.Fatalf("got %v, want a refusal naming io.k8s:Service and its missing module", err)
+	}
+	// Nothing was written: the refusal rolled the transaction back.
+	var n int
+	if err := s.db.QueryRowContext(t.Context(), `SELECT count(*) FROM term WHERE name = 'io.k8s:Service'`).Scan(&n); err != nil || n != 0 {
+		t.Errorf("rows after the refusal: %d, %v, want 0", n, err)
+	}
+}
+
+func TestSyncVocabularyRefusesANamespaceAnotherOwnerHolds(t *testing.T) {
+	t.Parallel()
+	s := newStore(t, Config{})
+	reg := withKinds(t, []model.KindDef{svc})
+	mod := vocab.Module{Namespace: "io.k8s", Version: "1"}
+	if _, err := s.SyncVocabulary(t.Context(), reg, at(1), mod); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.ExecContext(t.Context(), `UPDATE prefix SET owner = 'adapter' WHERE namespace = 'io.k8s'`); err != nil {
+		t.Fatal(err)
+	}
+	_, err := s.SyncVocabulary(t.Context(), reg, at(2), mod)
+	if !errors.Is(err, store.ErrVocabularyChanged) || !strings.Contains(err.Error(), "io.k8s") || !strings.Contains(err.Error(), "adapter module") {
+		t.Fatalf("got %v, want a refusal: the namespace belongs to an adapter's module", err)
+	}
 }

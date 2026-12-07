@@ -2,8 +2,10 @@
 // Bearing adapter service where BEARING_ADAPTER_LISTEN says. It reads the
 // adapter directory (ADR 14) that BEARING_ADAPTER_MAPPING_DIR names: an
 // adapter_mapping.yaml, the spec.json it was written against, and the
-// spec.lock that pins it. It refuses to start when the directory is missing or
-// unreadable, or when spec.json does not match spec.lock, naming the path.
+// spec.lock that pins it. The server sets the variable from the Source's
+// adapter_mapping, after checking the directory and its files (C-OPS-3). It
+// refuses to start when the directory is missing or unreadable, or when
+// spec.json does not match spec.lock, naming the path.
 //
 // The binary only reads those files. It never compiles or runs anything from
 // the directory. An adapter that needs middleware is its own small main that
@@ -12,6 +14,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"os"
@@ -19,10 +22,6 @@ import (
 	"bearing.example/adapters/openapi"
 	"bearing.example/pkg/adapter"
 )
-
-// EnvMappingDir names the adapter directory. Until the server passes a Source's
-// adapter_mapping to the adapters it starts, the operator sets it.
-const EnvMappingDir = "BEARING_ADAPTER_MAPPING_DIR"
 
 func main() {
 	os.Exit(run(os.Getenv, os.Stderr, adapter.Main))
@@ -32,6 +31,11 @@ func main() {
 // exit code. A directory that cannot be opened is reported on stderr, since
 // telemetry is not set up yet.
 func run(getenv func(string) string, stderr io.Writer, serve func(name, version string, a adapter.Adapter) int) int {
+	if getenv(adapter.EnvMappingDir) == "" {
+		// Serve Describe alone, so the server can refuse a Source that left
+		// adapter_mapping unset, naming the source and this adapter.
+		return serve("bearing-adapter-openapi", openapi.Version, unset{})
+	}
 	a, err := open(getenv)
 	if err != nil {
 		_, _ = fmt.Fprintln(stderr, "bearing-adapter-openapi:", err) // nowhere else to report
@@ -42,9 +46,27 @@ func run(getenv func(string) string, stderr io.Writer, serve func(name, version 
 
 // open reads the adapter directory the environment names.
 func open(getenv func(string) string) (*openapi.Adapter, error) {
-	dir := getenv(EnvMappingDir)
+	dir := getenv(adapter.EnvMappingDir)
 	if dir == "" {
-		return nil, fmt.Errorf("%s must name the adapter directory", EnvMappingDir)
+		return nil, fmt.Errorf("%s must name the adapter directory", adapter.EnvMappingDir)
 	}
 	return openapi.Open(dir)
+}
+
+// unset is the adapter of a Source with no adapter_mapping: it says it takes
+// one and does nothing else.
+type unset struct{}
+
+var errUnset = &adapter.Error{Code: adapter.CodeInvalidParams, Message: "the Source sets no adapter_mapping: this adapter reads an adapter directory"}
+
+func (unset) Describe(context.Context) (adapter.DescribeResult, error) {
+	return adapter.DescribeResult{Name: "openapi", Version: openapi.Version, TakesAdapterMapping: true}, nil
+}
+
+func (unset) Sync(context.Context, adapter.SyncParams) (adapter.SyncResult, error) {
+	return adapter.SyncResult{}, errUnset
+}
+
+func (unset) Handle(context.Context, adapter.HandleParams) (adapter.HandleResult, error) {
+	return adapter.HandleResult{}, errUnset
 }

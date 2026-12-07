@@ -46,6 +46,12 @@ type Env struct {
 	Getenv func(string) string
 	// Clock is the time source; nil means clock.Real.
 	Clock clock.Clock
+	// Operator reads and verifies the operator module: its zero value runs
+	// the git on PATH. Tests replace its Git.
+	Operator vocab.OperatorLoader
+	// CheckOwner is C-OPS-3's owner check, applied to the adapter directories;
+	// nil means the service user or root. Tests replace it.
+	CheckOwner func(os.FileInfo) error
 }
 
 // Running is a server that has been assembled and not yet run: its store is
@@ -101,11 +107,18 @@ func Assemble(ctx context.Context, s *Settings, env Env) (r *Running, err error)
 		env.Clock = clock.Real{}
 	}
 	log := telemetry.Logger(pkgName)
-	cfgReg, err := s.Registry()
+	if env.CheckOwner == nil {
+		env.CheckOwner = checkOwner
+	}
+	cfgReg, mod, err := s.LoadRegistry(ctx, env)
 	if err != nil {
 		return nil, err
 	}
-	c, err := s.check(cfgReg)
+	names, err := s.names(loadedNamespaces(cfgReg)...)
+	if err != nil {
+		return nil, err
+	}
+	c, err := s.check(cfgReg, names)
 	if err != nil {
 		return nil, err
 	}
@@ -128,7 +141,7 @@ func Assemble(ctx context.Context, s *Settings, env Env) (r *Running, err error)
 	c.sources = slices.DeleteFunc(c.sources, func(src *configv1alpha1.Source) bool {
 		return len(active[src.GetMetadata().GetName()]) == 0 // neither synced nor sent webhooks
 	})
-	plans, err := planSources(s, c, decls, env.Getenv)
+	plans, err := planSources(s, c, decls, env.Getenv, env.CheckOwner)
 	if err != nil {
 		return nil, err
 	}
@@ -168,7 +181,11 @@ func Assemble(ctx context.Context, s *Settings, env Env) (r *Running, err error)
 	}
 	// reg is the booted vocabulary: it decides which kinds are active. read
 	// adds the kinds config dropped, so stored facts of them still resolve.
-	read, err := syncVocabulary(ctx, st, reg, mappings, env.Clock.Now())
+	var modules []vocab.Module
+	if mod != nil {
+		modules = append(modules, *mod)
+	}
+	read, err := syncVocabulary(ctx, st, reg, mappings, env.Clock.Now(), modules...)
 	if err != nil {
 		_ = st.Close()
 		return nil, err
@@ -266,7 +283,9 @@ func checkProtocols(ctx context.Context, sources []server.Source, plans []source
 			if errors.Is(err, adapter.ErrProtocolMismatch) {
 				errs[i] = fmt.Errorf("boot: source %s: %w", src.Name, err)
 			} else if err == nil {
-				errs[i] = checkEmits(src.Name, d.Emits, plans[i].decl)
+				if errs[i] = checkEmits(src.Name, d.Emits, plans[i].decl); errs[i] == nil {
+					errs[i] = checkTakesMapping(src.Name, plans[i], d)
+				}
 			}
 		}()
 	}
@@ -294,12 +313,25 @@ func checkEmits(source string, emits []model.Kind, decl *modelv1alpha1.AdapterDe
 	return nil
 }
 
+// checkTakesMapping refuses a Source whose adapter_mapping does not fit its
+// adapter: set for an adapter that reads no adapter directory, or unset for
+// one that does (ADR 14). The error names both the source and the adapter.
+func checkTakesMapping(source string, p sourcePlan, d adapter.DescribeResult) error {
+	switch {
+	case p.mappingDir != "" && !d.TakesAdapterMapping:
+		return fmt.Errorf("boot: source %s: the adapter %s takes no adapter mapping, and the source sets adapter_mapping: remove it", source, p.decl.GetName())
+	case p.mappingDir == "" && d.TakesAdapterMapping:
+		return fmt.Errorf("boot: source %s: the adapter %s takes an adapter mapping, and the source sets no adapter_mapping: name the adapter directory", source, p.decl.GetName())
+	}
+	return nil
+}
+
 // syncVocabulary writes the booted vocabulary to the store's term table, and
 // the settings' mappings to its mapping table, in a span, and returns the
 // registry to read with. A store that keeps no term table returns reg. A
 // vocabulary or mapping the stored one forbids stops the start with the
 // store's message.
-func syncVocabulary(ctx context.Context, st store.Store, reg *model.Registry, mappings []vocab.Mapping, now time.Time) (*model.Registry, error) {
+func syncVocabulary(ctx context.Context, st store.Store, reg *model.Registry, mappings []vocab.Mapping, now time.Time, modules ...vocab.Module) (*model.Registry, error) {
 	ctx, span := tracer.Start(ctx, "boot.sync_vocabulary")
 	defer span.End()
 	fail := func(err error) (*model.Registry, error) {
@@ -312,10 +344,10 @@ func syncVocabulary(ctx context.Context, st store.Store, reg *model.Registry, ma
 	}
 	read := reg
 	if v, ok := st.(interface {
-		SyncVocabulary(context.Context, *model.Registry, time.Time) (*model.Registry, error)
+		SyncVocabulary(context.Context, *model.Registry, time.Time, ...vocab.Module) (*model.Registry, error)
 	}); ok {
 		var err error
-		if read, err = v.SyncVocabulary(ctx, reg, now); err != nil {
+		if read, err = v.SyncVocabulary(ctx, reg, now, modules...); err != nil {
 			return fail(err)
 		}
 	}
@@ -396,7 +428,7 @@ func activeKinds(log *slog.Logger, reg *model.Registry, c *checked, decls map[st
 			}
 		}
 		if len(active) == 0 {
-			log.Warn("a source has no active kinds, so it is neither synced nor sent webhooks; enable a kind it declares with an EntityKind", "bearing.source", name)
+			log.Warn("a source has no active kinds, so it is neither synced nor sent webhooks; enable a kind it declares with the operator module", "bearing.source", name)
 		}
 		out[name] = active
 	}
@@ -468,6 +500,8 @@ type sourcePlan struct {
 	config        json.RawMessage
 	every         time.Duration
 	webhookSecret []byte
+	// mappingDir is the checked, absolute adapter directory; empty if none.
+	mappingDir string
 	// start runs a local adapter (Assemble sets SocketDir); remote, if set,
 	// is an adapter at an address instead.
 	start  adapter.StartConfig
@@ -477,7 +511,7 @@ type sourcePlan struct {
 // planSources resolves every source's secrets and how to reach its adapter. A
 // reference that does not resolve to a value stops the start, naming the
 // field and the variable, never a value (C-SECRET-2).
-func planSources(s *Settings, c *checked, decls map[string]*modelv1alpha1.AdapterDeclaration, getenv func(string) string) ([]sourcePlan, error) {
+func planSources(s *Settings, c *checked, decls map[string]*modelv1alpha1.AdapterDeclaration, getenv func(string) string, owner func(os.FileInfo) error) ([]sourcePlan, error) {
 	var plans []sourcePlan
 	for i, src := range c.sources {
 		spec := src.GetSpec()
@@ -493,6 +527,12 @@ func planSources(s *Settings, c *checked, decls map[string]*modelv1alpha1.Adapte
 			secretEnv = append(secretEnv, key+"="+val) // the adapter sees the key, not the server variable
 		}
 		p := sourcePlan{name: name, decl: decls[ad.Name], every: c.schedule[name], config: json.RawMessage(`{}`)}
+		if dir, ok := c.mappingDirs[name]; ok {
+			var err error
+			if p.mappingDir, err = checkMappingDir(dir, owner); err != nil {
+				return nil, fmt.Errorf("boot: settings: sources[%d].spec.adapter_mapping: %w", i, err)
+			}
+		}
 		if ref := spec.GetWebhookSecret(); ref != "" {
 			varName, _ := s.envRef(ref)
 			val := getenv(varName)
@@ -520,7 +560,7 @@ func planSources(s *Settings, c *checked, decls map[string]*modelv1alpha1.Adapte
 			}
 			p.remote = r
 		} else {
-			p.start = adapter.StartConfig{Name: name, Command: ad.Command, Args: ad.Args, Env: childEnv(ad, secretEnv, getenv), Dir: childDir}
+			p.start = adapter.StartConfig{Name: name, Command: ad.Command, Args: ad.Args, Env: childEnv(ad, secretEnv, getenv), Dir: childDir, MappingDir: p.mappingDir}
 		}
 		plans = append(plans, p)
 	}
@@ -693,7 +733,11 @@ func serverConfig(s *Settings, reg *model.Registry, active map[string][]model.Ki
 		Links:   st.Graph(),
 		Sources: sources, Clock: clk, Registry: reg, Active: active,
 	}
-	matchCfg, err := s.Matching.config(reg)
+	names, err := s.names(loadedNamespaces(reg)...)
+	if err != nil {
+		return cfg, err
+	}
+	matchCfg, err := s.Matching.config(reg, names)
 	if err != nil {
 		return cfg, err
 	}

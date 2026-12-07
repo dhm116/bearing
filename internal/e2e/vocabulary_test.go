@@ -1,8 +1,14 @@
 package e2e
 
 import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
 	"os"
+	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -14,6 +20,8 @@ import (
 	"bearing.example/pkg/model"
 	"bearing.example/pkg/query"
 	"bearing.example/pkg/server"
+	"bearing.example/pkg/server/boot"
+	"bearing.example/pkg/vocab"
 )
 
 const k8sService = model.Kind("io.k8s:Service")
@@ -51,16 +59,51 @@ func newVocabRun(t *testing.T) *vocabRun {
 	return &vocabRun{cluster: c, decl: decl}
 }
 
+// k8sModule is the operator module the Acme org publishes for its workloads.
+const k8sModule = `namespace: io.k8s
+version: 1.0.0
+terms:
+  - name: Service
+    is: kind
+    extends: Component
+`
+
+// operatorModule writes k8sModule to a file and loads it as boot does: pinned
+// to a commit and checked against its sha256, git being out of reach.
+func (v *vocabRun) operatorModule() vocab.Module {
+	v.t.Helper()
+	file := filepath.Join(v.t.TempDir(), "k8s.yaml")
+	if err := os.WriteFile(file, []byte(k8sModule), 0o600); err != nil {
+		v.t.Fatal(err)
+	}
+	sum := sha256.Sum256([]byte(k8sModule))
+	l := vocab.OperatorLoader{Git: func(context.Context, string, []string, ...string) ([]byte, error) {
+		return nil, errors.New("no network in an e2e test")
+	}}
+	m, err := l.Load(v.t.Context(), vocab.OperatorPin{
+		Repo: "https://github.com/acme/vocab", Path: "k8s.yaml", Commit: strings.Repeat("a", 40), SHA256: hex.EncodeToString(sum[:]), File: file,
+	})
+	if err != nil {
+		v.t.Fatal(err)
+	}
+	return m
+}
+
 // boot syncs the vocabulary (with io.k8s:Service configured or not) and builds
 // the applier and the querier.
 func (v *vocabRun) boot(configured bool) {
 	v.t.Helper()
 	reg := model.Core()
+	var modules []vocab.Module
 	if configured {
+		// The kind comes from an operator module, read and verified the way
+		// boot reads it, and turned into a registry by the settings.
+		mod := v.operatorModule()
 		var err error
-		if reg, err = reg.Extend([]model.KindDef{{Name: k8sService, Parent: model.KindComponent}}, nil); err != nil {
+		if reg, err = (&boot.Settings{}).Registry(&mod); err != nil {
 			v.t.Fatal(err)
 		}
+		modules = append(modules, mod)
 	}
 	// The adapter's declared attributes join the vocabulary, as extendDeclared does.
 	var attrs []model.Predicate
@@ -72,7 +115,7 @@ func (v *vocabRun) boot(configured bool) {
 	if err != nil {
 		v.t.Fatal(err)
 	}
-	read, err := v.store.SyncVocabulary(v.t.Context(), reg, v.clock.Now())
+	read, err := v.store.SyncVocabulary(v.t.Context(), reg, v.clock.Now(), modules...)
 	if err != nil {
 		v.t.Fatal(err)
 	}

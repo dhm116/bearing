@@ -47,6 +47,9 @@ type StartConfig struct {
 	// InheritEnv gives the adapter this process's environment under Env, as
 	// the developer CLI does; the server never sets it.
 	InheritEnv bool
+	// MappingDir, when set, is passed to the adapter as EnvMappingDir. It is
+	// an absolute path the caller has already checked.
+	MappingDir string
 	// Dir is the adapter's working directory; empty means this process's.
 	Dir string
 	// SocketDir holds the adapter's socket. It belongs to the caller, who
@@ -94,8 +97,11 @@ func Start(ctx context.Context, c StartConfig) (*Process, error) {
 	if c.InheritEnv {
 		cmd.Env = append(os.Environ(), c.Env...)
 	}
-	// Last, so it wins over anything inherited.
+	// Last, so they win over anything inherited.
 	cmd.Env = append(cmd.Env, EnvListen+"=unix://"+sock)
+	if c.MappingDir != "" {
+		cmd.Env = append(cmd.Env, EnvMappingDir+"="+c.MappingDir)
+	}
 	r, err := Dial(c.Name, DialConfig{Address: "unix://" + sock})
 	if err != nil {
 		return nil, err

@@ -58,6 +58,7 @@ func TestRegistryExtendRefusals(t *testing.T) {
 		{"ADR 10 dotted name", []KindDef{{Name: "k8s.Service"}}, nil, ErrKindName},
 		{"separator in kind", []KindDef{{Name: "io.k8s:Ser:vice"}}, nil, ErrKindName},
 		{"reserved namespace", []KindDef{{Name: "com.dougmccall.bearing.core:Person"}}, nil, ErrKindName},
+		{"a namespace ending in core", []KindDef{{Name: "com.acme.core:Widget"}}, nil, ErrKindName},
 		{"core name again", []KindDef{{Name: "Person"}}, nil, ErrKindName},
 		{"defined twice", []KindDef{{Name: "io.k8s:Service"}, {Name: "io.k8s:Service"}}, nil, ErrKindExists},
 		{"missing parent", []KindDef{{Name: "io.k8s:Service", Parent: "Nothing"}}, nil, ErrUnknownKind},
@@ -65,6 +66,10 @@ func TestRegistryExtendRefusals(t *testing.T) {
 		{"own parent", []KindDef{{Name: "com.a:X", Parent: "com.a:X"}}, nil, ErrKindCycle},
 		{"second shape", nil, []Predicate{{Name: "name", Type: tString, Cardinality: many, Conflict: noneC}}, ErrShapeConflict},
 		{"attribute as relation", nil, []Predicate{{Name: "name", Relation: true, Type: tString, Cardinality: one, Conflict: noneC}}, ErrShapeConflict},
+		{"a predicate in a namespace ending in core", nil, []Predicate{{Name: "com.acme.core:image", Type: tString, Cardinality: one, Conflict: noneC}}, ErrPredicateName},
+		{"a predicate in the core's namespace", nil, []Predicate{{Name: "com.dougmccall.bearing.core:image", Type: tString, Cardinality: one, Conflict: noneC}}, ErrPredicateName},
+		{"a predicate in a bare namespace", nil, []Predicate{{Name: "acme:image", Type: tString, Cardinality: one, Conflict: noneC}}, ErrPredicateName},
+		{"a predicate with an upper-case name in a namespace", nil, []Predicate{{Name: "com.acme:Image", Type: tString, Cardinality: one, Conflict: noneC}}, ErrPredicateName},
 		{"dot in attribute", nil, []Predicate{{Name: "k8s.image", Type: tString, Cardinality: one}}, ErrPredicateName},
 		{"same_as", nil, []Predicate{{Name: PredicateSameAs, Relation: true}}, ErrPredicateName},
 		{"exists", nil, []Predicate{{Name: PredicateExists, Type: tBool, Cardinality: one}}, ErrPredicateName},
@@ -238,5 +243,18 @@ func TestNilRegistryReadsAsCore(t *testing.T) {
 	}
 	if _, err := reg.Extend([]KindDef{{Name: "io.k8s:Service"}}, nil); err != nil {
 		t.Errorf("Extend on nil got %v, want it to extend Core()", err)
+	}
+}
+
+func TestExtendTakesANamespacedPredicate(t *testing.T) {
+	t.Parallel()
+	r, err := Core().Extend([]KindDef{{Name: "com.acme:Workload", Parent: KindComponent}}, []Predicate{
+		{Name: "com.acme:shift", Type: tString, Cardinality: one, Conflict: noneC, Domain: []Kind{"com.acme:Workload"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p, ok := r.Predicate("com.acme:shift"); !ok || !r.InDomain(p, "com.acme:Workload") {
+		t.Errorf("got %+v, %v, want com.acme:shift on com.acme:Workload", p, ok)
 	}
 }

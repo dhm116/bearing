@@ -1,7 +1,6 @@
 package boot
 
 import (
-	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -12,35 +11,71 @@ import (
 	modelv1alpha1 "bearing.example/gen/go/bearing/model/v1alpha1"
 	"bearing.example/pkg/model"
 	"bearing.example/pkg/store"
+	"bearing.example/pkg/vocab"
 )
 
-const k8sService = `{"apiVersion": "bearing/v1alpha1", "kind": "EntityKind", "metadata": {"name": "k8s-service"},
-  "spec": {"name": "io.k8s:Service", "extends": "Component",
-    "attributes": [{"name": "cluster_ip", "type": "VALUE_TYPE_STRING", "cardinality": "CARDINALITY_ONE", "conflict": "CONFLICT_POLICY_NONE"}],
-    "relations": [{"name": "exposes", "range": ["Component"], "cardinality": "CARDINALITY_MANY", "conflict": "CONFLICT_POLICY_NONE"}]}}`
+// k8sService is an operator module in the io.k8s namespace: a kind under
+// Component with an attribute and a relation of its own.
+const k8sService = `namespace: io.k8s
+version: 1.0.0
+terms:
+  - name: Service
+    is: kind
+    extends: Component
+  - name: cluster_ip
+    is: attribute
+    type: string
+    cardinality: one
+    conflict: none
+    domain: [io.k8s:Service]
+  - name: exposes
+    is: relation
+    cardinality: many
+    conflict: none
+    domain: [io.k8s:Service]
+    range: [Component]
+`
 
-func kindsSettings(kinds ...string) *Settings {
-	s := &Settings{}
-	for _, k := range kinds {
-		s.EntityKinds = append(s.EntityKinds, json.RawMessage(k))
+// kindsSettings is settings with no files, and the operator module read from
+// yaml, which Registry needs and Validate does not.
+func kindsSettings() *Settings { return &Settings{} }
+
+// moduleOf parses an operator module's YAML.
+func moduleOf(t *testing.T, yaml string) *vocab.Module {
+	t.Helper()
+	m, err := vocab.ParseOperator([]byte(yaml))
+	if err != nil {
+		t.Fatal(err)
 	}
-	return s
+	return &m
 }
 
-func TestSettingsRegistryBuildsConfiguredKinds(t *testing.T) {
+// registryOf is parse and Registry in one, for tests of what refuses.
+func registryOf(s *Settings, yaml string) (*model.Registry, error) {
+	m, err := vocab.ParseOperator([]byte(yaml))
+	if err != nil {
+		return nil, err
+	}
+	return s.Registry(&m)
+}
+
+func TestSettingsRegistryBuildsTheOperatorModulesTerms(t *testing.T) {
 	t.Parallel()
-	reg, err := kindsSettings(k8sService).Registry()
+	reg, err := registryOf(kindsSettings(), k8sService)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !reg.Valid("io.k8s:Service") || !reg.IsA("io.k8s:Service", model.KindComponent) {
 		t.Fatalf("io.k8s:Service is not a Component in %v", reg.Kinds())
 	}
-	if p, ok := reg.Predicate("exposes"); !ok || !p.Relation || !reg.InDomain(p, "io.k8s:Service") || reg.InDomain(p, model.KindTeam) {
-		t.Errorf("exposes = %+v, %v, want a relation with io.k8s:Service in its domain", p, ok)
+	if p, ok := reg.Predicate("io.k8s:exposes"); !ok || !p.Relation || !reg.InDomain(p, "io.k8s:Service") || reg.InDomain(p, model.KindTeam) {
+		t.Errorf("io.k8s:exposes = %+v, %v, want a relation with io.k8s:Service in its domain", p, ok)
 	}
-	if reg, _ := kindsSettings().Registry(); reg != model.Core() {
-		t.Error("settings with no kinds should give the core registry itself")
+	if p, ok := reg.Predicate("io.k8s:cluster_ip"); !ok || p.Relation {
+		t.Errorf("io.k8s:cluster_ip = %+v, %v, want an attribute", p, ok)
+	}
+	if reg, _ := kindsSettings().Registry(nil); reg != model.Core() {
+		t.Error("settings with no module should give the core registry itself")
 	}
 }
 
@@ -48,27 +83,26 @@ func TestSettingsRegistryRefusesWithTheCause(t *testing.T) {
 	t.Parallel()
 	edit := func(from, to string) string { return strings.Replace(k8sService, from, to, 1) }
 	for _, tt := range []struct {
-		name  string
-		kinds []string
-		want  string
+		name string
+		yaml string
+		want string
 	}{
-		{"not an EntityKind", []string{edit(`"EntityKind"`, `"Source"`)}, "kind EntityKind are required"},
-		{"a bad resource name", []string{edit(`"k8s-service"`, `"K8s Service"`)}, "metadata.name"},
-		{"the same resource twice", []string{k8sService, k8sService}, "used twice"},
-		{"a bare name", []string{edit(`"io.k8s:Service"`, `"Service"`)}, "invalid kind name"},
-		{"a bare namespace", []string{edit(`"io.k8s:Service"`, `"k8s:Service"`)}, "reverse domain"},
-		{"an unknown short parent", []string{edit(`"Component"`, `"k8s:Missing"`)}, "unknown kind"},
-		{"a parent in no loaded namespace", []string{edit(`"Component"`, `"vault:Policy"`)}, `unknown namespace "vault"`},
-		{"the reserved namespace", []string{edit(`"io.k8s:Service"`, `"com.dougmccall.bearing.core:Service"`)}, "reserved"},
-		{"a missing parent", []string{edit(`"Component"`, `"Missing"`)}, "unknown kind"},
-		{"a relation without a range", []string{edit(`"range": ["Component"], `, ``)}, "needs a range"},
-		{"an attribute without a type", []string{edit(`"type": "VALUE_TYPE_STRING", `, ``)}, "incomplete predicate shape"},
-		{"a second shape for a core attribute", []string{edit(`"cluster_ip", "type": "VALUE_TYPE_STRING", "cardinality": "CARDINALITY_ONE"`, `"name", "type": "VALUE_TYPE_STRING", "cardinality": "CARDINALITY_MANY"`)}, "shape conflict"},
-		{"an unknown field", []string{edit(`"extends"`, `"extend"`)}, "unknown field"},
+		{"a bare namespace", edit("namespace: io.k8s", "namespace: k8s"), "reverse domain"},
+		{"the core's namespace", edit("namespace: io.k8s", "namespace: com.dougmccall.bearing.core"), "reserved"},
+		{"a namespace ending in core", edit("namespace: io.k8s", "namespace: com.acme.core"), "reserved"},
+		{"an unknown short parent", edit("extends: Component", "extends: k8s:Missing"), "unknown kind"},
+		{"a parent in no loaded namespace", edit("extends: Component", "extends: vault:Policy"), `unknown namespace "vault"`},
+		{"a missing parent", edit("extends: Component", "extends: Missing"), "unknown kind"},
+		{"an own kind written bare", edit("extends: Component", "extends: Service"), "kind"},
+		{"a relation without a range", edit("    range: [Component]\n", ""), "needs a range"},
+		{"an attribute without a type", edit("    type: string\n", ""), "needs a type"},
+		{"a name another term holds", edit("name: cluster_ip", "name: exposes"), "defined twice"},
+		{"an unknown field", edit("extends:", "extend:"), "field extend"},
+		{"a relation that extends", edit("    cardinality: many", "    extends: Component\n    cardinality: many"), "only a kind extends"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			_, err := kindsSettings(tt.kinds...).Registry()
+			_, err := registryOf(kindsSettings(), tt.yaml)
 			if err == nil || !strings.Contains(err.Error(), tt.want) {
 				t.Fatalf("got %v, want an error containing %q", err, tt.want)
 			}
@@ -78,51 +112,83 @@ func TestSettingsRegistryRefusesWithTheCause(t *testing.T) {
 
 func TestSettingsRegistryAllowsAParentDefinedLater(t *testing.T) {
 	t.Parallel()
-	child := strings.NewReplacer(`"k8s-service"`, `"k8s-pod"`, `"io.k8s:Service"`, `"io.k8s:Pod"`, `"Component"`, `"io.k8s:Service"`,
-		`"cluster_ip"`, `"pod_ip"`, `"exposes"`, `"runs"`).Replace(k8sService)
-	if _, err := kindsSettings(child, k8sService).Registry(); err != nil {
+	yaml := strings.Replace(k8sService, "terms:\n", "terms:\n  - name: Pod\n    is: kind\n    extends: io.k8s:Service\n", 1)
+	if _, err := registryOf(kindsSettings(), yaml); err != nil {
 		t.Fatal(err)
 	}
 }
 
-func TestSettingsRegistryResolvesShortAndCoreNames(t *testing.T) {
+func TestSettingsRegistryResolvesShortNamesAliasesAndCoreNames(t *testing.T) {
 	t.Parallel()
-	pod := strings.NewReplacer(`"k8s-service"`, `"k8s-pod"`, `"io.k8s:Service"`, `"io.k8s:Pod"`, `"extends": "Component"`, `"extends": "k8s:Service"`,
-		`"cluster_ip"`, `"pod_ip"`, `"exposes"`, `"runs"`, `"range": ["Component"]`, `"range": ["core:Component", "k8s:Service"]`).Replace(k8sService)
-	reg, err := kindsSettings(pod, k8sService).Registry()
+	yaml := strings.NewReplacer("extends: Component", "extends: core:Component", "range: [Component]", "range: [core:Component, k8s:Service, svc:Service]").Replace(k8sService) +
+		"  - name: Pod\n    is: kind\n    extends: k8s:Service\n"
+	s := kindsSettings()
+	s.Vocabulary.Aliases = map[string]string{"svc": "io.k8s"}
+	reg, err := registryOf(s, yaml)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got := reg.Parent("io.k8s:Pod"); got != "io.k8s:Service" {
 		t.Errorf("io.k8s:Pod parent got %q, want io.k8s:Service", got)
 	}
-	if p, _ := reg.Predicate("runs"); !slices.Equal(p.Range, []model.Kind{model.KindComponent, "io.k8s:Service"}) {
-		t.Errorf("runs range got %v, want [Component io.k8s:Service]", p.Range)
+	if p, _ := reg.Predicate("io.k8s:exposes"); !slices.Equal(p.Range, []model.Kind{model.KindComponent, "io.k8s:Service", "io.k8s:Service"}) {
+		t.Errorf("exposes range got %v, want [Component io.k8s:Service io.k8s:Service]", p.Range)
 	}
+	// An alias that names no loaded namespace is refused.
+	s.Vocabulary.Aliases = map[string]string{"svc": "io.nowhere"}
+	if _, err := registryOf(s, yaml); err == nil || !strings.Contains(err.Error(), "not a loaded namespace") {
+		t.Errorf("got %v, want an alias for an unloaded namespace refused", err)
+	}
+}
 
-	// A second namespace ending in k8s makes the short name ambiguous.
-	other := strings.NewReplacer(`"k8s-service"`, `"other-k8s"`, `"io.k8s:Service"`, `"com.example.k8s:Node"`,
-		`"cluster_ip"`, `"node_ip"`, `"exposes"`, `"hosts"`).Replace(k8sService)
-	_, err = kindsSettings(pod, k8sService, other).Registry()
+func TestShortNameTurnedAmbiguousFailsNamingBothNamespaces(t *testing.T) {
+	t.Parallel()
+	// A pinned namespace is loaded, so its short name competes with the module's.
+	s := &Settings{Adapters: []AdapterSettings{{Name: "kube"}}}
+	s.Vocabulary.Namespaces = []NamespacePin{{Namespace: "com.example.k8s", Adapter: "kube"}}
+	yaml := strings.Replace(k8sService, "extends: Component", "extends: k8s:Missing", 1)
+	_, err := registryOf(s, yaml)
 	if err == nil || !strings.Contains(err.Error(), "com.example.k8s or io.k8s") {
 		t.Fatalf("got %v, want the short name k8s refused, naming both namespaces", err)
 	}
 }
 
-func TestSettingsValidateChecksEntityKinds(t *testing.T) {
+func TestSettingsValidateChecksTheVocabularyBlock(t *testing.T) {
 	t.Parallel()
-	with := func(kind, extra string) *Settings {
-		s, err := Parse([]byte(strings.Replace(goodSettings, `"sources"`, `"entity_kinds": [`+kind+`], `+extra+`"sources"`, 1)))
+	with := func(block string) error {
+		s, err := Parse([]byte(strings.Replace(goodSettings, `"sources"`, `"vocabulary": `+block+`, "sources"`, 1)))
 		if err != nil {
 			t.Fatal(err)
 		}
-		return s
+		return s.Validate()
 	}
-	if err := with(strings.Replace(k8sService, `"Component"`, `"Missing"`, 1), "").Validate(); err == nil || !strings.Contains(err.Error(), "entity_kinds") {
-		t.Fatalf("got %v, want a refusal naming entity_kinds", err)
+	commit := strings.Repeat("a", 40)
+	module := `{"operator_module": {"repo": "https://github.com/acme/vocab", "path": "acme.yaml", "commit": "` + commit + `", "file": "/etc/bearing/acme.yaml"}}`
+	if err := with(module); err != nil {
+		t.Fatalf("a pinned module: %v", err)
 	}
-	if err := with(k8sService, `"matching": {"half_life": {"io.k8s:Service": "P30D"}}, `).Validate(); err != nil {
-		t.Fatalf("half_life for a configured kind: %v", err)
+	for _, tt := range []struct{ name, block, want string }{
+		{"a branch", strings.Replace(module, commit, "main", 1), "full lower-case commit SHA"},
+		{"a pin of an unknown adapter", `{"namespaces": [{"namespace": "io.k8s", "adapter": "kube"}]}`, `adapter "kube" is not in adapters`},
+		{"a pin of the core", `{"namespaces": [{"namespace": "com.acme.core", "adapter": "github"}]}`, "does not end in core"},
+		{"a namespace pinned twice", `{"namespaces": [{"namespace": "io.k8s", "adapter": "github"}, {"namespace": "io.k8s", "adapter": "github"}]}`, "pinned twice"},
+		{"an alias of core", `{"namespaces": [{"namespace": "io.k8s", "adapter": "github"}], "aliases": {"core": "io.k8s"}}`, "reserved"},
+		{"an alias of nothing", `{"aliases": {"k8s": "io.k8s"}}`, "not a loaded namespace"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if err := with(tt.block); err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Fatalf("got %v, want an error containing %q", err, tt.want)
+			}
+		})
+	}
+	// With a module configured, half_life may name its kinds, which Validate has not read.
+	s, err := Parse([]byte(strings.Replace(goodSettings, `"sources"`, `"vocabulary": `+module+`, "matching": {"half_life": {"io.k8s:Service": "P30D"}}, "sources"`, 1)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Validate(); err != nil {
+		t.Fatalf("half_life for the module's kind: %v", err)
 	}
 }
 
@@ -190,7 +256,7 @@ type noRegistryStore struct{ store.Store }
 
 func TestGiveRegistryRefusesAStoreThatCannotTakeAVocabularyBeyondCore(t *testing.T) {
 	t.Parallel()
-	reg, err := kindsSettings(k8sService).Registry()
+	reg, err := registryOf(kindsSettings(), k8sService)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -237,25 +303,28 @@ func TestAssembleComputesActiveKindsPerSource(t *testing.T) {
 	for _, tt := range []struct {
 		name    string
 		edit    func(*modelv1alpha1.AdapterDeclaration)
-		kinds   []string
+		module  string
 		want    []model.Kind
 		wantErr string
 		ran     bool
 	}{
-		{"core kinds only", func(*modelv1alpha1.AdapterDeclaration) {}, nil, base, "", true},
-		{"a required kind that is not enabled", svc(false), nil, nil, `"io.k8s:Service" is not a registered kind: define it with an EntityKind`, false},
-		{"an optional kind that is not enabled", svc(true), nil, base, "", true},
-		{"an optional kind that is enabled", svc(true), []string{k8sService}, append(slices.Clone(base), "io.k8s:Service"), "", true},
-		{"a required kind that is enabled", svc(false), []string{k8sService}, append(slices.Clone(base), "io.k8s:Service"), "", true},
+		{"core kinds only", func(*modelv1alpha1.AdapterDeclaration) {}, "", base, "", true},
+		{"a required kind that is not enabled", svc(false), "", nil, `"io.k8s:Service" is not a registered kind: define it in the operator module`, false},
+		{"an optional kind that is not enabled", svc(true), "", base, "", true},
+		{"an optional kind that is enabled", svc(true), k8sService, append(slices.Clone(base), "io.k8s:Service"), "", true},
+		{"a required kind that is enabled", svc(false), k8sService, append(slices.Clone(base), "io.k8s:Service"), "", true},
 		{"no active kinds", func(d *modelv1alpha1.AdapterDeclaration) {
 			d.Kinds = []*modelv1alpha1.KindDeclaration{{Kind: "io.k8s:Service", Optional: true}}
-		}, nil, []model.Kind{}, "", false},
+		}, "", []model.Kind{}, "", false},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			w := newWorld(t, func(s *Settings) { s.EntityKinds = kindsSettings(tt.kinds...).EntityKinds })
+			w := newWorld(t, nil)
+			if tt.module != "" {
+				w.useOperator(t, tt.module)
+			}
 			writeDecl(t, w, tt.edit)
-			r, err := Assemble(t.Context(), w.settings, Env{Getenv: w.getenv})
+			r, err := Assemble(t.Context(), w.settings, w.boot(nil))
 			if tt.wantErr != "" {
 				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
 					t.Fatalf("got %v, want an error containing %q", err, tt.wantErr)
@@ -298,13 +367,13 @@ func TestAssembleRefusesAVocabularyThatChangesAStoredKind(t *testing.T) {
 	t.Parallel()
 	url := "duckdb://" + filepath.Join(t.TempDir(), "bearing.duckdb")
 	// The source's adapter declares io.k8s:Service, optional, in every boot.
-	boot := func(kinds ...string) (active []model.Kind, err error) {
-		w := newWorld(t, func(s *Settings) {
-			s.Store.URL = url
-			s.EntityKinds = kindsSettings(kinds...).EntityKinds
-		})
+	boot := func(module string) (active []model.Kind, err error) {
+		w := newWorld(t, func(s *Settings) { s.Store.URL = url })
+		if module != "" {
+			w.useOperator(t, module)
+		}
 		writeDecl(t, w, svcDecl(true))
-		r, err := Assemble(t.Context(), w.settings, Env{Getenv: w.getenv})
+		r, err := Assemble(t.Context(), w.settings, w.boot(nil))
 		if err == nil {
 			active = r.ActiveKinds["github-acme"]
 			r.Close()
@@ -318,12 +387,12 @@ func TestAssembleRefusesAVocabularyThatChangesAStoredKind(t *testing.T) {
 	if _, err := boot(k8sService); err != nil {
 		t.Fatalf("the same vocabulary again: got %v, want a start", err)
 	}
-	_, err = boot(strings.Replace(k8sService, `"extends": "Component"`, `"extends": "Repository"`, 1))
+	_, err = boot(strings.Replace(k8sService, "extends: Component", "extends: Repository", 1))
 	if !errors.Is(err, store.ErrVocabularyChanged) || !strings.Contains(err.Error(), "io.k8s:Service") {
 		t.Fatalf("got %v, want a refusal naming io.k8s:Service", err)
 	}
 	// Without the kind the start succeeds and the retired kind is not active.
-	active, err = boot()
+	active, err = boot("")
 	if err != nil {
 		t.Fatal(err)
 	}

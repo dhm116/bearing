@@ -186,7 +186,8 @@ func recordRPC(ctx context.Context, h metric.Float64Histogram, method string, st
 func describeToProto(d DescribeResult) *adapterv1alpha1.DescribeResponse {
 	out := &adapterv1alpha1.DescribeResponse{
 		Name: d.Name, Version: d.Version, ConfigSchema: d.ConfigSchema, Access: d.Access, Webhooks: d.Webhooks,
-		ProtocolVersion: ProtocolVersion, // never the adapter's own word for it
+		TakesAdapterMapping: d.TakesAdapterMapping,
+		ProtocolVersion:     ProtocolVersion, // never the adapter's own word for it
 	}
 	for _, k := range d.Emits {
 		out.Emits = append(out.Emits, string(k))
@@ -201,6 +202,7 @@ func describeFromProto(d *adapterv1alpha1.DescribeResponse) DescribeResult {
 	out := DescribeResult{
 		Name: d.GetName(), Version: d.GetVersion(), ConfigSchema: json.RawMessage(d.GetConfigSchema()),
 		Access: d.GetAccess(), Webhooks: d.GetWebhooks(), ProtocolVersion: d.GetProtocolVersion(),
+		TakesAdapterMapping: d.GetTakesAdapterMapping(),
 	}
 	for _, k := range d.GetEmits() {
 		out.Emits = append(out.Emits, model.Kind(k))

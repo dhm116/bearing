@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -36,7 +37,12 @@ const (
 // must still drop observations of them: the active kinds are the ones in the
 // booted reg. Call it before the first Ingest and pass the
 // result to SetRegistry.
-func (s *Store) SyncVocabulary(ctx context.Context, reg *model.Registry, now time.Time) (*model.Registry, error) {
+//
+// It also records each of modules (the operator's, and later the adapters')
+// in the prefix table, with where it came from and the checks that passed, and
+// refuses a namespace another owner already holds. It refuses a term whose
+// namespace has no prefix row, so every term can say where it came from.
+func (s *Store) SyncVocabulary(ctx context.Context, reg *model.Registry, now time.Time, modules ...vocab.Module) (*model.Registry, error) {
 	if reg == nil {
 		reg = model.Core()
 	}
@@ -45,7 +51,7 @@ func (s *Store) SyncVocabulary(ctx context.Context, reg *model.Registry, now tim
 		return nil, fmt.Errorf("duckstore: sync vocabulary: begin: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
-	if err := syncCorePrefix(ctx, tx); err != nil {
+	if err := syncPrefixes(ctx, tx, modules); err != nil {
 		return nil, fmt.Errorf("duckstore: sync vocabulary: %w", err)
 	}
 	retired, err := syncKinds(ctx, tx, reg, now.UTC())
@@ -56,24 +62,61 @@ func (s *Store) SyncVocabulary(ctx context.Context, reg *model.Registry, now tim
 	if err != nil {
 		return nil, fmt.Errorf("duckstore: sync vocabulary: %w", err)
 	}
+	if err := checkPrefixes(ctx, tx); err != nil {
+		return nil, fmt.Errorf("duckstore: sync vocabulary: %w", err)
+	}
 	if err := tx.Commit(); err != nil {
 		return nil, fmt.Errorf("duckstore: sync vocabulary: %w", err)
 	}
 	return reg.WithRetired(retired, preds), nil
 }
 
-// syncCorePrefix records the core module this build carries. A build with
-// no commit (go test, go run) records no check.
-func syncCorePrefix(ctx context.Context, tx *sql.Tx) error {
-	m := vocab.Core()
+// syncPrefixes records the core module this build carries, then each of
+// modules. A build with no commit (go test, go run) records no check for the
+// core. A namespace a different owner holds is refused: a module's namespace
+// is its owner's for good.
+func syncPrefixes(ctx context.Context, tx *sql.Tx, modules []vocab.Module) error {
+	if err := putPrefix(ctx, tx, "core", vocab.Core()); err != nil {
+		return err
+	}
+	for _, m := range modules {
+		if err := putPrefix(ctx, tx, "operator", m); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func putPrefix(ctx context.Context, tx *sql.Tx, owner string, m vocab.Module) error {
+	var held string
+	switch err := tx.QueryRowContext(ctx, `SELECT owner FROM prefix WHERE namespace = ?`, m.Namespace).Scan(&held); {
+	case errors.Is(err, sql.ErrNoRows):
+	case err != nil:
+		return fmt.Errorf("prefix %s: %w", m.Namespace, err)
+	case held != owner:
+		return fmt.Errorf("prefix %s: %w: it belongs to the %s module, not the %s module", m.Namespace, store.ErrVocabularyChanged, held, owner)
+	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO prefix (namespace, owner, version, repo, path, commit_sha, sha256, verified_by)
-		VALUES (?, 'core', ?, nullif(?, ''), nullif(?, ''), nullif(?, ''), nullif(?, ''), CASE WHEN ? = '' THEN NULL ELSE 'build' END)
+		VALUES (?, ?, ?, nullif(?, ''), nullif(?, ''), nullif(?, ''), nullif(?, ''), nullif(?, ''))
 		ON CONFLICT (namespace) DO UPDATE SET version = excluded.version, repo = excluded.repo, path = excluded.path,
 			commit_sha = excluded.commit_sha, sha256 = excluded.sha256, verified_by = excluded.verified_by`,
-		m.Namespace, m.Version, m.Source.Repo, m.Source.Path, m.Source.Commit, m.Source.SHA256, m.Source.Commit); err != nil {
+		m.Namespace, owner, m.Version, m.Source.Repo, m.Source.Path, m.Source.Commit, m.Source.SHA256, m.Source.VerifiedBy); err != nil {
 		return fmt.Errorf("prefix %s: %w", m.Namespace, err)
 	}
 	return nil
+}
+
+// checkPrefixes refuses a term whose namespace has no prefix row.
+func checkPrefixes(ctx context.Context, tx *sql.Tx) error {
+	var name string
+	err := tx.QueryRowContext(ctx, `SELECT t.name FROM term t LEFT JOIN prefix p ON p.namespace = t.namespace WHERE p.namespace IS NULL ORDER BY t.name LIMIT 1`).Scan(&name)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return nil
+	case err != nil:
+		return fmt.Errorf("check prefixes: %w", err)
+	}
+	return fmt.Errorf("term %s: %w: its namespace has no module: load the module that publishes it", model.Clip(name), store.ErrVocabularyChanged)
 }
 
 // namespaceOf is a stored name's namespace; bare names are core terms.

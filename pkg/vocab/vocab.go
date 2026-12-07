@@ -8,6 +8,7 @@ package vocab
 import (
 	"regexp"
 	"runtime/debug"
+	"strings"
 
 	modelv1alpha1 "bearing.example/gen/go/bearing/model/v1alpha1"
 )
@@ -35,10 +36,16 @@ type Source struct {
 	Commit string
 	// SHA256 is the module file's checksum, hex; empty when not pinned.
 	SHA256 string
+	// VerifiedBy is every check that passed, joined by "+": "build" for a
+	// core built at a commit, "commit", "sha256" or "commit+sha256" for an
+	// operator module. Empty: none ran, which no operator module may have.
+	VerifiedBy string
 }
 
 // Term is one kind, relation or attribute, named within its module's
-// namespace. Domain and Range hold stored kind names; nil means any kind.
+// namespace. Domain and Range hold stored kind names, except in a module
+// ParseOperator read, where they are names as an operator writes them; nil
+// means any kind.
 type Term struct {
 	Name        string
 	Type        modelv1alpha1.TermType
@@ -47,6 +54,10 @@ type Term struct {
 	Conflict    modelv1alpha1.ConflictPolicy
 	Domain      []string
 	Range       []string
+	// Extends is a kind's parent, operator modules only: the stored name for
+	// a core module's or an adapter's, the name as an operator writes it for
+	// an operator module's, which boot resolves.
+	Extends string
 }
 
 // Core is the core module, as released with this build of Bearing, with
@@ -55,6 +66,9 @@ func Core() Module {
 	m := core
 	if info, ok := debug.ReadBuildInfo(); ok {
 		m.Source.Commit = commitOf(info.Settings)
+		if m.Source.Commit != "" {
+			m.Source.VerifiedBy = "build"
+		}
 	}
 	return m
 }
@@ -82,3 +96,9 @@ func ValidNamespace(ns string) bool { return reverseDomain.MatchString(ns) }
 
 // Full is a term's full name, namespace:term.
 func Full(namespace, term string) string { return namespace + ":" + term }
+
+// CoreLast reports whether the last segment of a namespace is core, which
+// config would read as the core module: no module but the core's may have it.
+func CoreLast(ns string) bool {
+	return ns[strings.LastIndexByte(ns, '.')+1:] == CoreAlias
+}
