@@ -315,3 +315,12 @@ func TestAssembleRefusesASourceWhoseAdapterMappingDoesNotFitItsAdapter(t *testin
 		r.Close()
 	}
 }
+
+func TestARemoteAdapterThatTakesAnAdapterMappingIsRefusedSayingWhy(t *testing.T) {
+	t.Parallel()
+	p := sourcePlan{remote: &adapter.Remote{}}
+	err := checkTakesMapping("s", p, adapter.DescribeResult{TakesAdapterMapping: true})
+	if err == nil || !strings.Contains(err.Error(), "a remote adapter can't take an adapter mapping yet") || !strings.Contains(err.Error(), "edge-cases.md") {
+		t.Errorf("got %v, want the remote adapter's refusal pointing at the edge case", err)
+	}
+}

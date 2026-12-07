@@ -327,7 +327,7 @@ the server reads it only after checking it.
       "repo": "https://github.com/acme/vocab",
       "path": "vocab/acme.yaml",
       "commit": "0123456789abcdef0123456789abcdef01234567",
-      "sha256": "<sha256 of the file, optional>",
+      "sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
       "file": "vocab/acme.yaml"
     }
   },

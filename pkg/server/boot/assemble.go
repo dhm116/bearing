@@ -320,6 +320,8 @@ func checkTakesMapping(source string, p sourcePlan, d adapter.DescribeResult) er
 	switch {
 	case p.mappingDir != "" && !d.TakesAdapterMapping:
 		return fmt.Errorf("boot: source %s: the adapter %s takes no adapter mapping, and the source sets adapter_mapping: remove it", source, p.decl.GetName())
+	case p.mappingDir == "" && d.TakesAdapterMapping && p.remote != nil:
+		return fmt.Errorf("boot: source %s: the adapter %s takes an adapter mapping, and a remote adapter can't take an adapter mapping yet: the server can't check a directory on another host (docs/edge-cases.md, \"A remote generic adapter's mapping directory\")", source, p.decl.GetName())
 	case p.mappingDir == "" && d.TakesAdapterMapping:
 		return fmt.Errorf("boot: source %s: the adapter %s takes an adapter mapping, and the source sets no adapter_mapping: name the adapter directory", source, p.decl.GetName())
 	}

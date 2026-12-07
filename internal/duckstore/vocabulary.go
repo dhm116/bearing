@@ -54,11 +54,15 @@ func (s *Store) SyncVocabulary(ctx context.Context, reg *model.Registry, now tim
 	if err := syncPrefixes(ctx, tx, modules); err != nil {
 		return nil, fmt.Errorf("duckstore: sync vocabulary: %w", err)
 	}
-	retired, err := syncKinds(ctx, tx, reg, now.UTC())
+	mods := map[string]vocab.Module{vocab.CoreNamespace: vocab.Core()}
+	for _, m := range modules {
+		mods[m.Namespace] = m
+	}
+	retired, err := syncKinds(ctx, tx, reg, now.UTC(), mods)
 	if err != nil {
 		return nil, fmt.Errorf("duckstore: sync vocabulary: %w", err)
 	}
-	preds, err := syncPredicates(ctx, tx, reg, now.UTC())
+	preds, err := syncPredicates(ctx, tx, reg, now.UTC(), mods)
 	if err != nil {
 		return nil, fmt.Errorf("duckstore: sync vocabulary: %w", err)
 	}
@@ -119,6 +123,15 @@ func checkPrefixes(ctx context.Context, tx *sql.Tx) error {
 	return fmt.Errorf("term %s: %w: its namespace has no module: load the module that publishes it", model.Clip(name), store.ErrVocabularyChanged)
 }
 
+// provenance is the module version, commit, checksum and passed check of the
+// module that holds name's namespace, as the arguments of a term's first
+// insert. A term keeps them for good, so a retired kind still names the commit
+// it came from after the module moves on.
+func provenance(mods map[string]vocab.Module, name string) []any {
+	m := mods[namespaceOf(name)]
+	return []any{m.Version, m.Source.Commit, m.Source.SHA256, m.Source.VerifiedBy}
+}
+
 // namespaceOf is a stored name's namespace; bare names are core terms.
 func namespaceOf(name string) string {
 	if ns, _, ok := strings.Cut(name, ":"); ok {
@@ -136,7 +149,7 @@ func origin(core bool) string {
 }
 
 // syncKinds returns every retired kind after the sync.
-func syncKinds(ctx context.Context, tx *sql.Tx, reg *model.Registry, now time.Time) ([]model.KindDef, error) {
+func syncKinds(ctx context.Context, tx *sql.Tx, reg *model.Registry, now time.Time, mods map[string]vocab.Module) ([]model.KindDef, error) {
 	type row struct {
 		origin, parent string
 		retired        sql.NullTime
@@ -163,9 +176,10 @@ func syncKinds(ctx context.Context, tx *sql.Tx, reg *model.Registry, now time.Ti
 			return nil, fmt.Errorf("kind %s: %w: parent was %q, now %q: restore the parent, or define a new kind (a term only grows)", k, store.ErrVocabularyChanged, model.Clip(old.parent), model.Clip(string(reg.Parent(k))))
 		}
 		// Re-adding clears retired_at; the parent is unchanged.
-		if _, err := tx.ExecContext(ctx, `INSERT INTO term (name, namespace, type, origin, parent, added_at) VALUES (?, ?, ?, ?, nullif(?, ''), ?)
+		if _, err := tx.ExecContext(ctx, `INSERT INTO term (name, namespace, type, origin, parent, added_at, module_version, commit_sha, sha256, verified_by)
+			VALUES (?, ?, ?, ?, nullif(?, ''), ?, nullif(?, ''), nullif(?, ''), nullif(?, ''), nullif(?, ''))
 			ON CONFLICT (name) DO UPDATE SET origin = excluded.origin, retired_at = NULL`,
-			string(k), namespaceOf(string(k)), termKind, origin(model.Core().Valid(k)), string(reg.Parent(k)), now); err != nil {
+			append([]any{string(k), namespaceOf(string(k)), termKind, origin(model.Core().Valid(k)), string(reg.Parent(k)), now}, provenance(mods, string(k))...)...); err != nil {
 			return nil, fmt.Errorf("kind %s: %w", k, err)
 		}
 	}
@@ -200,7 +214,7 @@ type storedPredicate struct {
 
 // syncPredicates returns the configured predicates the table holds, with
 // their stored and booted domains and ranges merged.
-func syncPredicates(ctx context.Context, tx *sql.Tx, reg *model.Registry, now time.Time) ([]model.Predicate, error) {
+func syncPredicates(ctx context.Context, tx *sql.Tx, reg *model.Registry, now time.Time, mods map[string]vocab.Module) ([]model.Predicate, error) {
 	rows, err := tx.QueryContext(ctx, `SELECT name, origin, type, coalesce(value_type, ''), cardinality, conflict, domain, range FROM term WHERE type <> ?`, termKind)
 	if err != nil {
 		return nil, fmt.Errorf("read predicates: %w", err)
@@ -240,11 +254,13 @@ func syncPredicates(ctx context.Context, tx *sql.Tx, reg *model.Registry, now ti
 		if p.Relation {
 			termType = termRelation
 		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO term (name, namespace, type, origin, value_type, cardinality, conflict, domain, range, added_at)
-			VALUES (?, ?, ?, ?, nullif(?, ''), ?, ?, ?, ?, ?)
+		if _, err := tx.ExecContext(ctx, `INSERT INTO term (name, namespace, type, origin, value_type, cardinality, conflict, domain, range, added_at, module_version, commit_sha, sha256, verified_by)
+			VALUES (?, ?, ?, ?, nullif(?, ''), ?, ?, ?, ?, ?, nullif(?, ''), nullif(?, ''), nullif(?, ''), nullif(?, ''))
 			ON CONFLICT (name) DO UPDATE SET origin = excluded.origin, domain = excluded.domain, range = excluded.range`,
-			p.Name, namespaceOf(p.Name), termType, origin(isCore), typeName(p), p.Cardinality.String(), p.Conflict.String(),
-			kindArg(out.Domain), kindArg(out.Range), now); err != nil {
+			append([]any{
+				p.Name, namespaceOf(p.Name), termType, origin(isCore), typeName(p), p.Cardinality.String(), p.Conflict.String(),
+				kindArg(out.Domain), kindArg(out.Range), now,
+			}, provenance(mods, p.Name)...)...); err != nil {
 			return nil, fmt.Errorf("predicate %s: %w", p.Name, err)
 		}
 		if !isCore {

@@ -24,7 +24,7 @@ import (
 	"bearing.example/pkg/vocab"
 )
 
-const k8sService = model.Kind("io.k8s:Service")
+const k8sService = model.Kind("com.acme:Service")
 
 // vocabRun is the Kubernetes source of Acme booted the way pkg/server/boot
 // boots it, once per call to boot: the vocabulary (core, configured kinds and
@@ -42,8 +42,8 @@ type vocabRun struct {
 }
 
 // newVocabRun is a cluster whose adapter, as the e2e fixture has it, emits
-// its workloads as io.k8s:Service, a configured kind extending Component. The
-// declaration lists io.k8s:Service as optional beside the adapter's own kinds.
+// its workloads as com.acme:Service, a configured kind extending Component. The
+// declaration lists com.acme:Service as optional beside the adapter's own kinds.
 func newVocabRun(t *testing.T) *vocabRun {
 	t.Helper()
 	c := newCluster(t)
@@ -60,7 +60,7 @@ func newVocabRun(t *testing.T) *vocabRun {
 }
 
 // k8sModule is the operator module the Acme org publishes for its workloads.
-const k8sModule = `namespace: io.k8s
+const k8sModule = `namespace: com.acme
 version: 1.0.0
 terms:
   - name: Service
@@ -89,7 +89,7 @@ func (v *vocabRun) operatorModule() vocab.Module {
 	return m
 }
 
-// boot syncs the vocabulary (with io.k8s:Service configured or not) and builds
+// boot syncs the vocabulary (with com.acme:Service configured or not) and builds
 // the applier and the querier.
 func (v *vocabRun) boot(configured bool) {
 	v.t.Helper()
@@ -155,7 +155,7 @@ func (v *vocabRun) fullSync() {
 		v.t.Fatal("sync did not finish")
 	}
 	for _, o := range all {
-		// The fixture's adapter emits its workloads as io.k8s:Service.
+		// The fixture's adapter emits its workloads as com.acme:Service.
 		if e := o.GetData().GetEntity(); e.GetKind() == string(model.KindComponent) {
 			e.Kind = string(k8sService)
 		}
@@ -207,7 +207,7 @@ func TestAcmeConfiguredKindAnswersQuestionOneAndSurvivesBeingDisabled(t *testing
 		t.Fatalf("payments-api is a %s, want %s", o.Subjects[0].Kind, k8sService)
 	}
 	if want := []string{"kubernetes:team/payments"}; !slices.Equal(team(o), want) || o.Claims[0].Fact.AsOf != nil {
-		t.Fatalf("question 1 through io.k8s:Service: got owners %v (as_of %v), want %v with no as_of", team(o), o.Claims[0].Fact.AsOf, want)
+		t.Fatalf("question 1 through com.acme:Service: got owners %v (as_of %v), want %v with no as_of", team(o), o.Claims[0].Fact.AsOf, want)
 	}
 
 	// Reboot without the kind, some time later: the service observations are

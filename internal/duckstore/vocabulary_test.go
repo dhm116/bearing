@@ -16,11 +16,11 @@ import (
 )
 
 var (
-	svc    = model.KindDef{Name: "io.k8s:Service", Parent: model.KindComponent}
-	api    = model.KindDef{Name: "com.acme:Api", Parent: "io.k8s:Service"}
+	svc    = model.KindDef{Name: "com.acme:Service", Parent: model.KindComponent}
+	api    = model.KindDef{Name: "com.acme:Api", Parent: "com.acme:Service"}
 	unit   = model.KindDef{Name: "io.systemd:Unit", Parent: model.KindComponent}
 	attrP  = model.Predicate{Name: "pager_rota", Type: modelv1alpha1.ValueType_VALUE_TYPE_STRING, Cardinality: modelv1alpha1.Cardinality_CARDINALITY_ONE, Conflict: modelv1alpha1.ConflictPolicy_CONFLICT_POLICY_ONE}
-	relP   = model.Predicate{Name: "routes_to", Relation: true, Domain: []model.Kind{"io.k8s:Service", "io.systemd:Unit"}, Range: []model.Kind{"io.k8s:Service"}, Cardinality: modelv1alpha1.Cardinality_CARDINALITY_MANY, Conflict: modelv1alpha1.ConflictPolicy_CONFLICT_POLICY_SET}
+	relP   = model.Predicate{Name: "routes_to", Relation: true, Domain: []model.Kind{"com.acme:Service", "io.systemd:Unit"}, Range: []model.Kind{"com.acme:Service"}, Cardinality: modelv1alpha1.Cardinality_CARDINALITY_MANY, Conflict: modelv1alpha1.ConflictPolicy_CONFLICT_POLICY_SET}
 	anyRel = model.Predicate{Name: "routes_to", Relation: true, Cardinality: modelv1alpha1.Cardinality_CARDINALITY_MANY, Conflict: modelv1alpha1.ConflictPolicy_CONFLICT_POLICY_SET}
 )
 
@@ -92,11 +92,11 @@ func TestSyncVocabularyRetiresADroppedKindAndUnretiresItWhenReadded(t *testing.T
 	if got, ok := read.Retired("com.acme:Api"); !ok || !got.Equal(at(5)) {
 		t.Fatalf("got Retired(com.acme:Api) = %v, %v, want %v, true", got, ok, at(5))
 	}
-	if !read.Valid("com.acme:Api") || !read.IsA("com.acme:Api", model.KindComponent) || read.Parent("com.acme:Api") != "io.k8s:Service" {
+	if !read.Valid("com.acme:Api") || !read.IsA("com.acme:Api", model.KindComponent) || read.Parent("com.acme:Api") != "com.acme:Service" {
 		t.Fatal("the read registry lost the retired kind's parents")
 	}
-	if _, ok := read.Retired("io.k8s:Service"); ok {
-		t.Fatal("got io.k8s:Service retired, want active")
+	if _, ok := read.Retired("com.acme:Service"); ok {
+		t.Fatal("got com.acme:Service retired, want active")
 	}
 
 	// A second boot without it keeps the first retirement time.
@@ -119,16 +119,16 @@ func TestSyncVocabularyRefusesAChangeToAStoredKindOrPredicate(t *testing.T) {
 	many := attrP
 	many.Cardinality, many.Conflict = modelv1alpha1.Cardinality_CARDINALITY_MANY, modelv1alpha1.ConflictPolicy_CONFLICT_POLICY_SET
 	narrowDomain := relP
-	narrowDomain.Domain = []model.Kind{"io.k8s:Service"}
+	narrowDomain.Domain = []model.Kind{"com.acme:Service"}
 	narrowAny := anyRel
-	narrowAny.Range = []model.Kind{"io.k8s:Service"}
+	narrowAny.Range = []model.Kind{"com.acme:Service"}
 	tests := []struct {
 		name          string
 		first, second *model.Registry
 		subject       string
 	}{
-		{"parent changed", withKinds(t, []model.KindDef{svc}), withKinds(t, []model.KindDef{{Name: "io.k8s:Service", Parent: model.KindPackage}}), "io.k8s:Service"},
-		{"parent dropped", withKinds(t, []model.KindDef{svc}), withKinds(t, []model.KindDef{{Name: "io.k8s:Service"}}), "io.k8s:Service"},
+		{"parent changed", withKinds(t, []model.KindDef{svc}), withKinds(t, []model.KindDef{{Name: "com.acme:Service", Parent: model.KindPackage}}), "com.acme:Service"},
+		{"parent dropped", withKinds(t, []model.KindDef{svc}), withKinds(t, []model.KindDef{{Name: "com.acme:Service"}}), "com.acme:Service"},
 		{"cardinality changed", withKinds(t, []model.KindDef{svc}, attrP), withKinds(t, []model.KindDef{svc}, many), "pager_rota"},
 		{"domain narrowed", withKinds(t, []model.KindDef{svc, unit}, relP), withKinds(t, []model.KindDef{svc, unit}, narrowDomain), "routes_to"},
 		{"any range narrowed", withKinds(t, []model.KindDef{svc}, anyRel), withKinds(t, []model.KindDef{svc}, narrowAny), "routes_to"},
@@ -175,7 +175,7 @@ func TestSyncVocabularyAllowsWideningAndADomainKindDroppedWithItsRetirement(t *t
 
 	// unit is dropped and leaves relP's domain with it: not a narrowing.
 	narrow := relP
-	narrow.Domain = []model.Kind{"io.k8s:Service"}
+	narrow.Domain = []model.Kind{"com.acme:Service"}
 	read := syncOK(t, s, withKinds(t, []model.KindDef{svc}, narrow), 2)
 	if p, _ := read.Predicate("routes_to"); len(p.Domain) != 2 {
 		t.Fatalf("got domain %v, want the stored io.systemd:Unit kept for old facts", p.Domain)
@@ -227,7 +227,7 @@ func TestSyncVocabularyKeepsTheTablesAcrossARestart(t *testing.T) {
 	}
 
 	s = newStore(t, Config{Path: path})
-	if _, err := s.SyncVocabulary(t.Context(), withKinds(t, []model.KindDef{{Name: "io.k8s:Service", Parent: model.KindPackage}}), at(2), testkit.ModulesOf(withKinds(t, []model.KindDef{{Name: "io.k8s:Service", Parent: model.KindPackage}}))...); !errors.Is(err, store.ErrVocabularyChanged) {
+	if _, err := s.SyncVocabulary(t.Context(), withKinds(t, []model.KindDef{{Name: "com.acme:Service", Parent: model.KindPackage}}), at(2), testkit.ModulesOf(withKinds(t, []model.KindDef{{Name: "com.acme:Service", Parent: model.KindPackage}}))...); !errors.Is(err, store.ErrVocabularyChanged) {
 		t.Fatalf("got %v after restart, want the stored parent refused", err)
 	}
 	read := syncOK(t, s, withKinds(t, []model.KindDef{svc, unit}, attrP, relP), 3)
@@ -286,7 +286,7 @@ func TestSyncVocabularyRecordsTheCoreModuleAndNamespacesEveryTerm(t *testing.T) 
 		t.Errorf("got verified_by %v, want build only when the build has a commit (%q)", verified, vocab.Core().Source.Commit)
 	}
 	for name, want := range map[string]string{
-		"io.k8s:Service": "io.k8s", "Component": vocab.CoreNamespace, "owned_by": vocab.CoreNamespace,
+		"com.acme:Service": "com.acme", "Component": vocab.CoreNamespace, "owned_by": vocab.CoreNamespace,
 		"pager_rota": vocab.CoreNamespace, // declared bare: read as a core term until adapters publish modules
 	} {
 		var ns string
@@ -299,14 +299,14 @@ func TestSyncVocabularyRecordsTheCoreModuleAndNamespacesEveryTerm(t *testing.T) 
 func TestSyncVocabularyRefusesNarrowingACorePredicateWhileItsKindIsConfigured(t *testing.T) {
 	t.Parallel()
 	dep := model.Predicate{
-		Name: string(model.RelDependsOn), Relation: true, Domain: []model.Kind{"io.k8s:Service"},
+		Name: string(model.RelDependsOn), Relation: true, Domain: []model.Kind{"com.acme:Service"},
 		Cardinality: modelv1alpha1.Cardinality_CARDINALITY_MANY, Conflict: modelv1alpha1.ConflictPolicy_CONFLICT_POLICY_NONE,
 	}
 	s := newStore(t, Config{})
-	syncOK(t, s, withKinds(t, []model.KindDef{{Name: "io.k8s:Service"}}, dep), 1)
-	_, err := s.SyncVocabulary(t.Context(), withKinds(t, []model.KindDef{{Name: "io.k8s:Service"}}), at(2), testkit.ModulesOf(withKinds(t, []model.KindDef{{Name: "io.k8s:Service"}}))...)
-	if !errors.Is(err, store.ErrVocabularyChanged) || !strings.Contains(err.Error(), "depends_on") || !strings.Contains(err.Error(), "io.k8s:Service") {
-		t.Fatalf("got %v, want ErrVocabularyChanged naming depends_on and io.k8s:Service", err)
+	syncOK(t, s, withKinds(t, []model.KindDef{{Name: "com.acme:Service"}}, dep), 1)
+	_, err := s.SyncVocabulary(t.Context(), withKinds(t, []model.KindDef{{Name: "com.acme:Service"}}), at(2), testkit.ModulesOf(withKinds(t, []model.KindDef{{Name: "com.acme:Service"}}))...)
+	if !errors.Is(err, store.ErrVocabularyChanged) || !strings.Contains(err.Error(), "depends_on") || !strings.Contains(err.Error(), "com.acme:Service") {
+		t.Fatalf("got %v, want ErrVocabularyChanged naming depends_on and com.acme:Service", err)
 	}
 	syncOK(t, s, nil, 3)
 }
@@ -315,14 +315,14 @@ func TestSyncVocabularyRecordsAnOperatorModuleWithItsSourceAndTheChecksThatPasse
 	t.Parallel()
 	s := newStore(t, Config{})
 	reg := withKinds(t, []model.KindDef{svc})
-	mod := vocab.Module{Namespace: "io.k8s", Version: "1.2.0", Source: vocab.Source{
+	mod := vocab.Module{Namespace: "com.acme", Version: "1.2.0", Source: vocab.Source{
 		Repo: "https://github.com/acme/vocab", Path: "k8s.yaml", Commit: strings.Repeat("a", 40), SHA256: strings.Repeat("b", 64), VerifiedBy: "commit+sha256",
 	}}
 	if _, err := s.SyncVocabulary(t.Context(), reg, at(1), mod); err != nil {
 		t.Fatal(err)
 	}
 	var owner, version, repo, path, commit, sum, verified string
-	if err := s.db.QueryRowContext(t.Context(), `SELECT owner, version, repo, path, commit_sha, sha256, verified_by FROM prefix WHERE namespace = 'io.k8s'`).
+	if err := s.db.QueryRowContext(t.Context(), `SELECT owner, version, repo, path, commit_sha, sha256, verified_by FROM prefix WHERE namespace = 'com.acme'`).
 		Scan(&owner, &version, &repo, &path, &commit, &sum, &verified); err != nil {
 		t.Fatal(err)
 	}
@@ -334,7 +334,7 @@ func TestSyncVocabularyRecordsAnOperatorModuleWithItsSourceAndTheChecksThatPasse
 	if _, err := s.SyncVocabulary(t.Context(), reg, at(2), mod); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.db.QueryRowContext(t.Context(), `SELECT version, verified_by FROM prefix WHERE namespace = 'io.k8s'`).Scan(&version, &verified); err != nil || version != "1.3.0" || verified != "sha256" {
+	if err := s.db.QueryRowContext(t.Context(), `SELECT version, verified_by FROM prefix WHERE namespace = 'com.acme'`).Scan(&version, &verified); err != nil || version != "1.3.0" || verified != "sha256" {
 		t.Errorf("after a new version: %q %q, %v", version, verified, err)
 	}
 }
@@ -343,12 +343,12 @@ func TestSyncVocabularyRefusesATermWhoseNamespaceHasNoModule(t *testing.T) {
 	t.Parallel()
 	s := newStore(t, Config{})
 	_, err := s.SyncVocabulary(t.Context(), withKinds(t, []model.KindDef{svc}), at(1))
-	if !errors.Is(err, store.ErrVocabularyChanged) || !strings.Contains(err.Error(), "io.k8s:Service") || !strings.Contains(err.Error(), "no module") {
-		t.Fatalf("got %v, want a refusal naming io.k8s:Service and its missing module", err)
+	if !errors.Is(err, store.ErrVocabularyChanged) || !strings.Contains(err.Error(), "com.acme:Service") || !strings.Contains(err.Error(), "no module") {
+		t.Fatalf("got %v, want a refusal naming com.acme:Service and its missing module", err)
 	}
 	// Nothing was written: the refusal rolled the transaction back.
 	var n int
-	if err := s.db.QueryRowContext(t.Context(), `SELECT count(*) FROM term WHERE name = 'io.k8s:Service'`).Scan(&n); err != nil || n != 0 {
+	if err := s.db.QueryRowContext(t.Context(), `SELECT count(*) FROM term WHERE name = 'com.acme:Service'`).Scan(&n); err != nil || n != 0 {
 		t.Errorf("rows after the refusal: %d, %v, want 0", n, err)
 	}
 }
@@ -357,15 +357,52 @@ func TestSyncVocabularyRefusesANamespaceAnotherOwnerHolds(t *testing.T) {
 	t.Parallel()
 	s := newStore(t, Config{})
 	reg := withKinds(t, []model.KindDef{svc})
-	mod := vocab.Module{Namespace: "io.k8s", Version: "1"}
+	mod := vocab.Module{Namespace: "com.acme", Version: "1"}
 	if _, err := s.SyncVocabulary(t.Context(), reg, at(1), mod); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.db.ExecContext(t.Context(), `UPDATE prefix SET owner = 'adapter' WHERE namespace = 'io.k8s'`); err != nil {
+	if _, err := s.db.ExecContext(t.Context(), `UPDATE prefix SET owner = 'adapter' WHERE namespace = 'com.acme'`); err != nil {
 		t.Fatal(err)
 	}
 	_, err := s.SyncVocabulary(t.Context(), reg, at(2), mod)
-	if !errors.Is(err, store.ErrVocabularyChanged) || !strings.Contains(err.Error(), "io.k8s") || !strings.Contains(err.Error(), "adapter module") {
+	if !errors.Is(err, store.ErrVocabularyChanged) || !strings.Contains(err.Error(), "com.acme") || !strings.Contains(err.Error(), "adapter module") {
 		t.Fatalf("got %v, want a refusal: the namespace belongs to an adapter's module", err)
+	}
+}
+
+// A term keeps the commit it was first stored under: the module moving on, or
+// dropping the kind, does not rewrite where it came from.
+func TestSyncVocabularyKeepsATermsProvenanceWhenTheModuleMovesOn(t *testing.T) {
+	t.Parallel()
+	s := newStore(t, Config{})
+	mod := func(version, commit string) vocab.Module {
+		return vocab.Module{Namespace: "com.acme", Version: version, Source: vocab.Source{
+			Repo: "https://github.com/acme/vocab", Path: "k8s.yaml", Commit: strings.Repeat(commit, 40), SHA256: strings.Repeat(commit, 64), VerifiedBy: "commit",
+		}}
+	}
+	if _, err := s.SyncVocabulary(t.Context(), withKinds(t, []model.KindDef{svc}, attrP), at(1), mod("1.0.0", "a")); err != nil {
+		t.Fatal(err)
+	}
+	// Commit B no longer has the kind.
+	if _, err := s.SyncVocabulary(t.Context(), model.Core(), at(2), mod("2.0.0", "b")); err != nil {
+		t.Fatal(err)
+	}
+	var version, commit, sum, verified string
+	if err := s.db.QueryRowContext(t.Context(), `SELECT module_version, commit_sha, sha256, verified_by FROM term WHERE name = 'com.acme:Service'`).Scan(&version, &commit, &sum, &verified); err != nil {
+		t.Fatal(err)
+	}
+	if version != "1.0.0" || commit != strings.Repeat("a", 40) || sum != strings.Repeat("a", 64) || verified != "commit" {
+		t.Errorf("retired kind names %s %s %s %s, want commit a's", version, commit, sum, verified)
+	}
+	// Bringing it back under commit B still names A: set on insert only.
+	if _, err := s.SyncVocabulary(t.Context(), withKinds(t, []model.KindDef{svc}), at(3), mod("2.0.0", "b")); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.db.QueryRowContext(t.Context(), `SELECT commit_sha FROM term WHERE name = 'com.acme:Service'`).Scan(&commit); err != nil || commit != strings.Repeat("a", 40) {
+		t.Errorf("after return: commit %q, %v, want a's", commit, err)
+	}
+	// The prefix row names the module as last loaded.
+	if err := s.db.QueryRowContext(t.Context(), `SELECT commit_sha FROM prefix WHERE namespace = 'com.acme'`).Scan(&commit); err != nil || commit != strings.Repeat("b", 40) {
+		t.Errorf("prefix commit %q, %v, want b's", commit, err)
 	}
 }

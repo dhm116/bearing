@@ -210,7 +210,7 @@ func TestOperatorStopsAHungGitAtTheTimeoutAndFallsBackToTheChecksum(t *testing.T
 
 func TestOperatorAcceptsOnlyHTTPSAndSSHURLsWithNoUserinfo(t *testing.T) {
 	t.Parallel()
-	for _, repo := range []string{"https://github.com/acme/vocab", "https://git.example.com:8443/a/b.git", "ssh://github.com/acme/vocab.git"} {
+	for _, repo := range []string{"https://github.com/acme/vocab", "https://git.example.com:8443/a/b.git", "ssh://github.com/acme/vocab.git", "ssh://git@github.com/acme/vocab.git"} {
 		p := pinFor(t, acmeModule)
 		p.Repo = repo
 		if err := p.Validate(); err != nil {
@@ -219,7 +219,8 @@ func TestOperatorAcceptsOnlyHTTPSAndSSHURLsWithNoUserinfo(t *testing.T) {
 	}
 	for _, repo := range []string{
 		"http://github.com/acme/vocab", "git://github.com/acme/vocab", "file:///srv/vocab.git", "/srv/vocab.git",
-		"git@github.com:acme/vocab.git", "ssh://git@github.com/acme/vocab.git", "https://user:token@github.com/acme/vocab",
+		"git@github.com:acme/vocab.git", "ssh://git:secret@github.com/acme/vocab.git", "ssh://-oProxyCommand=touch@github.com/acme/vocab.git", "ssh://@github.com/acme/vocab.git", "https://git@github.com/acme/vocab",
+		"ssh://-oProxyCommand=touch%20x/repo", "https://-x/repo", "https://user:token@github.com/acme/vocab",
 		"https://github.com/acme/vocab?x=1", "https://github.com/acme/vocab#frag", "-oProxyCommand=touch /tmp/x",
 		"ext::sh -c touch% /tmp/x", "https://", "https://github.com/acme/vocab with space", "",
 	} {

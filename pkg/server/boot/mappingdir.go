@@ -15,9 +15,12 @@ var adapterMappingFiles = []string{"adapter_mapping.yaml", "spec.lock", "spec.js
 // files, that is not the right kind of file, that anyone but the service user
 // or root owns (owner says who), or that its group or others can write. Each
 // is opened, and the check runs on the open descriptor, after symlinks are
-// resolved, so nothing changes between the check and the adapter's read of
-// the same file. It returns the directory with symlinks resolved, which is
-// what the adapter is given. Every error names the path it is about.
+// resolved. It is a check at start: the adapter reopens the files by path
+// later, so a directory above this one, and the directory a symlinked file's
+// target lives in, must be writable only by the service user or root, which
+// is not checked (docs/edge-cases.md). It returns the directory with symlinks
+// resolved, which is what the adapter is given. Every error names the path it
+// is about.
 func checkMappingDir(dir string, owner func(os.FileInfo) error) (string, error) {
 	resolved, err := filepath.EvalSymlinks(dir)
 	if err != nil {

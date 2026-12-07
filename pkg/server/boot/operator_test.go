@@ -89,13 +89,13 @@ func TestAssembleRecordsWhereEveryOperatorTermCameFromAndThePassedCheck(t *testi
 
 	om := w.settings.Vocabulary.OperatorModule
 	rows := dbRows(t, file, `SELECT t.name, p.owner, p.repo, p.path, p.commit_sha, p.sha256, p.verified_by
-		FROM term t JOIN prefix p ON p.namespace = t.namespace WHERE t.namespace = 'io.k8s' ORDER BY t.name`)
+		FROM term t JOIN prefix p ON p.namespace = t.namespace WHERE t.namespace = 'com.acme' ORDER BY t.name`)
 	var got []string
 	for _, row := range rows {
 		got = append(got, fmt.Sprint(row...))
 	}
 	var want []string
-	for _, name := range []string{"io.k8s:Service", "io.k8s:cluster_ip", "io.k8s:exposes"} {
+	for _, name := range []string{"com.acme:Service", "com.acme:cluster_ip", "com.acme:exposes"} {
 		want = append(want, fmt.Sprint(name, "operator", om.Repo, om.Path, om.Commit, om.SHA256, "sha256"))
 	}
 	if !slices.Equal(got, want) {
@@ -106,7 +106,7 @@ func TestAssembleRecordsWhereEveryOperatorTermCameFromAndThePassedCheck(t *testi
 	if rows := dbRows(t, file, `SELECT t.name FROM term t LEFT JOIN prefix p ON p.namespace = t.namespace WHERE p.namespace IS NULL`); len(rows) != 0 {
 		t.Errorf("terms with no prefix row: %v", rows)
 	}
-	if rows := dbRows(t, file, `SELECT name FROM term WHERE namespace = 'io.k8s' AND origin <> 'configured'`); len(rows) != 0 {
+	if rows := dbRows(t, file, `SELECT name FROM term WHERE namespace = 'com.acme' AND origin <> 'configured'`); len(rows) != 0 {
 		t.Errorf("operator terms not marked configured: %v", rows)
 	}
 	// Nothing the operator module defines is in the core's namespace. What an
@@ -158,24 +158,24 @@ func TestAssembleRefusesAMovingRefForTheOperatorModule(t *testing.T) {
 func TestAPinnedNamespaceIsLoadedForItsNamedAdapter(t *testing.T) {
 	t.Parallel()
 	s := &Settings{Adapters: []AdapterSettings{{Name: "kube"}, {Name: "other"}}}
-	s.Vocabulary.Namespaces = []NamespacePin{{Namespace: "io.k8s", Adapter: "kube"}}
+	s.Vocabulary.Namespaces = []NamespacePin{{Namespace: "com.acme", Adapter: "kube"}}
 	pins, err := s.pins()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !pins.Allows("io.k8s", "kube") || pins.Allows("io.k8s", "other") {
-		t.Errorf("pins %v: want io.k8s open to kube alone", pins)
+	if !pins.Allows("com.acme", "kube") || pins.Allows("com.acme", "other") {
+		t.Errorf("pins %v: want com.acme open to kube alone", pins)
 	}
 	// The pinned namespace is loaded, so config may already name its terms.
 	names, err := s.names()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, err := names.Resolve("k8s:Service"); err != nil || got != "io.k8s:Service" {
-		t.Errorf("k8s:Service resolved to %q, %v, want io.k8s:Service", got, err)
+	if got, err := names.Resolve("acme:Service"); err != nil || got != "com.acme:Service" {
+		t.Errorf("acme:Service resolved to %q, %v, want com.acme:Service", got, err)
 	}
 	// The operator module's own namespace cannot be pinned to an adapter.
-	s.Vocabulary.Namespaces = []NamespacePin{{Namespace: "io.k8s", Adapter: "kube"}}
+	s.Vocabulary.Namespaces = []NamespacePin{{Namespace: "com.acme", Adapter: "kube"}}
 	if _, err := registryOf(s, k8sService); err == nil || !strings.Contains(err.Error(), "operator module's namespace") {
 		t.Errorf("got %v, want the pin of the operator's namespace refused", err)
 	}
@@ -184,24 +184,24 @@ func TestAPinnedNamespaceIsLoadedForItsNamedAdapter(t *testing.T) {
 func TestAliasesGiveNewNamesItsCallerAndWinOverALastSegment(t *testing.T) {
 	t.Parallel()
 	s := &Settings{Adapters: []AdapterSettings{{Name: "kube"}}}
-	s.Vocabulary.Namespaces = []NamespacePin{{Namespace: "com.example.k8s", Adapter: "kube"}}
-	s.Vocabulary.Aliases = map[string]string{"k8s": "io.k8s"}
-	yaml := strings.Replace(k8sService, "extends: Component", "extends: k8s:Service", 1)
-	// Without the alias two namespaces end in k8s, and k8s:Service is ambiguous.
+	s.Vocabulary.Namespaces = []NamespacePin{{Namespace: "com.example.acme", Adapter: "kube"}}
+	s.Vocabulary.Aliases = map[string]string{"acme": "com.acme"}
+	yaml := strings.Replace(k8sService, "extends: Component", "extends: acme:Service", 1)
+	// Without the alias two namespaces end in acme, and acme:Service is ambiguous.
 	plain := &Settings{Adapters: s.Adapters, Vocabulary: VocabularySettings{Namespaces: s.Vocabulary.Namespaces}}
-	if _, err := registryOf(plain, strings.Replace(k8sService, "extends: Component", "extends: k8s:Missing", 1)); err == nil || !strings.Contains(err.Error(), "ambiguous") {
+	if _, err := registryOf(plain, strings.Replace(k8sService, "extends: Component", "extends: acme:Missing", 1)); err == nil || !strings.Contains(err.Error(), "ambiguous") {
 		t.Fatalf("without the alias got %v, want an ambiguous short name", err)
 	}
-	// With it, k8s means io.k8s: the kind below extends itself, so Extend names it.
+	// With it, acme means com.acme: the kind below extends itself, so Extend names it.
 	if _, err := registryOf(s, yaml); err == nil || !strings.Contains(err.Error(), "cycle") {
-		t.Errorf("with the alias got %v, want k8s:Service read as io.k8s:Service (a cycle)", err)
+		t.Errorf("with the alias got %v, want acme:Service read as com.acme:Service (a cycle)", err)
 	}
 }
 
 func TestHalfLifeKeysResolveThroughNames(t *testing.T) {
 	t.Parallel()
-	s := &Settings{Matching: MatchingSettings{HalfLife: map[string]string{"k8s:Service": "P30D", "Team": "P90D", "svc:Service": "P30D"}}}
-	s.Vocabulary.Aliases = map[string]string{"svc": "io.k8s"}
+	s := &Settings{Matching: MatchingSettings{HalfLife: map[string]string{"acme:Service": "P30D", "Team": "P90D", "svc:Service": "P30D"}}}
+	s.Vocabulary.Aliases = map[string]string{"svc": "com.acme"}
 	reg, err := registryOf(s, k8sService)
 	if err != nil {
 		t.Fatal(err)
@@ -214,14 +214,14 @@ func TestHalfLifeKeysResolveThroughNames(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.HalfLifeOf("io.k8s:Service") != 30*24*time.Hour || cfg.HalfLifeOf("Team") != 90*24*time.Hour {
-		t.Errorf("half-lives got %v, want the short and aliased keys stored under io.k8s:Service", cfg.HalfLife)
+	if cfg.HalfLifeOf("com.acme:Service") != 30*24*time.Hour || cfg.HalfLifeOf("Team") != 90*24*time.Hour {
+		t.Errorf("half-lives got %v, want the short and aliased keys stored under com.acme:Service", cfg.HalfLife)
 	}
 	s.Matching.HalfLife = map[string]string{"vault:Policy": "P1D"}
 	if _, err := s.Matching.config(reg, names); err == nil || !strings.Contains(err.Error(), "unknown namespace") {
 		t.Errorf("got %v, want a key in an unknown namespace refused", err)
 	}
-	s.Matching.HalfLife = map[string]string{"k8s:Nothing": "P1D"}
+	s.Matching.HalfLife = map[string]string{"acme:Nothing": "P1D"}
 	if _, err := s.Matching.config(reg, names); err == nil || !strings.Contains(err.Error(), "is not a kind") {
 		t.Errorf("got %v, want an unknown kind refused", err)
 	}
@@ -251,7 +251,7 @@ func TestOperatorModuleFileResolvesAgainstTheSettingsDirectory(t *testing.T) {
 	om.File = filepath.Base(om.File)
 	w.settings.dir = w.dir
 	m, err := w.settings.LoadOperator(t.Context(), w.boot(nil))
-	if err != nil || m.Namespace != "io.k8s" {
+	if err != nil || m.Namespace != "com.acme" {
 		t.Fatalf("got %+v, %v, want the module read from beside the settings", m, err)
 	}
 }
@@ -260,8 +260,8 @@ func TestOperatorModuleNamesThatDoNotResolveAreRefusedNamingTheTerm(t *testing.T
 	t.Parallel()
 	edit := func(from, to string) string { return strings.Replace(k8sService, from, to, 1) }
 	for name, tc := range map[string]struct{ yaml, want string }{
-		"a range in an unknown namespace":  {edit("range: [Component]", "range: [vault:Policy]"), "io.k8s:exposes"},
-		"a domain in an unknown namespace": {edit("domain: [io.k8s:Service]\n  - name: exposes", "domain: [vault:Policy]\n  - name: exposes"), "io.k8s:cluster_ip"},
+		"a range in an unknown namespace":  {edit("range: [Component]", "range: [vault:Policy]"), "com.acme:exposes"},
+		"a domain in an unknown namespace": {edit("domain: [com.acme:Service]\n  - name: exposes", "domain: [vault:Policy]\n  - name: exposes"), "com.acme:cluster_ip"},
 		"a range kind nobody defines":      {edit("range: [Component]", "range: [Missing]"), "unknown kind"},
 	} {
 		if _, err := registryOf(&Settings{}, tc.yaml); err == nil || !strings.Contains(err.Error(), tc.want) {
@@ -295,7 +295,7 @@ func TestSettingsRefuseAnAdapterMappingThatIsAURLAndASourceThatIsNotASource(t *t
 
 func TestAssembleRefusesAnAliasForANamespaceNobodyLoaded(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, func(s *Settings) { s.Vocabulary.Aliases = map[string]string{"k8s": "io.k8s"} })
+	w := newWorld(t, func(s *Settings) { s.Vocabulary.Aliases = map[string]string{"acme": "com.acme"} })
 	if _, err := Assemble(t.Context(), w.settings, w.boot(nil)); err == nil || !strings.Contains(err.Error(), "not a loaded namespace") {
 		t.Errorf("got %v, want the alias refused", err)
 	}

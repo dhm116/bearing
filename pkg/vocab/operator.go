@@ -66,8 +66,10 @@ func (p OperatorPin) Validate() error {
 	switch {
 	case err != nil || (u.Scheme != "https" && u.Scheme != "ssh"):
 		return fmt.Errorf("repo must be an https or ssh URL: git is never given another kind of address")
-	case u.Host == "" || u.Host[0] == '-' || u.User != nil || u.RawQuery != "" || u.Fragment != "" || strings.ContainsAny(p.Repo, " \t\r\n"):
-		return errors.New("repo must be a URL with a host, no userinfo, query or fragment: a credential belongs in git's own configuration")
+	case u.Host == "" || strings.HasPrefix(u.Hostname(), "-") || u.RawQuery != "" || u.Fragment != "" || strings.ContainsAny(p.Repo, " \t\r\n"):
+		return errors.New("repo must be a URL with a host, and no query or fragment")
+	case u.User != nil && !sshUserOnly(u):
+		return errors.New("repo may carry a user name only for ssh (ssh://git@host/...), and never a password: a credential belongs in git's own configuration")
 	case !repoPath.MatchString(p.Path) || slices.Contains(strings.Split(p.Path, "/"), ".."):
 		return fmt.Errorf("path %q must be a relative path in the repository, with no \"..\"", clip(p.Path))
 	case !fullSHA.MatchString(p.Commit):
@@ -78,6 +80,14 @@ func (p OperatorPin) Validate() error {
 		return errors.New("file, the local copy to read, is required")
 	}
 	return nil
+}
+
+// sshUserOnly reports whether u is an ssh URL whose userinfo is a user name
+// alone, one that cannot be read as an option.
+func sshUserOnly(u *url.URL) bool {
+	_, hasPassword := u.User.Password()
+	name := u.User.Username()
+	return u.Scheme == "ssh" && !hasPassword && name != "" && !strings.HasPrefix(name, "-")
 }
 
 func clip(s string) string {

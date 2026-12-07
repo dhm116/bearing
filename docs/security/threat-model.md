@@ -263,14 +263,16 @@ credentials; the server never sends it any.
   three files the adapter reads, `adapter_mapping.yaml`, `spec.lock` and
   `spec.json`. Each is opened, and the owner and mode are read from the open
   file after symlinks are resolved, so a link to a file others can write is
-  refused and nothing changes between the check and the read; an error names
-  the path. The directory the adapter is given is the resolved one. The path
+  refused; an error names the path. The check is made at start and the adapter
+  reopens the files by path later, so the operator must keep every directory
+  above the adapter directory, and the directory a symlinked file's target
+  lives in, writable by the service user and root only; the server does not
+  check them (see `docs/edge-cases.md`). The directory the adapter is given is the resolved one. The path
   is local: a URL is refused, a path is resolved against the settings file's
   directory, and a Source for an adapter at an address cannot set one. A
   Source whose `adapter_mapping` does not match what its adapter's `Describe`
   says (`takes_adapter_mapping`) is refused, naming both. The check runs at
-  start; a restart does not repeat it, and the directory a symlinked file's
-  target lives in is not itself checked.
+  start; a restart does not repeat it.
 - **C-OPS-6** The operator module (ADR 13) defines terms, so it is read only
   after it is verified. It is pinned to a repository, a path and a full commit
   SHA (a branch, a tag or a short SHA is refused, since each can name other

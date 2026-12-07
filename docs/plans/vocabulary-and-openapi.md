@@ -181,6 +181,9 @@ Each is a test that fails if the rule breaks.
     counts it.
   - A settings mapping asserted at boot is an event Q3 lists; finding it
     unchanged again is not.
+  - After O merges, M converts the operator module's `extends` (which O
+    feeds to `KindDef.Parent` at `settings.go:648-655`) to a dated `broader`,
+    and drops `term.parent` and its parent check, or keeps it only as a cache.
 - **D**
   - Templates parse at boot, before the rule is stored; a bad one fails, naming the rule. `now`,
     `env` and `randAlpha` fail to parse.
@@ -277,6 +280,12 @@ Each is a test that fails if the rule breaks.
   - Adapter suggestion ids can't take a settings id.
   - Ingest refuses a module version the source's `Describe` didn't publish.
   - `NewNames` takes its namespaces from the loaded modules, not from kinds.
+  - The namespace ownership check calls `vocab.Pins.Allows`, so a pinned
+    namespace lets its named adapter claim it.
+  - Namespaced predicate names validate on the host through one shared
+    `ValidPredicateName`, used at `validate.go:549` and `:699` and at
+    `declaration.go:180`, and an adapter that emits outside its own
+    namespace is refused.
 - **I**
   - `init` writes ADR 14's directory from trimmed Kubernetes and GitHub
     spec fixtures. Only identity fields are ticked, secret-looking ones are

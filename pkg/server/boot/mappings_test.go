@@ -14,10 +14,10 @@ import (
 	"bearing.example/pkg/vocab"
 )
 
-// svcBroader is a settings mapping of the configured io.k8s:Service, written
+// svcBroader is a settings mapping of the configured com.acme:Service, written
 // with a short name.
 func svcBroader(version int, object string) MappingSettings {
-	return MappingSettings{ID: "svc-is-component", Version: version, Subject: "k8s:Service", Predicate: "broader", Object: object, Justification: "a Service fronts a component"}
+	return MappingSettings{ID: "svc-is-component", Version: version, Subject: "acme:Service", Predicate: "broader", Object: object, Justification: "a Service fronts a component"}
 }
 
 func teamRule(version int, key string) RuleSettings {
@@ -27,7 +27,7 @@ func teamRule(version int, key string) RuleSettings {
 func TestSettingsMappingsResolveNamesAndMarkTheSettingsAsAuthor(t *testing.T) {
 	t.Parallel()
 	s := kindsSettings()
-	s.Mappings = []MappingSettings{svcBroader(1, "core:Component"), {ID: "ip-is-name", Version: 1, Subject: "k8s:cluster_ip", Predicate: "close_match", Object: "name", Justification: "j"}}
+	s.Mappings = []MappingSettings{svcBroader(1, "core:Component"), {ID: "ip-is-name", Version: 1, Subject: "acme:cluster_ip", Predicate: "close_match", Object: "name", Justification: "j"}}
 	s.Rules = []RuleSettings{teamRule(2, "{{ .team }}")}
 	reg, err := registryOf(s, k8sService)
 	if err != nil {
@@ -38,8 +38,8 @@ func TestSettingsMappingsResolveNamesAndMarkTheSettingsAsAuthor(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []vocab.Mapping{
-		{ID: "svc-is-component", Version: 1, Subject: "io.k8s:Service", Predicate: vocab.Broader, Object: "Component", Author: "settings", Justification: "a Service fronts a component"},
-		{ID: "ip-is-name", Version: 1, Subject: "io.k8s:cluster_ip", Predicate: vocab.CloseMatch, Object: "name", Author: "settings", Justification: "j"},
+		{ID: "svc-is-component", Version: 1, Subject: "com.acme:Service", Predicate: vocab.Broader, Object: "Component", Author: "settings", Justification: "a Service fronts a component"},
+		{ID: "ip-is-name", Version: 1, Subject: "com.acme:cluster_ip", Predicate: vocab.CloseMatch, Object: "name", Author: "settings", Justification: "j"},
 		{ID: "team-topic", Version: 2, Subject: "Repository", Predicate: vocab.Derives, Object: "owned_by", Rule: &vocab.Rule{TargetKind: "Team", Key: "{{ .team }}"}, Author: "settings", Justification: "the team- topic names the owner"},
 	}
 	if !reflect.DeepEqual(got, want) {
@@ -74,10 +74,10 @@ func TestSettingsMappingsRefuseWhatNoTermBacks(t *testing.T) {
 		{"an unknown predicate", m(func(ms *MappingSettings) { ms.Predicate = "narrower" }), `predicate must be broader, exact_match or close_match, not "narrower"`},
 		{"a derives mapping", m(func(ms *MappingSettings) { ms.Predicate = "derives" }), "put it in rules"},
 		{"an unloaded namespace", m(func(ms *MappingSettings) { ms.Subject = "com.example:Thing" }), `mappings[0]: subject: vocab: name "com.example:Thing": unknown namespace`},
-		{"a term that does not exist", m(func(ms *MappingSettings) { ms.Object = "Componnet" }), `broader relates two kinds, and "io.k8s:Service" or "Componnet" is not one`},
+		{"a term that does not exist", m(func(ms *MappingSettings) { ms.Object = "Componnet" }), `broader relates two kinds, and "com.acme:Service" or "Componnet" is not one`},
 		{"broader between predicates", m(func(ms *MappingSettings) { ms.Subject, ms.Object = "cluster_ip", "name" }), "broader relates two kinds"},
 		{"exact_match from a kind to a predicate", m(func(ms *MappingSettings) { ms.Predicate, ms.Object = "exact_match", "name" }), "exact_match relates two kinds or two predicates"},
-		{"a term mapped to itself", m(func(ms *MappingSettings) { ms.Object = "io.k8s:Service" }), `subject and object are both "io.k8s:Service"`},
+		{"a term mapped to itself", m(func(ms *MappingSettings) { ms.Object = "com.acme:Service" }), `subject and object are both "com.acme:Service"`},
 		{"an id used by a mapping and a rule", func(s *Settings) {
 			s.Mappings = []MappingSettings{svcBroader(1, "Component")}
 			rs := teamRule(1, "{{ .team }}")
