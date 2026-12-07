@@ -148,6 +148,24 @@ func TestStartGivesTheAdapterOnlyTheEnvironmentItIsGiven(t *testing.T) {
 	}
 }
 
+func TestStartPassesTheMappingDirectoryLastSoNothingElseSetsIt(t *testing.T) {
+	dir := socketDir(t)
+	p, err := startChild(t, "env", StartConfig{SocketDir: dir, Env: []string{EnvMappingDir + "=/tmp/elsewhere"}, MappingDir: "/srv/adapters/k8s"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = p.Close() }()
+	d, err := p.Describe(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := strings.Split(d.Name, "\n")
+	// The child's environment keeps the later of two entries for a name.
+	if last := slices.IndexFunc(got, func(e string) bool { return e == EnvMappingDir+"=/srv/adapters/k8s" }); last < slices.IndexFunc(got, func(e string) bool { return e == EnvMappingDir+"=/tmp/elsewhere" }) || last < 0 {
+		t.Errorf("got environment %q, want the core's %s after any other", got, EnvMappingDir)
+	}
+}
+
 func TestStartWithInheritEnvIgnoresInheritedTLSFiles(t *testing.T) {
 	// The core's socket takes no TLS, so a remote adapter's variables left in
 	// the developer's shell must not stop a local start.

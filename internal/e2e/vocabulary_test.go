@@ -1,8 +1,14 @@
 package e2e
 
 import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
 	"os"
+	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -14,10 +20,11 @@ import (
 	"bearing.example/pkg/model"
 	"bearing.example/pkg/query"
 	"bearing.example/pkg/server"
+	"bearing.example/pkg/server/boot"
 	"bearing.example/pkg/vocab"
 )
 
-const k8sService = model.Kind("io.k8s:Service")
+const k8sService = model.Kind("com.acme:Service")
 
 // vocabRun is the Kubernetes source of Acme booted the way pkg/server/boot
 // boots it, once per call to boot: the vocabulary (core, configured kinds and
@@ -35,8 +42,8 @@ type vocabRun struct {
 }
 
 // newVocabRun is a cluster whose adapter, as the e2e fixture has it, emits
-// its workloads as io.k8s:Service, a configured kind extending Component. The
-// declaration lists io.k8s:Service as optional beside the adapter's own kinds.
+// its workloads as com.acme:Service, a configured kind extending Component. The
+// declaration lists com.acme:Service as optional beside the adapter's own kinds.
 func newVocabRun(t *testing.T) *vocabRun {
 	t.Helper()
 	c := newCluster(t)
@@ -52,23 +59,61 @@ func newVocabRun(t *testing.T) *vocabRun {
 	return &vocabRun{cluster: c, decl: decl}
 }
 
-// boot syncs the vocabulary (with io.k8s:Service configured or not) and builds
+// k8sModule is the operator module the Acme org publishes for its workloads.
+const k8sModule = `namespace: com.acme
+version: 1.0.0
+terms:
+  - name: Service
+    is: kind
+    extends: Component
+`
+
+// operatorModule writes yaml to a file and loads it as boot does: pinned
+// to a commit and checked against its sha256, git being out of reach.
+func (v *vocabRun) operatorModule(yaml string) vocab.Module {
+	v.t.Helper()
+	file := filepath.Join(v.t.TempDir(), "k8s.yaml")
+	if err := os.WriteFile(file, []byte(yaml), 0o600); err != nil {
+		v.t.Fatal(err)
+	}
+	sum := sha256.Sum256([]byte(yaml))
+	l := vocab.OperatorLoader{Git: func(context.Context, string, []string, ...string) ([]byte, error) {
+		return nil, errors.New("no network in an e2e test")
+	}}
+	m, err := l.Load(v.t.Context(), vocab.OperatorPin{
+		Repo: "https://github.com/acme/vocab", Path: "k8s.yaml", Commit: strings.Repeat("a", 40), SHA256: hex.EncodeToString(sum[:]), File: file,
+	})
+	if err != nil {
+		v.t.Fatal(err)
+	}
+	return m
+}
+
+// boot syncs the vocabulary (with com.acme:Service configured or not) and builds
 // the applier and the querier.
 func (v *vocabRun) boot(configured bool) {
 	v.t.Helper()
-	var kinds []model.KindDef
+	module := ""
 	if configured {
-		kinds = []model.KindDef{{Name: k8sService, Parent: model.KindComponent}}
+		module = k8sModule
 	}
-	v.bootKinds(kinds)
+	v.bootModule(module)
 }
 
-// bootKinds is boot with these configured kinds.
-func (v *vocabRun) bootKinds(kinds []model.KindDef) {
+// bootModule is boot with the operator module text yaml; empty for none.
+func (v *vocabRun) bootModule(yaml string) {
 	v.t.Helper()
-	reg, err := model.Core().Extend(kinds, nil)
-	if err != nil {
-		v.t.Fatal(err)
+	reg := model.Core()
+	var modules []vocab.Module
+	if yaml != "" {
+		// The kind comes from an operator module, read and verified the way
+		// boot reads it, and turned into a registry by the settings.
+		mod := v.operatorModule(yaml)
+		var err error
+		if reg, err = (&boot.Settings{}).Registry(&mod); err != nil {
+			v.t.Fatal(err)
+		}
+		modules = append(modules, mod)
 	}
 	// The adapter's declared attributes join the vocabulary, as extendDeclared does.
 	var attrs []model.Predicate
@@ -76,11 +121,11 @@ func (v *vocabRun) bootKinds(kinds []model.KindDef) {
 		p.Conflict = modelv1alpha1.ConflictPolicy_CONFLICT_POLICY_NONE
 		attrs = append(attrs, p)
 	}
-	reg, err = reg.Extend(nil, attrs)
+	reg, err := reg.Extend(nil, attrs)
 	if err != nil {
 		v.t.Fatal(err)
 	}
-	read, err := v.store.SyncVocabulary(v.t.Context(), reg, v.clock.Now())
+	read, err := v.store.SyncVocabulary(v.t.Context(), reg, v.clock.Now(), modules...)
 	if err != nil {
 		v.t.Fatal(err)
 	}
@@ -120,7 +165,7 @@ func (v *vocabRun) fullSync() {
 		v.t.Fatal("sync did not finish")
 	}
 	for _, o := range all {
-		// The fixture's adapter emits its workloads as io.k8s:Service.
+		// The fixture's adapter emits its workloads as com.acme:Service.
 		if e := o.GetData().GetEntity(); e.GetKind() == string(model.KindComponent) {
 			e.Kind = string(k8sService)
 		}
@@ -172,7 +217,7 @@ func TestAcmeConfiguredKindAnswersQuestionOneAndSurvivesBeingDisabled(t *testing
 		t.Fatalf("payments-api is a %s, want %s", o.Subjects[0].Kind, k8sService)
 	}
 	if want := []string{"kubernetes:team/payments"}; !slices.Equal(team(o), want) || o.Claims[0].Fact.AsOf != nil {
-		t.Fatalf("question 1 through io.k8s:Service: got owners %v (as_of %v), want %v with no as_of", team(o), o.Claims[0].Fact.AsOf, want)
+		t.Fatalf("question 1 through com.acme:Service: got owners %v (as_of %v), want %v with no as_of", team(o), o.Claims[0].Fact.AsOf, want)
 	}
 
 	// Reboot without the kind, some time later: the service observations are
@@ -263,7 +308,7 @@ func TestAcmeBroaderAfterTheFirstBootAnswersAtOnceAndQ3ListsIt(t *testing.T) {
 		t.Fatal("got no Component named payments-api while the kind extends Component")
 	}
 	v.clock.Set(v.clock.Now().Add(time.Hour))
-	v.bootKinds([]model.KindDef{{Name: k8sService}})
+	v.bootModule(strings.Replace(k8sModule, "    extends: Component\n", "", 1)) // the operator module drops extends
 	if n := components(); n != 0 {
 		t.Fatalf("got %d Components named payments-api after the extends was dropped, want 0", n)
 	}
@@ -292,8 +337,8 @@ func TestAcmeBroaderAfterTheFirstBootAnswersAtOnceAndQ3ListsIt(t *testing.T) {
 	}
 	want := []string{
 		"accept service-component by local:501: our Services are components",
-		"end extends:io.k8s:Service by settings: the kind's definition no longer extends Component",
-		"assert extends:io.k8s:Service by settings: the kind's definition extends Component",
+		"end extends:com.acme:Service by settings: the kind's definition no longer extends Component",
+		"assert extends:com.acme:Service by settings: the kind's definition extends Component",
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("got mapping changes\n%q, want\n%q", got, want)

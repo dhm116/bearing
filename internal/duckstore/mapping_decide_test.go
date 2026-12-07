@@ -144,7 +144,7 @@ func TestMappingsRefuseOneThatEndsAtAnAdaptersTerm(t *testing.T) {
 	t.Parallel()
 	s := mappingStore(t)
 	putOK(t, s, 10, suggestion("stage-ns", string(stageKind), vocab.Broader, string(nsKind)))
-	if _, err := s.db.ExecContext(t.Context(), `INSERT INTO prefix (namespace, owner, version) VALUES ('io.k8s', 'adapter', '1')`); err != nil {
+	if _, err := s.db.ExecContext(t.Context(), `INSERT INTO prefix (namespace, owner, version) VALUES ('io.k8s', 'adapter', '1') ON CONFLICT (namespace) DO UPDATE SET owner = 'adapter'`); err != nil {
 		t.Fatal(err)
 	}
 	err := decideM(t, s, "d1", graph.MappingAccept, "stage-ns", 20)

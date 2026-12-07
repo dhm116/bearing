@@ -441,16 +441,20 @@ func attachSources(ctx context.Context, db querier, facts []*graph.Fact) error {
 		}
 		idx[f.ID] = append(idx[f.ID], i)
 	}
-	// Every sync adds a fact_source row; only each source's first and latest
-	// observation are returned, with the total count.
+	// Every sync adds a fact_source row per rule that made the fact, and one
+	// when the observation stated it; a Source is one observation, naming its
+	// rules. Only each source's first and latest observation are returned,
+	// with the total count of observations.
 	rows, err := db.QueryContext(ctx, `
-SELECT fact_id, id, source, observed_at, url, n FROM (
-  SELECT fs.fact_id, o.id, o.source, o.observed_at, o.url,
+SELECT fact_id, id, source, observed_at, url, rules, stated, n FROM (
+  SELECT fs.fact_id, o.id, o.source, o.observed_at, o.url, fs.rules, fs.stated,
     row_number() OVER (PARTITION BY fs.fact_id, o.source ORDER BY o.observed_at, o.id) AS first,
     row_number() OVER (PARTITION BY fs.fact_id, o.source ORDER BY o.observed_at DESC, o.id DESC) AS last,
     count(*) OVER (PARTITION BY fs.fact_id) AS n
-  FROM fact_source fs JOIN observation o ON o.id = fs.observation_id
-  WHERE fs.fact_id IN (`+placeholders(len(ids))+`)
+  FROM (SELECT fact_id, observation_id, string_agg(nullif(rule, ''), ',' ORDER BY rule) AS rules,
+      bool_or(rule = '') AS stated FROM fact_source
+    WHERE fact_id IN (`+placeholders(len(ids))+`) GROUP BY fact_id, observation_id) fs
+  JOIN observation o ON o.id = fs.observation_id
 ) WHERE first = 1 OR last = 1 ORDER BY observed_at, id`, anySlice(ids)...)
 	if err != nil {
 		return fmt.Errorf("load sources: %w", err)
@@ -459,13 +463,16 @@ SELECT fact_id, id, source, observed_at, url, n FROM (
 	for rows.Next() {
 		var factID string
 		var src graph.Source
-		var url sql.NullString
+		var url, rules sql.NullString
 		var n int
-		if err := rows.Scan(&factID, &src.ObservationID, &src.Source, &src.ObservedAt, &url, &n); err != nil {
+		if err := rows.Scan(&factID, &src.ObservationID, &src.Source, &src.ObservedAt, &url, &rules, &src.Stated, &n); err != nil {
 			return fmt.Errorf("load sources: %w", err)
 		}
 		src.ObservedAt = src.ObservedAt.UTC()
 		src.URL = url.String
+		if rules.Valid {
+			src.Rules = strings.Split(rules.String, ",") // ids and versions hold no comma
+		}
 		for _, i := range idx[factID] {
 			facts[i].Sources = append(facts[i].Sources, src)
 			facts[i].SourceCount = n

@@ -290,7 +290,7 @@ func describe(ctx context.Context, args []string, stdout io.Writer) (err error) 
 func syncCmd(ctx context.Context, args []string, stdout io.Writer) (err error) {
 	fs := flag.NewFlagSet("sync", flag.ContinueOnError)
 	configPath := fs.String("config", "", "adapter config JSON file")
-	settings := fs.String("settings", "", "process settings file, for the configured kinds the adapter's observations may use")
+	settings := fs.String("settings", "", "process settings file; loads and verifies its operator module, for the kinds the adapter's observations may use")
 	maxPages := fs.Int("max-pages", 10000, "stop if the adapter has not finished after this many pages")
 	reg := model.Core()
 	a, done, err := openAdapter(ctx, fs, args, func() error {
@@ -301,7 +301,7 @@ func syncCmd(ctx context.Context, args []string, stdout io.Writer) (err error) {
 		if err != nil {
 			return err
 		}
-		reg, err = st.Registry()
+		reg, _, err = st.LoadRegistry(ctx, boot.Env{})
 		return err
 	})
 	if err != nil {

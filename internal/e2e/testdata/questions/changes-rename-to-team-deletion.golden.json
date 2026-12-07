@@ -11,12 +11,14 @@
             "observation_id": "github:team_node/T_kwDOBNeKh84AHUwE@2026-09-28T01:30:00.000000Z",
             "observed_at": "2026-09-28T01:30:00Z",
             "source": "github-acme",
+            "stated": true,
             "url": "https://github.com/orgs/acme/teams/sre"
           },
           {
             "observation_id": "github:team_node/T_kwDOBNeKh84AHUwE@2026-10-02T08:30:00.000000Z",
             "observed_at": "2026-10-02T08:30:00Z",
             "source": "github-acme",
+            "stated": true,
             "url": "https://github.com/orgs/acme/teams/sre"
           }
         ],
@@ -47,12 +49,14 @@
             "observation_id": "github:team_node/T_kwDOBNeKh84AHUwE@2026-10-03T10:00:00.000000Z",
             "observed_at": "2026-10-03T10:00:00Z",
             "source": "github-acme",
+            "stated": true,
             "url": "https://github.com/orgs/acme/teams/reliability"
           },
           {
             "observation_id": "github:team_node/T_kwDOBNeKh84AHUwE@2026-10-05T15:00:00.000000Z",
             "observed_at": "2026-10-05T15:00:00Z",
             "source": "github-acme",
+            "stated": true,
             "url": "https://github.com/orgs/acme/teams/reliability"
           }
         ],
@@ -95,12 +99,14 @@
             "observation_id": "github:repo_node/R_kgDOH1a2bw@2026-09-28T01:30:00.000000Z",
             "observed_at": "2026-09-28T01:30:00Z",
             "source": "github-acme",
+            "stated": true,
             "url": "https://github.com/acme/payments-api/blob/main/.github/CODEOWNERS"
           },
           {
             "observation_id": "github:repo_node/R_kgDOH1a2bw@2026-10-01T12:00:00.000000Z",
             "observed_at": "2026-10-01T12:00:00Z",
             "source": "github-acme",
+            "stated": true,
             "url": "https://github.com/acme/payments/blob/main/.github/CODEOWNERS"
           }
         ],
@@ -144,12 +150,14 @@
             "observation_id": "github:repo_node/R_kgDOH1a2bw@2026-10-02T08:30:00.000000Z",
             "observed_at": "2026-10-02T08:30:00Z",
             "source": "github-acme",
+            "stated": true,
             "url": "https://github.com/acme/payments/blob/main/.github/CODEOWNERS"
           },
           {
             "observation_id": "github:repo_node/R_kgDOH1a2bw@2026-10-05T15:00:00.000000Z",
             "observed_at": "2026-10-05T15:00:00Z",
             "source": "github-acme",
+            "stated": true,
             "url": "https://github.com/acme/payments/blob/main/.github/CODEOWNERS"
           }
         ],
@@ -188,6 +196,7 @@
             "observation_id": "authentik:group/2a7d9c10-4e3b-4f6a-9b21-0c5d8e7f6a13@2026-10-02T06:00:00.000000Z",
             "observed_at": "2026-10-02T06:00:00Z",
             "source": "directory",
+            "stated": true,
             "url": "http://fake.example/if/admin/#/identity/groups/2a7d9c10-4e3b-4f6a-9b21-0c5d8e7f6a13"
           }
         ],
@@ -225,6 +234,7 @@
             "observation_id": "authentik:group/2a7d9c10-4e3b-4f6a-9b21-0c5d8e7f6a13@2026-10-02T06:00:00.000000Z",
             "observed_at": "2026-10-02T06:00:00Z",
             "source": "directory",
+            "stated": true,
             "url": "http://fake.example/if/admin/#/identity/groups/2a7d9c10-4e3b-4f6a-9b21-0c5d8e7f6a13"
           }
         ],
@@ -253,6 +263,7 @@
             "observation_id": "authentik:user/0d1e2f3a-4b5c-4d6e-8f70-8192a3b4c5d6@2026-10-02T06:00:00.000000Z",
             "observed_at": "2026-10-02T06:00:00Z",
             "source": "directory",
+            "stated": true,
             "url": "http://fake.example/if/admin/#/identity/users/43"
           }
         ],
@@ -282,6 +293,7 @@
             "observation_id": "authentik:user/3a4b5c6d-7e8f-4a0b-9c1d-2e3f4a5b6c7d@2026-10-02T06:00:00.000000Z",
             "observed_at": "2026-10-02T06:00:00Z",
             "source": "directory",
+            "stated": true,
             "url": "http://fake.example/if/admin/#/identity/users/44"
           }
         ],
@@ -311,6 +323,7 @@
             "observation_id": "authentik:user/6c7d8e9f-0a1b-4c2d-8e3f-4a5b6c7d8e9f@2026-10-02T06:00:00.000000Z",
             "observed_at": "2026-10-02T06:00:00Z",
             "source": "directory",
+            "stated": true,
             "url": "http://fake.example/if/admin/#/identity/users/45"
           }
         ],
@@ -340,6 +353,7 @@
             "observation_id": "authentik:user/7f3c2a9e-1b4d-4c8e-9a0f-2d6e8b1c5a74@2026-10-02T06:00:00.000000Z",
             "observed_at": "2026-10-02T06:00:00Z",
             "source": "directory",
+            "stated": true,
             "url": "http://fake.example/if/admin/#/identity/users/42"
           }
         ],
@@ -369,6 +383,7 @@
             "observation_id": "authentik:user/9e8d7c6b-5a49-4382-b716-05f4e3d2c1b0@2026-10-02T06:00:00.000000Z",
             "observed_at": "2026-10-02T06:00:00Z",
             "source": "directory",
+            "stated": true,
             "url": "http://fake.example/if/admin/#/identity/users/46"
           }
         ],
@@ -398,6 +413,7 @@
             "observation_id": "github:repo_node/R_kgDOH1a2bw@2026-09-28T01:30:00.000000Z",
             "observed_at": "2026-09-28T01:30:00Z",
             "source": "github-acme",
+            "stated": true,
             "url": "https://github.com/acme/payments-api/blob/main/.github/CODEOWNERS"
           }
         ],
@@ -429,6 +445,7 @@
             "observation_id": "github:repo_node/R_kgDOH1a2bw@2026-09-28T01:30:00.000000Z",
             "observed_at": "2026-09-28T01:30:00Z",
             "source": "github-acme",
+            "stated": true,
             "url": "https://github.com/acme/payments-api/blob/main/.github/CODEOWNERS"
           }
         ],
@@ -460,12 +477,14 @@
             "observation_id": "github:repo_node/R_kgDOH1a2bw@2026-10-01T12:00:00.000000Z",
             "observed_at": "2026-10-01T12:00:00Z",
             "source": "github-acme",
+            "stated": true,
             "url": "https://github.com/acme/payments/blob/main/.github/CODEOWNERS"
           },
           {
             "observation_id": "github:repo_node/R_kgDOH1a2bw@2026-10-05T15:00:00.000000Z",
             "observed_at": "2026-10-05T15:00:00Z",
             "source": "github-acme",
+            "stated": true,
             "url": "https://github.com/acme/payments/blob/main/.github/CODEOWNERS"
           }
         ],
@@ -496,12 +515,14 @@
             "observation_id": "github:repo_node/R_kgDOH1a2bw@2026-10-01T12:00:00.000000Z",
             "observed_at": "2026-10-01T12:00:00Z",
             "source": "github-acme",
+            "stated": true,
             "url": "https://github.com/acme/payments/blob/main/.github/CODEOWNERS"
           },
           {
             "observation_id": "github:repo_node/R_kgDOH1a2bw@2026-10-05T15:00:00.000000Z",
             "observed_at": "2026-10-05T15:00:00Z",
             "source": "github-acme",
+            "stated": true,
             "url": "https://github.com/acme/payments/blob/main/.github/CODEOWNERS"
           }
         ],

@@ -63,6 +63,11 @@
       "additionalProperties": false,
       "description": "SourceSpec is a Source's content.",
       "patternProperties": {
+        "^(adapterMapping)$": {
+          "default": "",
+          "description": "The adapter directory (ADR 14) for an adapter that takes an adapter\n mapping, such as the generic OpenAPI adapter: a local path, resolved\n against the settings file's directory. Never a URL, and never a key of\n settings. The server refuses a directory, or one of adapter_mapping.yaml,\n spec.lock and spec.json in it, that anyone but the service user or root\n owns or that its group or others can write (C-OPS-3), and passes the\n absolute path to the adapter. Required when the adapter's Describe says\n it takes one, and refused when it says it takes none.",
+          "type": "string"
+        },
         "^(webhookSecret)$": {
           "default": "",
           "description": "Secret reference, in the form secrets accepts, for the key the source\n signs its webhook deliveries with. It is separate from secrets because\n only the host reads it: an adapter never asks for it or receives it.\n Empty: the source cannot push events, and its webhooks are refused once\n the server runs. Ignored when the adapter declares no webhook.",
@@ -73,6 +78,11 @@
         "adapter": {
           "default": "",
           "description": "The adapter it runs, by name from the settings' adapters. Required.",
+          "type": "string"
+        },
+        "adapter_mapping": {
+          "default": "",
+          "description": "The adapter directory (ADR 14) for an adapter that takes an adapter\n mapping, such as the generic OpenAPI adapter: a local path, resolved\n against the settings file's directory. Never a URL, and never a key of\n settings. The server refuses a directory, or one of adapter_mapping.yaml,\n spec.lock and spec.json in it, that anyone but the service user or root\n owns or that its group or others can write (C-OPS-3), and passes the\n absolute path to the adapter. Required when the adapter's Describe says\n it takes one, and refused when it says it takes none.",
           "type": "string"
         },
         "schedule": {

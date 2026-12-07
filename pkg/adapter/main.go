@@ -20,6 +20,12 @@ import (
 // EnvTLSCert, EnvTLSKey, EnvTLSClientCA and EnvTLSPeerID).
 const EnvListen = "BEARING_ADAPTER_LISTEN"
 
+// EnvMappingDir is the absolute path of the adapter directory (ADR 14) the
+// core passes an adapter whose Source sets adapter_mapping. The core sets it
+// after checking the directory and its three runtime files (C-OPS-3); no
+// Source can set it, since a secret or env name may not start with BEARING_.
+const EnvMappingDir = "BEARING_ADAPTER_MAPPING_DIR"
+
 // Main runs a in an adapter binary: it sets up telemetry, serves the adapter
 // service where EnvListen says until SIGINT or SIGTERM, and returns the
 // process exit code. A binary's main is os.Exit(adapter.Main(name, version, a)).

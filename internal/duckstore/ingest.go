@@ -32,6 +32,9 @@ func (s *Store) Ingest(ctx context.Context, r graph.IngestRequest) (graph.Ingest
 		tx: tx, s: s, source: source, authoritative: r.Authoritative, active: r.Active,
 		recorded: s.now().UTC().Truncate(time.Microsecond),
 	}
+	if g.rules, err = loadRules(ctx, tx); err != nil {
+		return graph.IngestResult{}, err
+	}
 	for _, o := range obs {
 		if err := g.observation(ctx, o); err != nil {
 			return graph.IngestResult{}, fmt.Errorf("observation %s: %w", o.GetId(), err)
@@ -64,12 +67,17 @@ type ingest struct {
 	res           graph.IngestResult
 	// dirty are records whose cluster may have changed; recomputed before commit.
 	dirty []string
+	// rules are the derives rules in force, by the kind they read.
+	rules map[string][]rule
 
 	// Per observation.
 	obsID    string
 	observed time.Time
 	entity   string
 	touched  map[string]bool // facts this observation opened or refreshed
+	// rule is the derives rule (id@version) making the current claim; empty
+	// when the observation states it.
+	rule string
 }
 
 // claim is one fact an observation asserts or ends. A relation has obj set;
@@ -80,6 +88,17 @@ type claim struct {
 	from, to                *time.Time
 	conf                    float64
 	absent                  bool
+	// proposed claims are inferred: they match and open only proposed facts,
+	// so a guess and an assertion never merge or promote each other (ADR 2).
+	proposed bool
+}
+
+// status is the fact status the claim matches and opens.
+func (c claim) status() string {
+	if c.proposed {
+		return string(graph.Proposed)
+	}
+	return string(graph.Asserted)
 }
 
 func (g *ingest) exec(ctx context.Context, q string, args ...any) (int64, error) {
@@ -169,6 +188,11 @@ func (g *ingest) observation(ctx context.Context, o *eventv1alpha1.Observation) 
 		if err := g.attribute(ctx, c.GetPredicate(), c.GetValue(), from, to, ppm(c.ConfidencePpm), c.GetAbsent()); err != nil {
 			return fmt.Errorf("attribute %s: %w", c.GetPredicate(), err)
 		}
+	}
+	// Before snapshots, so a scope covers what the rules made as if the
+	// observation had stated it.
+	if err := g.derive(ctx, e); err != nil {
+		return fmt.Errorf("derive: %w", err)
 	}
 	for _, sc := range d.GetSnapshots() {
 		if err := g.snapshot(ctx, sc); err != nil {
@@ -408,7 +432,7 @@ func (g *ingest) relation(ctx context.Context, r *modelv1alpha1.Relation) error 
 	if err != nil {
 		return err
 	}
-	c := claim{subject: g.entity, obj: oid, pred: r.GetType(), conf: ppm(r.ConfidencePpm), absent: r.GetAbsent()}
+	c := claim{subject: g.entity, obj: oid, pred: r.GetType(), conf: ppm(r.ConfidencePpm), absent: r.GetAbsent(), proposed: r.GetProposed()}
 	if len(r.GetAttributes()) > 0 {
 		b, err := json.Marshal(structpb.NewStructValue(&structpb.Struct{Fields: r.GetAttributes()}).AsInterface())
 		if err != nil {
@@ -514,7 +538,7 @@ func (g *ingest) openFacts(ctx context.Context, where string, args ...any) ([]fa
 // assert refreshes, opens or ends the fact c names (matched by subject,
 // predicate and object or value, within this source).
 func (g *ingest) assert(ctx context.Context, c claim) error {
-	where, args := `subject_id = ? AND predicate = ? AND source = ? AND `, []any{c.subject, c.pred, g.source}
+	where, args := `subject_id = ? AND predicate = ? AND source = ? AND status = ? AND `, []any{c.subject, c.pred, g.source, c.status()}
 	if c.obj != "" {
 		where, args = where+`object_id = ?`, append(args, c.obj)
 	} else {
@@ -579,6 +603,12 @@ func (g *ingest) count(ctx context.Context, q string, args ...any) (n int, err e
 }
 
 func (g *ingest) refresh(ctx context.Context, id string, conf float64, quals string) error {
+	if g.rule != "" {
+		// A rule says nothing of qualifiers or confidence: keep what an
+		// observation that states the fact gave.
+		g.res.Refreshed++
+		return g.support(ctx, id)
+	}
 	// A stale page must not replace what a newer observation said (a role).
 	if _, err := g.exec(ctx, `UPDATE fact SET confidence = ?, qualifiers = ? WHERE id = ?
 		AND ? >= coalesce((SELECT max(o.observed_at) FROM fact_source fs JOIN observation o ON o.id = fs.observation_id WHERE fs.fact_id = fact.id), ?)`,
@@ -596,8 +626,8 @@ func (g *ingest) open(ctx context.Context, c claim, vf time.Time) error {
 		val = c.val
 	}
 	if _, err := g.exec(ctx, `INSERT INTO fact (id, subject_id, predicate, object_id, value, status, confidence, valid_from, valid_to, source, qualifiers)
-		VALUES (?, ?, ?, ?, ?, 'asserted', ?, ?, ?, ?, ?)`,
-		id, c.subject, c.pred, nullIfEmpty(c.obj), val, c.conf, vf, c.to, g.source, nullIfEmpty(c.quals)); err != nil {
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		id, c.subject, c.pred, nullIfEmpty(c.obj), val, c.status(), c.conf, vf, c.to, g.source, nullIfEmpty(c.quals)); err != nil {
 		return err
 	}
 	g.res.Opened++
@@ -606,7 +636,7 @@ func (g *ingest) open(ctx context.Context, c claim, vf time.Time) error {
 
 func (g *ingest) support(ctx context.Context, id string) error {
 	g.touched[id] = true
-	_, err := g.exec(ctx, `INSERT INTO fact_source (fact_id, observation_id) VALUES (?, ?) ON CONFLICT DO NOTHING`, id, g.obsID)
+	_, err := g.exec(ctx, `INSERT INTO fact_source (fact_id, observation_id, rule) VALUES (?, ?, ?) ON CONFLICT DO NOTHING`, id, g.obsID, g.rule)
 	return err
 }
 

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"bearing.example/pkg/model"
+	"bearing.example/pkg/vocab"
 )
 
 // goodSettings is a settings file that validates, as JSON, for tests to break
@@ -302,10 +303,14 @@ func TestAuthorityOverridesWinOverTheDeclaration(t *testing.T) {
 
 func TestMatchingSettingsBecomeAMatchConfig(t *testing.T) {
 	t.Parallel()
+	names, err := vocab.NewNames(nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
 	cfg, err := MatchingSettings{
 		Rules:     []MatchRule{{Name: "team", A: "a:team/{name}", B: "b:team/{name}"}},
 		ProposeAt: 0.7, HalfLife: map[string]string{"Team": "P90D"},
-	}.config(model.Core())
+	}.config(model.Core(), names)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -320,7 +325,7 @@ func TestMatchingSettingsBecomeAMatchConfig(t *testing.T) {
 		"an unknown kind":          {HalfLife: map[string]string{"Widget": "P1D"}},
 		"a bad duration":           {HalfLife: map[string]string{"Team": "90 days"}},
 	} {
-		if _, err := m.config(model.Core()); err == nil {
+		if _, err := m.config(model.Core(), names); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
 	}

@@ -35,10 +35,11 @@ import (
 )
 
 const (
-	stubEnv     = "BOOT_STUB"      // set in a child: serve the stub adapter
-	stubMarkEnv = "BOOT_STUB_MARK" // the file the stub writes when it is synced
-	githubEnv   = "BOOT_GITHUB"    // set in a child: serve the real GitHub adapter
-	protoEnv    = "BOOT_PROTO"     // set in a child: answer Describe with this protocol version
+	stubEnv     = "BOOT_STUB"       // set in a child: serve the stub adapter
+	stubMarkEnv = "BOOT_STUB_MARK"  // the file the stub writes when it is synced
+	githubEnv   = "BOOT_GITHUB"     // set in a child: serve the real GitHub adapter
+	protoEnv    = "BOOT_PROTO"      // set in a child: answer Describe with this protocol version
+	takesEnv    = "BOOT_STUB_TAKES" // set in a child: Describe says the adapter takes an adapter mapping
 )
 
 // stubAdapter reports the environment it was started with as its name and its
@@ -47,7 +48,7 @@ type stubAdapter struct{}
 
 func (stubAdapter) Describe(context.Context) (adapter.DescribeResult, error) {
 	dir, _ := os.Getwd()
-	return adapter.DescribeResult{Name: strings.Join(os.Environ(), "\n"), Version: dir, Webhooks: true}, nil
+	return adapter.DescribeResult{Name: strings.Join(os.Environ(), "\n"), Version: dir, Webhooks: true, TakesAdapterMapping: os.Getenv(takesEnv) != ""}, nil
 }
 
 func (stubAdapter) Sync(context.Context, adapter.SyncParams) (adapter.SyncResult, error) {
@@ -517,7 +518,11 @@ func TestServerConfigCarriesTheAuthorityOverridesAndTheMatchingBlock(t *testing.
 				s.Matching = tc.matching
 				s.Authority = map[string]map[string]bool{"github-acme": {"authentik:user": true}}
 			})
-			c, err := w.settings.check(model.Core())
+			names, err := w.settings.names()
+			if err != nil {
+				t.Fatal(err)
+			}
+			c, err := w.settings.check(model.Core(), names)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -525,7 +530,7 @@ func TestServerConfigCarriesTheAuthorityOverridesAndTheMatchingBlock(t *testing.
 			if err != nil {
 				t.Fatal(err)
 			}
-			plans, err := planSources(w.settings, c, decls, w.getenv)
+			plans, err := planSources(w.settings, c, decls, w.getenv, checkOwner)
 			if err != nil {
 				t.Fatal(err)
 			}

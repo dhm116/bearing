@@ -34,7 +34,7 @@ func retiredQuerier(t *testing.T) *query.Querier {
 	}
 	t.Cleanup(func() { _ = s.Close() })
 	ctx := context.Background()
-	if _, err := s.SyncVocabulary(ctx, full, at(0)); err != nil {
+	if _, err := s.SyncVocabulary(ctx, full, at(0), testkit.ModulesOf(full)...); err != nil {
 		t.Fatal(err)
 	}
 	obs := []*eventv1alpha1.Observation{
@@ -51,7 +51,7 @@ func retiredQuerier(t *testing.T) *query.Querier {
 	if err != nil {
 		t.Fatal(err)
 	}
-	read, err := s.SyncVocabulary(ctx, dropped, at(50))
+	read, err := s.SyncVocabulary(ctx, dropped, at(50), testkit.ModulesOf(dropped)...)
 	if err != nil {
 		t.Fatal(err)
 	}

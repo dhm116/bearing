@@ -125,7 +125,7 @@ func (o *out) fact(indent int, f query.Fact, showSubject bool) {
 // sources prints the provenance of a fact.
 func (o *out) sources(indent int, srcs []query.Source) {
 	for _, s := range srcs {
-		o.line(indent, "%s: observed %s, observation %s", s.Source, stamp(s.ObservedAt), s.ObservationID)
+		o.line(indent, "%s: observed %s, observation %s%s", s.Source, stamp(s.ObservedAt), s.ObservationID, byRules(s.Rules, s.Stated))
 		if s.URL != "" {
 			o.line(indent+1, "evidence %s", s.URL)
 		}
@@ -266,13 +266,17 @@ func claimSentence(c query.Claim, at time.Time) string {
 
 // factSentence is what a fact's sources say, without the full stop.
 func factSentence(f query.Fact) string {
-	var names []string
+	var names, rules []string
+	stated := false
 	for _, s := range f.Sources {
 		if !slices.Contains(names, s.Source) {
 			names = append(names, s.Source)
 		}
+		rules = append(rules, s.Rules...)
+		stated = stated || s.Stated
 	}
 	slices.Sort(names)
+	slices.Sort(rules)
 	who := strings.Join(names, " and ")
 	if who == "" {
 		who = "Bearing"
@@ -281,7 +285,24 @@ func factSentence(f query.Fact) string {
 	if f.Status != "asserted" {
 		likely = "likely "
 	}
-	return fmt.Sprintf("%s says %s %s%s %s", who, refName(f.Subject), likely, f.Predicate, whatName(f))
+	return fmt.Sprintf("%s says %s %s%s %s%s", who, refName(f.Subject), likely, f.Predicate, whatName(f), byRules(slices.Compact(rules), stated))
+}
+
+// byRules is ", by rule team-label@2", naming the derives rules behind a fact
+// (ADR 13), or ", directly and by rule team-label@2" when a source also
+// stated it; empty for none.
+func byRules(rules []string, stated bool) string {
+	if len(rules) == 0 {
+		return ""
+	}
+	s := ", by rule "
+	if len(rules) > 1 {
+		s = ", by rules "
+	}
+	if stated {
+		s = ", directly and" + s[1:]
+	}
+	return s + strings.Join(rules, ", ")
 }
 
 // relationSentence says how two clusters among the claims' objects relate.

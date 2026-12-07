@@ -432,7 +432,7 @@ Each entry:
 - **Found in:** [PR #336](https://github.com/dhm116/bearing/pull/336), ponytail referee
 - **Area:** adapter authoring (ADR 14), remote adapters (ADR 4)
 - **Example:** `bearing-adapter-openapi` runs on another host, and its adapter mapping directory lives there.
-- **Impact:** the server can't resolve the path or run C-OPS-3's check on it, so a writable directory on that host could widen what the adapter sends. This needs a remote generic adapter, which the MVP doesn't run.
+- **Impact:** the server can't resolve the path or run C-OPS-3's check on it, so a writable directory on that host could widen what the adapter sends. Today boot refuses it: `adapter_mapping` is refused for an adapter at an address, and a remote adapter that says it takes an adapter mapping is refused, with "a remote adapter can't take an adapter mapping yet".
 - **Proposed fix:** the remote adapter embeds its adapter mapping, as a middleware build already does, or checks the owner and mode of its own `--adapter-mapping` path at start.
 
 ## A name lookup caps entities, not records
@@ -474,14 +474,6 @@ Each entry:
 - **Example:** a Deployment's `spec.template.spec.containers[].image` or `metadata.labels.team` is listed; a response that lacks the field reads as "not read", so the attribute is omitted and the old value stays. A list that is present but empty is sent as an empty list.
 - **Impact:** a stale value until the field is present again. Rare: Kubernetes sends `containers` always, and a removed label usually leaves its parent map.
 - **Proposed fix:** let the mapping say per field that an absent value means none.
-
-## Guessed references and undeclared handler relations are dropped (generic OpenAPI adapter)
-
-- **Found in:** PR 344 review, round 1
-- **Area:** `adapters/openapi`, ADR 2
-- **Example:** a service has `owner_id: t9`. The mapping marks the reference `guessed`, so the adapter would send `owner` proposed. The store writes every relation it receives as asserted (`Relation` has no status), so the guess would answer "who owns this?".
-- **Impact:** guessed references and relations a handler adds without declaring them are dropped and counted in `bearing.openapi.fields.dropped`. Nothing is proposed yet.
-- **Proposed fix:** when stream D stores proposed facts, give `Relation` a status on the wire and send these proposed. The code has `shortcut:` comments where the drop happens.
 
 ## Parameter values over 1 MiB fail the sync (generic OpenAPI adapter)
 
@@ -554,3 +546,66 @@ Each entry:
 - **Example:** `a exact_match b` and `b exact_match owned_by`: a question about `owned_by` reads facts of `b`, not of `a`.
 - **Impact:** facts two hops away do not answer. Rare: adapters' predicates map straight onto core ones.
 - **Proposed fix:** close `Registry.matches` transitively in `WithMappings`, refusing a cycle as `broader` does.
+## A writable ancestor or symlink-target directory can swap a checked file
+
+- **Found in:** PR 348 review, round 1
+- **Area:** adapter directories (C-OPS-3, ADR 14)
+- **Example:** `adapters/k8s/spec.json` passes the check, but `adapters/` is writable by another user, who replaces `k8s` with a directory of their own before the adapter reopens the path. Or `spec.json` is a symlink into a directory others can write.
+- **Impact:** the check holds at start only, and the adapter reads whatever the path names later, so a field the mapping did not list could leave.
+- **Proposed fix:** walk each ancestor's owner and mode up to the root, and refuse symlinks with `Lstat`, or have the server pass an open descriptor.
+
+## The git timeout kills git but not its helpers
+
+- **Found in:** PR 348 review, round 1
+- **Area:** operator module (`pkg/vocab/operator.go`)
+- **Example:** `git fetch` over ssh starts `ssh` or `git-remote-https`, which keep running after the timeout kills `git`.
+- **Impact:** a stray process may hold a connection until it gives up; boot itself is not held.
+- **Proposed fix:** start git in its own process group and kill the group.
+
+## An abandoned operator namespace stays owned forever
+
+- **Found in:** PR 348 review, round 1
+- **Area:** `prefix` table (ADR 13)
+- **Example:** the operator moves its module from `com.acme` to `com.acme.eng`. The old prefix row stays with owner `operator`, and an adapter that later wants `com.acme` is refused.
+- **Impact:** an old namespace cannot be reused, which is what "a term only grows" asks for, but nothing says how to release one on purpose.
+- **Proposed fix:** a `bearing vocab` command that releases a namespace with no active terms, recorded as an event.
+
+## The same module version with a different commit or sha256 is accepted
+
+- **Found in:** PR 348 review, round 1
+- **Area:** `prefix` table (ADR 13)
+- **Example:** the operator edits the module file, pins a new commit, and leaves `version: 1.0.0`.
+- **Impact:** the prefix row is replaced, and new terms say version 1.0.0 with another commit. Terms keep their own first commit, so nothing is lost, but the version no longer names one body.
+- **Proposed fix:** refuse a stored version that arrives with another commit or checksum, as boot refuses a rule version with another body.
+
+## Undeclared handler relations are dropped (generic OpenAPI adapter)
+
+- **Found in:** PR 347 review, round 1
+- **Area:** `adapters/openapi` middleware, by design
+- **Example:** a handler adds a `watches` relation the mapping doesn't declare. It is dropped and counted in `bearing.openapi.fields.dropped`, even when marked proposed: what the mapping doesn't declare is outside the allow-list.
+- **Impact:** none intended; a relation a handler needs must be declared for middleware.
+- **Proposed fix:** none; declare the relation in the mapping.
+
+## A derives rule's key is not checked against its target kind
+
+- **Found in:** PR 347 review, round 1
+- **Area:** `internal/duckstore` derive, ADR 13
+- **Example:** a rule with `target_kind: Team` renders `github:repo/acme/api`, the key of a Repository. The rule makes `owned_by` to the repository.
+- **Impact:** a relation whose object is outside the relation's range, until someone fixes the rule.
+- **Proposed fix:** refuse a target record whose known kind is outside the relation's range, and count it under `bearing.derive.failures`.
+
+## Derives rules match the exact kind
+
+- **Found in:** PR 347 review, round 1
+- **Area:** `internal/duckstore` derive, ADR 13
+- **Example:** a rule reads `core:Component`; an observation of `io.k8s:Deployment`, which is `broader` `Component`, does not run it.
+- **Impact:** a rule must name each kind it reads.
+- **Proposed fix:** run a rule for kinds below its subject through `broader`, read as M reads it at query time.
+
+## A fact stated long ago outlives the rule that makes it now
+
+- **Found in:** PR 347 review, round 2
+- **Area:** `internal/duckstore` derive, ADR 13
+- **Example:** in January an observation of `api` states `owned_by payments`; the adapter stops stating it, and since February only a rule makes it. In March the rule stops making it, but the fact stays open: its January stated source keeps it out of the closing pass.
+- **Impact:** an owner that neither the source nor any rule still names, until a snapshot or complete sync closes it.
+- **Proposed fix:** count a stated source only when its observation is the latest from this source for the subject.

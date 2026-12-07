@@ -62,6 +62,11 @@
           "description": "This key is the subject and the entity the object.",
           "type": "string"
         },
+        "proposed": {
+          "default": false,
+          "description": "The adapter inferred the relation rather than read it (a reference\n guessed from a field's name). It is stored proposed: it never answers\n ownership or dependency questions, and it and an asserted relation of\n the same ends stay two facts (ADR 2).",
+          "type": "boolean"
+        },
         "to": {
           "description": "The entity is the subject and this key the object.",
           "type": "string"

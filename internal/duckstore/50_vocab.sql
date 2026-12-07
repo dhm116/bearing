@@ -30,5 +30,12 @@ CREATE TABLE IF NOT EXISTS term (
     domain      VARCHAR[],
     range       VARCHAR[],
     added_at    TIMESTAMPTZ NOT NULL,
+    -- Where the term came from when it was first stored, set on insert and
+    -- never updated: the prefix row holds the module as last loaded. NULL when
+    -- the check did not run (a core module built without a commit).
+    module_version VARCHAR,
+    commit_sha  VARCHAR,
+    sha256      VARCHAR,
+    verified_by VARCHAR,
     retired_at  TIMESTAMPTZ           -- configured kinds only; NULL: active
 );

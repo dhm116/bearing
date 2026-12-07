@@ -6,6 +6,7 @@ import (
 	"maps"
 	"regexp"
 	"slices"
+	"strings"
 	"time"
 
 	modelv1alpha1 "bearing.example/gen/go/bearing/model/v1alpha1"
@@ -126,8 +127,10 @@ func (r *Registry) Extend(kinds []KindDef, preds []Predicate) (*Registry, error)
 			return nil, fmt.Errorf("kind %q: %w: want <namespace>:<Kind>, such as io.k8s:Service", clip(string(d.Name)), ErrKindName)
 		case !vocab.ValidNamespace(m[1]):
 			return nil, fmt.Errorf("kind %q: %w: the namespace must be a reverse domain, such as io.k8s", clip(string(d.Name)), ErrKindName)
-		case m[1] == vocab.CoreNamespace:
-			return nil, fmt.Errorf("kind %q: %w: namespace %s is reserved", clip(string(d.Name)), ErrKindName, vocab.CoreNamespace)
+		case m[1] == vocab.CoreNamespace || vocab.CoreLast(m[1]):
+			// A namespace ending in core would read as core: in config, and so
+			// the operator module could become the only source of kinds.
+			return nil, fmt.Errorf("kind %q: %w: a namespace ending in core is reserved for %s", clip(string(d.Name)), ErrKindName, vocab.CoreNamespace)
 		}
 		if _, ok := n.kinds[d.Name]; ok {
 			return nil, fmt.Errorf("kind %q: %w", clip(string(d.Name)), ErrKindExists)
@@ -161,7 +164,13 @@ func (r *Registry) addPredicate(p Predicate) error {
 	if IsCorePredicate(p.Name) || p.Name == PredicateExists {
 		return fmt.Errorf("%w: only the core claims it", ErrPredicateName)
 	}
-	if !ValidAttributeName(p.Name) {
+	if ns, bare, ok := strings.Cut(p.Name, ":"); ok {
+		// A namespaced predicate is a module's (<namespace>:<name>); the core's
+		// stay bare.
+		if !vocab.ValidNamespace(ns) || ns == vocab.CoreNamespace || vocab.CoreLast(ns) || !ValidAttributeName(bare) {
+			return fmt.Errorf("%w: want <namespace>:<name> with a reverse domain that does not end in core, and lowercase letters, digits and underscores in the name", ErrPredicateName)
+		}
+	} else if !ValidAttributeName(p.Name) {
 		return fmt.Errorf("%w: lowercase letters, digits and underscores, no '.'", ErrPredicateName)
 	}
 	for _, k := range slices.Concat(p.Domain, p.Range) {

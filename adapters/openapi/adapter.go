@@ -89,6 +89,9 @@ type Adapter struct {
 	m    *mapping
 	spec *specDoc
 	mw   map[string][]Middleware
+	// takesMapping is set by Open: only an adapter that reads a directory the
+	// Source names says so in Describe (ADR 14).
+	takesMapping bool
 	// maxBody bounds a response; zero means 64 MiB. Tests lower it.
 	maxBody int64
 }
@@ -104,7 +107,12 @@ func Open(dir string) (*Adapter, error) {
 	if err != nil {
 		return nil, fmt.Errorf("openapi: %w", err)
 	}
-	return New(f)
+	a, err := New(f)
+	if err != nil {
+		return nil, err
+	}
+	a.takesMapping = true // the server named this directory; embedded files (New) come with the binary
+	return a, nil
 }
 
 // New returns an adapter for files, which a binary with middleware embeds. The
@@ -143,7 +151,7 @@ func New(f spec.Files) (*Adapter, error) {
 
 // Describe implements adapter.Adapter.
 func (a *Adapter) Describe(context.Context) (adapter.DescribeResult, error) {
-	res := adapter.DescribeResult{Name: "openapi", Version: Version, ConfigSchema: json.RawMessage(configSchema)}
+	res := adapter.DescribeResult{Name: "openapi", Version: Version, ConfigSchema: json.RawMessage(configSchema), TakesAdapterMapping: a.takesMapping}
 	for _, k := range a.m.kinds {
 		res.Emits = append(res.Emits, model.Kind(k.full))
 		for _, r := range k.routes {
