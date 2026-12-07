@@ -304,17 +304,21 @@ func validValue(f *field, sv *structpb.Value) bool {
 	return true
 }
 
-// relations makes the asserted relations a reference reads from an item.
-//
-// shortcut: a reference guessed from a name (owner_id) is dropped and counted,
-// until relations can be stored proposed (stream D). The store writes every
-// relation it is sent as asserted, so a guess would answer ownership and
-// dependency questions as fact (ADR 2).
+// relations makes the relations a reference reads from an item: asserted
+// from an embedded object that carries the target's key, proposed from a
+// value guessed to be the target's key from the field's name (owner_id), so
+// the guess never answers ownership or dependency questions (ADR 2).
 func (a *Adapter) relations(rf *ref, cfg *Config, item map[string]any, b *built, sp schemaPaths) []*modelv1alpha1.Relation {
 	var out []*modelv1alpha1.Relation
 	for _, v := range rf.field.get(item) {
 		if !rf.embedded {
-			b.dropped[sp.label(rf.field.keys())]++
+			id, ok := scalarString(v)
+			if !ok || id == "" || strings.Contains(id, "/") {
+				b.dropped[sp.label(rf.field.keys())]++
+				continue
+			}
+			to := string(model.NewKey(a.m.keyNS, rf.target.keyType, id))
+			out = append(out, &modelv1alpha1.Relation{Type: rf.full, End: &modelv1alpha1.Relation_To{To: to}, Proposed: true})
 			continue
 		}
 		obj, ok := v.(map[string]any)
@@ -374,10 +378,9 @@ func (a *Adapter) check(k *kind, got *modelv1alpha1.ObservationData, b *built) *
 // handlerRelation checks a relation a handler added, or changed. Its type must
 // be in the mapping's namespace, written in full or bare, and the kind must
 // declare it for middleware (a reference with no field). Its qualifiers are
-// limited to the ones the reference lists. Any other relation is dropped.
-//
-// shortcut: a relation a handler adds without the mapping declaring it is
-// dropped, not sent proposed, until relations can be stored proposed (stream D).
+// limited to the ones the reference lists. Any other relation is dropped,
+// not sent proposed: what the mapping does not declare is outside the
+// allow-list, whatever its status.
 func (a *Adapter) handlerRelation(k *kind, rel *modelv1alpha1.Relation) *modelv1alpha1.Relation {
 	typ := rel.GetType()
 	if !strings.Contains(typ, ":") {

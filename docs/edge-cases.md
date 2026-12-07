@@ -475,14 +475,6 @@ Each entry:
 - **Impact:** a stale value until the field is present again. Rare: Kubernetes sends `containers` always, and a removed label usually leaves its parent map.
 - **Proposed fix:** let the mapping say per field that an absent value means none.
 
-## Guessed references and undeclared handler relations are dropped (generic OpenAPI adapter)
-
-- **Found in:** PR 344 review, round 1
-- **Area:** `adapters/openapi`, ADR 2
-- **Example:** a service has `owner_id: t9`. The mapping marks the reference `guessed`, so the adapter would send `owner` proposed. The store writes every relation it receives as asserted (`Relation` has no status), so the guess would answer "who owns this?".
-- **Impact:** guessed references and relations a handler adds without declaring them are dropped and counted in `bearing.openapi.fields.dropped`. Nothing is proposed yet.
-- **Proposed fix:** when stream D stores proposed facts, give `Relation` a status on the wire and send these proposed. The code has `shortcut:` comments where the drop happens.
-
 ## Parameter values over 1 MiB fail the sync (generic OpenAPI adapter)
 
 - **Found in:** PR 344 review, round 1

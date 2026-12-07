@@ -3,6 +3,7 @@ package duckstore
 import (
 	"errors"
 	"fmt"
+	"reflect"
 	"slices"
 	"testing"
 	"time"
@@ -139,7 +140,7 @@ func TestFactsCarryValuesAndSources(t *testing.T) {
 		{ObservationID: "o1", Source: "gh", ObservedAt: day(1, 1), URL: "https://example.test/o1"},
 		{ObservationID: "o3", Source: "gh", ObservedAt: day(6, 1)},
 	}
-	if !slices.Equal(f01.Sources, want) {
+	if !reflect.DeepEqual(f01.Sources, want) {
 		t.Fatalf("got sources %+v, want %+v", f01.Sources, want)
 	}
 	closed, _ := s.Facts(t.Context(), graph.FactFilter{Subject: "s-db", Predicate: "owned_by", At: day(2, 1)})

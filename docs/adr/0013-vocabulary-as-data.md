@@ -175,6 +175,7 @@ shapes) without their machinery.
     10,400 lines, plus a deny-list for the 14 functions "hermetic" still
     lets through). The spike's rules needed 25 functions in 74 lines, and
     the recommendation is to copy them, adding one when a rule needs it.
+    *Settled in stream D: copied, in `pkg/vocab/funcs.go`.*
   - Links that only a trail of clues supports, such as payments-api →
     Datadog monitor → PagerDuty service. Each step is a proposed fact
     from a rule. Joining steps into a proposed relation, reinforced per

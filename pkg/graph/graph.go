@@ -191,6 +191,10 @@ type Source struct {
 	ObservedAt time.Time
 	// URL links to the record in the source system, when the adapter gave one.
 	URL string
+	// Rules are the derives rules, as id@version, that made the fact from
+	// the observation, sorted; empty when the observation stated it alone
+	// (ADR 13).
+	Rules []string
 }
 
 // FactFilter selects facts. Empty fields match anything.

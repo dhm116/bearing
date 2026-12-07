@@ -389,7 +389,7 @@ Names are written as in `entity_kinds`; the example's mapping uses the
   "rules": [{
     "id": "team-label", "version": 1,
     "kind": "Component", "relation": "owned_by", "target_kind": "Team",
-    "key": "{{ .team }}",
+    "key": "catalog:team/{{ .team }}",
     "justification": "The team label names the owner"
   }]
 }
@@ -403,5 +403,31 @@ Editing an entry without raising its version, or lowering a version, stops
 the start and names the entry. An `id` names one entry across mappings and
 rules. Removing an entry records nothing yet; ending it comes with stream M.
 
-For now the server only records mappings and rules: answers don't read them
-yet.
+Rules run as each observation arrives, inside the same write. What a
+`key` template can read:
+
+- `.kind` and `.key`: the observation's kind and key.
+- The entity's attributes, by name. An attribute in the kind's own
+  namespace is also there by its short name: `.labels` for `io.k8s:labels`.
+  Use `index` for any other name with a colon: `{{ index . "com.other:owner" }}`.
+- Nothing else: not the relations, the evidence link or other records.
+
+Templates may use Go's built-in template functions and a copied subset of
+[Sprig](https://masterminds.github.io/sprig/): `lower`, `upper`, `trim`,
+`trimPrefix`, `trimSuffix`, `contains`, `hasPrefix`, `hasSuffix`,
+`replace`, `trunc`, `quote`, `toString`, `splitList`, `join`, `b64enc`,
+`b64dec`, `sha256sum`, `default`, `empty`, `coalesce`, `toJson`, `first`,
+`last`, `has`, `regexMatch`, `regexFind` and `regexReplaceAll`. Nothing
+reads the clock, the environment or randomness, so `now` or `env` stops
+the start, naming the rule.
+
+The key must be a full key in the observation's own system
+(`catalog:team/payments` for a `catalog:` observation): a rule never joins
+two systems; identity links do that. When the template renders nothing, or
+reads a field the observation doesn't have, the rule makes no fact. When it
+renders a different key than last time, or nothing, the fact it made before
+closes, as one the adapter stopped sending would. An answer names the rule
+behind each fact: `catalog-acme says pay (Component) owned_by payments
+(Team), by rule team-label@1.`
+
+Answers don't read mappings yet.

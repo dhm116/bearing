@@ -81,10 +81,14 @@ the command line prints; their field names are the wire format. Within
 [Changed under ADR 11](#changed-under-adr-11)). `at` is an RFC 3339 time and asks what held
 then; without it the answer is what holds now. With no `since`, `changes`
 asks about the last 24 hours. Every fact carries its sources: the
-observations behind it, each with its source, observed time and link:
+observations behind it, each with its source, observed time and link, and
+`rules`: the derives rules, as `id@version`, that made the fact from that
+observation ([ADR 13](../adr/0013-vocabulary-as-data.md)), absent when the
+observation stated it alone. Sources are listed
 per source the first and the latest, with `source_count` saying how many
-there are in all, counted per fact row: where several rows are merged into
-one fact the counts are summed, so one observation may be counted twice. A
+observations there are in all (one observation counts once, however many
+rules it went through), counted per fact row: where several rows are merged
+into one fact the counts are summed, so one observation may be counted twice. A
 relation carries `qualifiers`, how it holds (for a dependency: protocol,
 port, service and where it was found). In `get`,
 when several sources say the same thing, the answer is one fact with all of

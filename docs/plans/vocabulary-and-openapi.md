@@ -226,10 +226,9 @@ Each is a test that fails if the rule breaks.
   - No core term is emitted, and views merge into one kind.
   - The Acme secret canaries never appear (`testkit.AssertNoLeaks`).
   - A relation a middleware adds without declaring it is dropped and
-    counted until relations can be stored proposed.
+    counted.
   - An embedded `$ref` is asserted only when it carries the target's key;
-    a reference guessed from a name (`owner_id`) is dropped and counted until
-    relations can be stored proposed.
+    a reference guessed from a name (`owner_id`) goes out proposed (since D).
   - A kind that takes route parameters from a stopped kind is left out of
     `complete_sync` too, and a view's snapshot lists only the relations its
     route reads.

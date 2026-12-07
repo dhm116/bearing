@@ -139,7 +139,7 @@ func relationsOf(o interface {
 	return out
 }
 
-func TestAnEmbeddedRefIsAssertedOnlyWithTheTargetsKeyAndAGuessedOneNeverLeavesAndIsCounted(t *testing.T) {
+func TestAnEmbeddedRefIsAssertedOnlyWithTheTargetsKeyAndAGuessedOneGoesOutProposed(t *testing.T) {
 	t.Parallel()
 	const ns = "io.test.refs"
 	a, cfg, _ := svcRig(t, ns, svcHandler)
@@ -163,16 +163,19 @@ func TestAnEmbeddedRefIsAssertedOnlyWithTheTargetsKeyAndAGuessedOneNeverLeavesAn
 	if got := byKey["svc:service/2"]; len(got[ns+":owner"]) != 0 {
 		t.Errorf("service 2 relations = %v, want none: its owner has no id", got)
 	}
-	// owner_id is a guess from a name. The store would take it as asserted, so
-	// it never leaves, for services 3 and 4, and each is counted.
-	for typ, rs := range byKey["svc:service/3"] {
-		t.Errorf("service 3 sent %s %v, want nothing: its only reference is a guess", typ, rs)
+	// owner_id is a guess from a name: it goes out proposed, so the store
+	// never answers ownership from it, and nothing is dropped.
+	for k, team := range map[string]string{"svc:service/3": "svc:team/t9", "svc:service/4": "svc:team/t1"} {
+		got := byKey[k][ns+":maintainer"]
+		if len(got) != 1 || !got[0].GetProposed() || got[0].GetTo() != team {
+			t.Errorf("%s maintainer = %v, want one proposed relation to %s", k, got, team)
+		}
 	}
-	if got := byKey["svc:service/4"][ns+":maintainer"]; len(got) != 0 {
-		t.Errorf("service 4 maintainer = %v, want the guess dropped", got)
+	if owner[0].GetProposed() {
+		t.Errorf("service 1 owner is proposed, want it asserted: it carries the target's key")
 	}
-	if n := labelCount(t, ns+":Service", "owner_id"); n != 2 {
-		t.Errorf("dropped owner_id fields = %d, want 2 (services 3 and 4)", n)
+	if n := labelCount(t, ns+":Service", "owner_id"); n != 0 {
+		t.Errorf("dropped owner_id fields = %d, want 0", n)
 	}
 }
 

@@ -232,8 +232,9 @@ credentials; the server never sends it any.
   a list that holds one, leaves only when the mapping gives a `reason:`. The
   mapping's own relations are cloned before a handler sees them, so a handler
   cannot rewrite one; a relation a handler adds without the mapping declaring
-  it for middleware is dropped and counted, as is a reference guessed from a
-  name, until relations can be stored proposed (ADR 2, stream D). A
+  it for middleware is dropped and counted. A reference guessed from a name
+  is sent proposed, so it never answers ownership or dependency questions
+  (ADR 2). A
   middleware may read a secret to parse it, but cannot send it on by
   accident; it is Go code in the adapter's own process, so reviewing it is
   reviewing the adapter.

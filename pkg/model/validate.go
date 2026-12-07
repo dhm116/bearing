@@ -475,12 +475,13 @@ func (c *checker) observationData(path string, d *modelv1alpha1.ObservationData,
 		}
 		object := r.GetTo() + r.GetFrom()
 		cl := effective(rp, object, observedAt, r.GetValidFrom(), r.GetValidTo(), r.ConfidencePpm, r.GetAbsent())
-		id := fmt.Sprintf("%s\x00%t\x00%s", r.GetType(), isFrom(r), object)
+		// A proposed relation and an asserted one of the same ends are two facts.
+		id := fmt.Sprintf("%s\x00%t\x00%s\x00%t", r.GetType(), isFrom(r), object, r.GetProposed())
 		if prev, ok := seenRel[id]; ok && !prev.sameAs(cl) {
 			c.add(codeDuplicateClaim, rp, "claims the same fact as an earlier relation with different times, confidence or absent")
 		}
 		seenRel[id] = cl
-		if reg, ok := c.reg.Predicate(r.GetType()); ok && reg.Relation && reg.Cardinality == one && !isFrom(r) && cl.asserting() {
+		if reg, ok := c.reg.Predicate(r.GetType()); ok && reg.Relation && reg.Cardinality == one && !isFrom(r) && cl.asserting() && !r.GetProposed() {
 			oneRels[r.GetType()] = append(oneRels[r.GetType()], cl)
 		}
 	}
