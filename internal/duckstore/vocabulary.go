@@ -25,11 +25,18 @@ const (
 
 // SyncVocabulary writes the vocabulary the server booted with to the prefix
 // and term tables, in one transaction (ADR 13). A term only grows: it
-// refuses, wrapping store.ErrVocabularyChanged and naming the term, a kind
-// whose parent changed, a predicate whose shape changed or whose domain or
-// range narrowed, and a core term the core module dropped. It inserts new
-// rows, retires configured kinds reg no longer has at now, and un-retires
-// those it has again.
+// refuses, wrapping store.ErrVocabularyChanged and naming the term, a
+// predicate whose shape changed or whose domain or range narrowed, and a
+// core term the core module dropped. It inserts new rows, retires
+// configured kinds reg no longer has at now, and un-retires those it has
+// again.
+//
+// A kind's parent is not part of its shape: each configured kind's extends
+// is a dated broader mapping row, so a kind can gain, change or drop its
+// parent, and the clusters below it are recomputed in the transaction. The
+// one-broader and cycle checks run in PutMappings, which boot calls next,
+// so moving a broader between a kind's extends and a settings mapping is
+// one edit.
 //
 // It returns the registry to read with: reg plus the retired kinds, with the
 // stored domains and ranges merged in, so facts of a retired kind still
@@ -46,33 +53,34 @@ func (s *Store) SyncVocabulary(ctx context.Context, reg *model.Registry, now tim
 	if reg == nil {
 		reg = model.Core()
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return nil, fmt.Errorf("duckstore: sync vocabulary: begin: %w", err)
-	}
-	defer func() { _ = tx.Rollback() }()
-	if err := syncPrefixes(ctx, tx, modules); err != nil {
-		return nil, fmt.Errorf("duckstore: sync vocabulary: %w", err)
-	}
+	now = now.UTC().Truncate(time.Microsecond)
 	mods := map[string]vocab.Module{vocab.CoreNamespace: vocab.Core()}
 	for _, m := range modules {
 		mods[m.Namespace] = m
 	}
-	retired, err := syncKinds(ctx, tx, reg, now.UTC(), mods)
+	var read *model.Registry
+	err := s.vocabTx(ctx, false, nil, func(tx *sql.Tx) (*model.Registry, error) {
+		if err := syncPrefixes(ctx, tx, modules); err != nil {
+			return nil, err
+		}
+		retired, err := syncKinds(ctx, tx, reg, now, mods)
+		if err != nil {
+			return nil, err
+		}
+		preds, err := syncPredicates(ctx, tx, reg, now, mods)
+		if err != nil {
+			return nil, err
+		}
+		if err := checkPrefixes(ctx, tx); err != nil {
+			return nil, err
+		}
+		read = reg.WithRetired(retired, preds)
+		return read, s.putExtends(ctx, tx, read, now)
+	})
 	if err != nil {
 		return nil, fmt.Errorf("duckstore: sync vocabulary: %w", err)
 	}
-	preds, err := syncPredicates(ctx, tx, reg, now.UTC(), mods)
-	if err != nil {
-		return nil, fmt.Errorf("duckstore: sync vocabulary: %w", err)
-	}
-	if err := checkPrefixes(ctx, tx); err != nil {
-		return nil, fmt.Errorf("duckstore: sync vocabulary: %w", err)
-	}
-	if err := tx.Commit(); err != nil {
-		return nil, fmt.Errorf("duckstore: sync vocabulary: %w", err)
-	}
-	return reg.WithRetired(retired, preds), nil
+	return read, nil
 }
 
 // syncPrefixes records the core module this build carries, then each of
@@ -172,13 +180,11 @@ func syncKinds(ctx context.Context, tx *sql.Tx, reg *model.Registry, now time.Ti
 		return nil, fmt.Errorf("read kinds: %w", err)
 	}
 	for _, k := range reg.Kinds() {
-		if old, ok := stored[k]; ok && old.parent != string(reg.Parent(k)) {
-			return nil, fmt.Errorf("kind %s: %w: parent was %q, now %q: restore the parent, or define a new kind (a term only grows)", k, store.ErrVocabularyChanged, model.Clip(old.parent), model.Clip(string(reg.Parent(k))))
-		}
-		// Re-adding clears retired_at; the parent is unchanged.
+		// Re-adding clears retired_at. parent is the latest extends, kept for a
+		// kind the config drops later; the broader rows keep its history.
 		if _, err := tx.ExecContext(ctx, `INSERT INTO term (name, namespace, type, origin, parent, added_at, module_version, commit_sha, sha256, verified_by)
 			VALUES (?, ?, ?, ?, nullif(?, ''), ?, nullif(?, ''), nullif(?, ''), nullif(?, ''), nullif(?, ''))
-			ON CONFLICT (name) DO UPDATE SET origin = excluded.origin, retired_at = NULL`,
+			ON CONFLICT (name) DO UPDATE SET origin = excluded.origin, parent = excluded.parent, retired_at = NULL`,
 			append([]any{string(k), namespaceOf(string(k)), termKind, origin(model.Core().Valid(k)), string(reg.Parent(k)), now}, provenance(mods, string(k))...)...); err != nil {
 			return nil, fmt.Errorf("kind %s: %w", k, err)
 		}

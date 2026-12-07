@@ -68,15 +68,15 @@ terms:
     extends: Component
 `
 
-// operatorModule writes k8sModule to a file and loads it as boot does: pinned
+// operatorModule writes yaml to a file and loads it as boot does: pinned
 // to a commit and checked against its sha256, git being out of reach.
-func (v *vocabRun) operatorModule() vocab.Module {
+func (v *vocabRun) operatorModule(yaml string) vocab.Module {
 	v.t.Helper()
 	file := filepath.Join(v.t.TempDir(), "k8s.yaml")
-	if err := os.WriteFile(file, []byte(k8sModule), 0o600); err != nil {
+	if err := os.WriteFile(file, []byte(yaml), 0o600); err != nil {
 		v.t.Fatal(err)
 	}
-	sum := sha256.Sum256([]byte(k8sModule))
+	sum := sha256.Sum256([]byte(yaml))
 	l := vocab.OperatorLoader{Git: func(context.Context, string, []string, ...string) ([]byte, error) {
 		return nil, errors.New("no network in an e2e test")
 	}}
@@ -93,12 +93,22 @@ func (v *vocabRun) operatorModule() vocab.Module {
 // the applier and the querier.
 func (v *vocabRun) boot(configured bool) {
 	v.t.Helper()
+	module := ""
+	if configured {
+		module = k8sModule
+	}
+	v.bootModule(module)
+}
+
+// bootModule is boot with the operator module text yaml; empty for none.
+func (v *vocabRun) bootModule(yaml string) {
+	v.t.Helper()
 	reg := model.Core()
 	var modules []vocab.Module
-	if configured {
+	if yaml != "" {
 		// The kind comes from an operator module, read and verified the way
 		// boot reads it, and turned into a registry by the settings.
-		mod := v.operatorModule()
+		mod := v.operatorModule(yaml)
 		var err error
 		if reg, err = (&boot.Settings{}).Registry(&mod); err != nil {
 			v.t.Fatal(err)
@@ -130,7 +140,7 @@ func (v *vocabRun) boot(configured bool) {
 		Store: v.store, Registry: read, Authority: map[string]func(model.Key) bool{"kubernetes-acme": authoritative(v.t, "kubernetes")},
 		Active: map[string][]model.Kind{"kubernetes-acme": v.active},
 	}
-	v.q = &query.Querier{Graph: v.store, Registry: read, Now: v.clock.Now}
+	v.q = &query.Querier{Graph: v.store, Now: v.clock.Now}
 }
 
 // fullSync reads the whole cluster and applies it as one complete sync.
@@ -270,4 +280,67 @@ func (v *vocabRun) lastObserved(predicate string) time.Time {
 		}
 	}
 	return last
+}
+
+// TestAcmeBroaderAfterTheFirstBootAnswersAtOnceAndQ3ListsIt boots Acme's
+// Kubernetes Services as a configured kind extending Component, then reboots
+// with the extends dropped: the dated broader row it became ends, and the
+// Services are no longer Components. A person then accepts the adapter's
+// suggestion that a Service is narrower than a Component (ADR 13): the same
+// store, with no reboot and no sync, answers with them as Components again,
+// and Q3 lists both decisions with author and justification, never the
+// proposal.
+func TestAcmeBroaderAfterTheFirstBootAnswersAtOnceAndQ3ListsIt(t *testing.T) {
+	t.Parallel()
+	v := newVocabRun(t)
+	since := v.clock.Now()
+	v.boot(true)
+	v.fullSync()
+	components := func() int {
+		t.Helper()
+		ms, err := v.q.Find(t.Context(), "payments-api", string(model.KindComponent), 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(ms)
+	}
+	if n := components(); n == 0 {
+		t.Fatal("got no Component named payments-api while the kind extends Component")
+	}
+	v.clock.Set(v.clock.Now().Add(time.Hour))
+	v.bootModule(strings.Replace(k8sModule, "    extends: Component\n", "", 1)) // the operator module drops extends
+	if n := components(); n != 0 {
+		t.Fatalf("got %d Components named payments-api after the extends was dropped, want 0", n)
+	}
+	if err := v.store.PutMappings(t.Context(), []vocab.Mapping{{
+		ID: "service-component", Version: 1, Subject: string(k8sService), Predicate: vocab.Broader, Object: string(model.KindComponent),
+		Author: "kubernetes-acme", Justification: "a Service fronts a component", Proposed: true,
+	}}, v.clock.Now()); err != nil {
+		t.Fatal(err)
+	}
+	v.clock.Set(v.clock.Now().Add(time.Minute))
+	if err := v.store.DecideMapping(t.Context(), graph.MappingDecision{
+		ID: "core/identity/1", Kind: graph.MappingAccept, MappingID: "service-component", Version: 1, Actor: "local:501", Reason: "our Services are components",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if n := components(); n == 0 {
+		t.Fatal("got no Component named payments-api after the broader was accepted, want the Service")
+	}
+	ch, err := v.q.Changes(t.Context(), "", since, v.clock.Now().Add(time.Hour), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, m := range ch.Mappings {
+		got = append(got, m.Kind+" "+m.Mapping.ID+" by "+m.Actor+": "+m.Reason)
+	}
+	want := []string{
+		"accept service-component by local:501: our Services are components",
+		"end extends:com.acme:Service by settings: the kind's definition no longer extends Component",
+		"assert extends:com.acme:Service by settings: the kind's definition extends Component",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("got mapping changes\n%q, want\n%q", got, want)
+	}
 }

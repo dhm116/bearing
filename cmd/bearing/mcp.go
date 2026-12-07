@@ -162,7 +162,7 @@ var mcpTools = []mcpTool{
 		Name:        "changes",
 		Out:         query.Changes{},
 		Slow:        true,
-		Description: "What changed in a time window: facts that were opened or closed, newest first, per record, and the asserted joins and splits of entities, each with its justification. Give a ref to see one entity, or leave it out for everything." + dataNote,
+		Description: "What changed in a time window: facts that were opened or closed, newest first, per record, the asserted joins and splits of entities, and the vocabulary mapping decisions (accepted, rejected, ended or asserted by the settings), each with its justification. Give a ref to see one entity, or leave it out for everything." + dataNote,
 		Schema: schema([]string{"since"}, map[string]any{
 			"ref":   strProp("an entity ID or key, not a name (find_entities finds one from a name); omit for changes to anything"),
 			"since": strProp("start of the window: RFC 3339, a date like 2026-10-01, or a duration back from now such as 72h or 7d"),

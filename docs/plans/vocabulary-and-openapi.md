@@ -280,6 +280,15 @@ Each is a test that fails if the rule breaks.
   - A proposed suggestion never ends an asserted or settings row.
   - Ingest refuses a module version the source's `Describe` didn't publish.
   - `NewNames` takes its namespaces from the loaded modules, not from kinds.
+  - `checkEnd` allow-lists the `core` and `operator` prefix owners once A
+    writes adapter prefix rows, and refuses a namespace with no prefix row
+    (today it only refuses `adapter`, so it fails open).
+  - A suggestion's author comes from the adapter, never from its module;
+    `settings` is refused as a suggestion's author, and suggestion ids are
+    namespaced by adapter, so a suggestion cannot claim an id first.
+  - `GET /v1/vocab/mappings` takes a `limit`.
+  - A's test that a proposed suggestion never ends an asserted or settings
+    row includes a new proposed version of an accepted suggestion.
   - The namespace ownership check calls `vocab.Pins.Allows`, so a pinned
     namespace lets its named adapter claim it.
   - Namespaced predicate names validate on the host through one shared

@@ -36,8 +36,9 @@ Claude Desktop takes the same command in `claude_desktop_config.json`:
 
 A socket works too (`--server /run/bearing/api.sock`), but only when
 `api.link_decisions: off`: the socket serves only the service user and root,
-and with link decisions on, both may decide links, so an agent running as
-either could run `bearing link` itself.
+and with link decisions on, both may decide links and vocabulary mappings, so
+an agent running as either could run `bearing link` or `bearing vocab`
+itself.
 
 Never point an agent's `--store` at the live store file: whoever can write it
 can change links directly. Give an agent only a copy or a demo store.
@@ -70,6 +71,9 @@ claims' objects relate (`likely_same` is a proposal, not a fact). The data
 is the API's ([Claims and relations](spec/api.md#claims-and-relations)); an
 agent words it itself, and should say "likely" for a proposal as the command
 line does. `owners` and the dependency tools also take a name as `ref`.
+`changes` also returns `mappings`, the vocabulary mapping decisions in the
+window with who made each and why
+([Changes answer](spec/api.md#changes-answer)).
 
 These answers changed shape under ADR 11, as the API's did
 ([Changed under ADR 11](spec/api.md#changed-under-adr-11)).
@@ -101,8 +105,10 @@ with that user's rights, as with any `bearing` command. Only the absence of
 write tools keeps an agent from deciding identity links. So:
 
 - Never run the agent as the service user or root on the API socket unless
-  `api.link_decisions: off`: otherwise it can run `bearing link` itself.
-- Never turn on `api.link_decisions: token` for a token an agent holds.
+  `api.link_decisions: off`: otherwise it can run `bearing link` or
+  `bearing vocab` itself.
+- Never turn on `api.link_decisions: token` for a token an agent holds: it
+  could then decide links and mappings too.
 - Give the agent its own token, read from its host's environment.
 - Never point its `--store` at the live store file.
 

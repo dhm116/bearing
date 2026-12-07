@@ -6,6 +6,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/codes"
@@ -133,5 +134,35 @@ func TestSpanContextOfKeepsTheTraceparentWhenOnlyTheTracestateIsBad(t *testing.T
 	}
 	if p, s := store.CleanTrace(tp, big); p != tp || s != "" {
 		t.Errorf("CleanTrace = %q %q, want the traceparent and no tracestate", p, s)
+	}
+}
+
+func TestGraphTracesMappingCalls(t *testing.T) {
+	ctx := context.Background()
+	st, err := store.Open(ctx, store.Config{URL: "mem://"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	g := st.Graph()
+	if g.Vocabulary() == nil {
+		t.Fatal("got no vocabulary through the wrapper")
+	}
+	if _, err := g.Mappings(ctx, graph.MappingFilter{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := g.MappingChanges(ctx, time.Time{}, time.Now(), 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.DecideMapping(ctx, graph.MappingDecision{ID: "d", Kind: graph.MappingAccept, MappingID: "nope", Version: 1, Actor: "a"}); !errors.Is(err, graph.ErrNotFound) {
+		t.Fatalf("got %v, want ErrNotFound", err)
+	}
+	ended := spans.Ended()
+	var got []string
+	for _, sp := range ended[len(ended)-3:] {
+		got = append(got, sp.Name())
+	}
+	if strings.Join(got, " ") != "graph.mappings graph.mapping_changes graph.decide_mapping" {
+		t.Errorf("got spans %v", got)
 	}
 }

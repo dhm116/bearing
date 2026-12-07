@@ -8,6 +8,7 @@ import (
 	"mime"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 
 	"go.opentelemetry.io/otel/trace"
@@ -44,9 +45,10 @@ func (a *API) links(w http.ResponseWriter, r *http.Request, _ Caller) {
 var decisionFields = map[string]bool{"decision": true, "link_id": true, "a": true, "b": true, "reason": true}
 
 // decodeDecision reads a decision body strictly: one JSON object whose keys
-// are exactly the field names, each once, each a string. encoding/json alone
-// would take a key in any case and the last of two.
-func decodeDecision(body io.Reader) (map[string]string, error) {
+// are among fields, each once, each a string but version, a positive
+// integer. encoding/json alone would take
+// a key in any case and the last of two.
+func decodeDecision(body io.Reader, fields map[string]bool) (map[string]string, error) {
 	dec := json.NewDecoder(body)
 	if t, err := dec.Token(); err != nil || t != json.Delim('{') {
 		return nil, errors.Join(errors.New("not an object"), err)
@@ -58,7 +60,7 @@ func decodeDecision(body io.Reader) (map[string]string, error) {
 			return nil, err
 		}
 		k, _ := t.(string)
-		if !decisionFields[k] {
+		if !fields[k] {
 			return nil, errors.New("unknown field")
 		}
 		if _, dup := out[k]; dup {
@@ -67,6 +69,14 @@ func decodeDecision(body io.Reader) (map[string]string, error) {
 		var raw json.RawMessage
 		if err := dec.Decode(&raw); err != nil {
 			return nil, err
+		}
+		if k == "version" {
+			// The one number a decision takes: a positive integer, kept as its text.
+			if n, err := strconv.ParseInt(string(raw), 10, 64); err != nil || n < 1 {
+				return nil, errors.New("not a positive integer")
+			}
+			out[k] = string(raw)
+			continue
 		}
 		var v string
 		if len(raw) == 0 || raw[0] != '"' {
@@ -89,29 +99,8 @@ func decodeDecision(body io.Reader) (map[string]string, error) {
 // decide puts a person's decision on the log. It answers 202 only after the
 // event is there, and 503 when the log refuses, as a sync request does.
 func (a *API) decide(w http.ResponseWriter, r *http.Request, c Caller) {
-	reqID := requestID(r.Context())
-	// Who may decide is the setting's to say (C-API-8), and an agent never
-	// may; refused before the body is read.
-	if !a.cfg.LinkDecisions.allows(c) {
-		apiFail(w, http.StatusForbidden, "forbidden", "this caller may not decide identity links", reqID)
-		return
-	}
-	if p := parseParams(r); p.err != "" {
-		badRequest(w, r, "invalid_request", p.err)
-		return
-	}
-	if mt, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || mt != "application/json" {
-		apiFail(w, http.StatusUnsupportedMediaType, "unsupported_media_type", "the body must be application/json", reqID)
-		return
-	}
-	req, err := decodeDecision(http.MaxBytesReader(w, r.Body, maxDecisionBytes))
-	if err != nil {
-		var tooBig *http.MaxBytesError
-		if errors.As(err, &tooBig) {
-			apiFail(w, http.StatusRequestEntityTooLarge, "too_large", "the request body is too large", reqID)
-			return
-		}
-		badRequest(w, r, "invalid_request", "the body must be one JSON object of strings: decision, link_id or a and b, and reason, each once")
+	req, ok := a.readDecision(w, r, c, "identity links", decisionFields, "decision, link_id or a and b, and reason")
+	if !ok {
 		return
 	}
 	for _, v := range []string{req["link_id"], req["a"], req["b"]} {
@@ -120,36 +109,84 @@ func (a *API) decide(w http.ResponseWriter, r *http.Request, c Caller) {
 			return
 		}
 	}
-	if strings.ContainsFunc(req["reason"], badReasonRune) {
-		badRequest(w, r, "invalid_request", "reason may not hold control characters other than newline and tab")
-		return
-	}
 	d := LinkDecision{Kind: graph.DecisionKind(req["decision"]), LinkID: req["link_id"], A: req["a"], B: req["b"], Reason: req["reason"]}
 	if err := d.Validate(); err != nil {
-		badRequest(w, r, "invalid_request", strings.TrimPrefix(err.Error(), graph.ErrInvalidDecision.Error()+": "))
+		badRequest(w, r, "invalid_request", decisionText(err))
 		return
 	}
 	if code, msg := a.checkDecision(r, &d); code != 0 {
-		apiFail(w, code, map[int]string{http.StatusNotFound: "not_found", http.StatusBadRequest: "invalid_request", http.StatusServiceUnavailable: "unavailable"}[code], msg, reqID)
+		apiFail(w, code, map[int]string{http.StatusNotFound: "not_found", http.StatusBadRequest: "invalid_request", http.StatusServiceUnavailable: "unavailable"}[code], msg, requestID(r.Context()))
 		return
 	}
 	logged, err := a.cfg.Server.DecideLink(r.Context(), d, actorOf(c))
+	answerLogged(w, r, "link", logged, err)
+}
+
+// readDecision reads a person's decision request, refusing it (and answering)
+// unless the caller may decide what, under api.link_decisions (C-API-8), and
+// the body is one JSON object of strings among fields, described by usage.
+// An agent never decides. The caller is refused before the body is read.
+func (a *API) readDecision(w http.ResponseWriter, r *http.Request, c Caller, what string, fields map[string]bool, usage string) (map[string]string, bool) {
+	reqID := requestID(r.Context())
+	if !a.cfg.LinkDecisions.allows(c) {
+		apiFail(w, http.StatusForbidden, "forbidden", "this caller may not decide "+what, reqID)
+		return nil, false
+	}
+	if p := parseParams(r); p.err != "" {
+		badRequest(w, r, "invalid_request", p.err)
+		return nil, false
+	}
+	if mt, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || mt != "application/json" {
+		apiFail(w, http.StatusUnsupportedMediaType, "unsupported_media_type", "the body must be application/json", reqID)
+		return nil, false
+	}
+	req, err := decodeDecision(http.MaxBytesReader(w, r.Body, maxDecisionBytes), fields)
+	if err != nil {
+		var tooBig *http.MaxBytesError
+		if errors.As(err, &tooBig) {
+			apiFail(w, http.StatusRequestEntityTooLarge, "too_large", "the request body is too large", reqID)
+			return nil, false
+		}
+		badRequest(w, r, "invalid_request", "the body must be one JSON object of strings: "+usage+", each once")
+		return nil, false
+	}
+	if strings.ContainsFunc(req["reason"], badReasonRune) {
+		badRequest(w, r, "invalid_request", "reason may not hold control characters other than newline and tab")
+		return nil, false
+	}
+	return req, true
+}
+
+// answerLogged answers a decision the server tried to log: 202 with where it
+// is, or why not.
+func answerLogged(w http.ResponseWriter, r *http.Request, what string, logged Logged, err error) {
+	reqID := requestID(r.Context())
 	switch {
 	case errors.Is(err, ErrNoLinkDecider):
-		apiFail(w, http.StatusNotImplemented, "not_implemented", "this server does not take link decisions", reqID)
-		return
+		apiFail(w, http.StatusNotImplemented, "not_implemented", "this server does not take "+what+" decisions", reqID)
+	case errors.Is(err, graph.ErrNotFound):
+		apiFail(w, http.StatusNotFound, "not_found", "no open "+what+" has that id", reqID)
 	case errors.Is(err, graph.ErrInvalidDecision):
-		badRequest(w, r, "invalid_request", strings.TrimPrefix(err.Error(), graph.ErrInvalidDecision.Error()+": "))
-		return
+		badRequest(w, r, "invalid_request", decisionText(err))
 	case err != nil:
 		if r.Context().Err() == nil {
-			_ = telemetry.Fail(r.Context(), trace.SpanFromContext(r.Context()), telemetry.Logger(pkgName), "link decision not logged", errors.New(cleanErrorText(err.Error())))
+			_ = telemetry.Fail(r.Context(), trace.SpanFromContext(r.Context()), telemetry.Logger(pkgName), what+" decision not logged", errors.New(cleanErrorText(err.Error())))
 		}
 		w.Header().Set("Retry-After", "5")
 		apiFail(w, http.StatusServiceUnavailable, "unavailable", "the decision could not be logged; try again", reqID)
-		return
+	default:
+		writeJSON(w, http.StatusAccepted, syncAccepted{EventID: logged.ID, Offset: int64(logged.Offset)})
 	}
-	writeJSON(w, http.StatusAccepted, syncAccepted{EventID: logged.ID, Offset: int64(logged.Offset)})
+}
+
+// decisionText is a refused decision's reason, without the prefixes the
+// store and graph.ErrInvalidDecision add: what the caller must change.
+func decisionText(err error) string {
+	msg := err.Error()
+	if _, after, ok := strings.Cut(msg, graph.ErrInvalidDecision.Error()+": "); ok {
+		return after
+	}
+	return msg
 }
 
 // checkDecision looks up what a decision names, so a request the store would
@@ -221,7 +258,7 @@ func (a *API) checkDecision(r *http.Request, d *LinkDecision) (int, string) {
 		// Applying is asynchronous, so a refusal by the store would only be
 		// dead-lettered: check here, along one line of descent as the store does.
 		ka, kb := es[0].Kind, es[1].Kind // each cluster's deepest kind
-		if d.Kind == graph.Join && ka != "" && kb != "" && !a.cfg.Server.cfg.Registry.OneLine(ka, kb) {
+		if d.Kind == graph.Join && ka != "" && kb != "" && !g.Vocabulary().OneLine(ka, kb) {
 			return http.StatusBadRequest, "records of different kinds cannot be joined"
 		}
 		d.A, d.B = string(ra), string(rb)

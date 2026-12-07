@@ -131,8 +131,9 @@ func (s *Store) evFacts(ctx context.Context, db querier, r graph.EvidenceRequest
 	where += ` AND ` + from + `.cluster_id IN (` + placeholders(len(clusters)) + `)`
 	args = append(args, anySlice(clusters)...)
 	if len(r.Predicates) > 0 {
-		where += ` AND f.predicate IN (` + placeholders(len(r.Predicates)) + `)`
-		args = append(args, anySlice(r.Predicates)...)
+		preds := s.matching(r.Predicates)
+		where += ` AND f.predicate IN (` + placeholders(len(preds)) + `)`
+		args = append(args, anySlice(preds)...)
 	}
 	rows, err := db.QueryContext(ctx, `SELECT `+from+`.cluster_id, `+to+`.cluster_id, coalesce(`+to+`.kind, ''),
 	f.id, f.subject_id, f.predicate, f.object_id, CAST(f.value AS VARCHAR), f.status, f.confidence, f.valid_from, f.valid_to,
@@ -199,14 +200,14 @@ func (s *Store) answers(r graph.EvidenceRequest, ef evFact) bool {
 		return true
 	}
 	if ef.toKind != "" {
-		return s.reg.IsA(model.Kind(ef.toKind), r.AnswerKind)
+		return s.registry().IsA(model.Kind(ef.toKind), r.AnswerKind)
 	}
-	p, ok := s.reg.Predicate(ef.f.Predicate)
+	p, ok := s.registry().Predicate(ef.f.Predicate)
 	allowed := p.Range
 	if r.Reverse {
 		allowed = p.Domain
 	}
-	return ok && len(allowed) > 0 && !slices.ContainsFunc(allowed, func(k model.Kind) bool { return !s.reg.IsA(k, r.AnswerKind) })
+	return ok && len(allowed) > 0 && !slices.ContainsFunc(allowed, func(k model.Kind) bool { return !s.registry().IsA(k, r.AnswerKind) })
 }
 
 // assemble turns the chosen paths into claims: it attaches sources, names the

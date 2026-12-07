@@ -392,6 +392,45 @@ func (c *Client) Decide(ctx context.Context, d Decision) (*DecisionAccepted, err
 	return &a, nil
 }
 
+// Mappings is query.Querier.Mappings, asked of the server.
+func (c *Client) Mappings(ctx context.Context, status string) ([]query.Mapping, error) {
+	v := url.Values{}
+	set(v, "status", status)
+	var a struct {
+		Mappings []query.Mapping `json:"mappings"`
+	}
+	if err := c.get(ctx, "/v1/vocab/mappings", v, &a); err != nil {
+		return nil, err
+	}
+	return a.Mappings, nil
+}
+
+// MappingDecision is a person's decision on a vocabulary mapping: Decision
+// is accept, reject or end.
+type MappingDecision struct {
+	Decision  string `json:"decision"`
+	MappingID string `json:"mapping_id"`
+	// Version is the version reviewed; zero lets the server take the open one.
+	Version int    `json:"version,omitempty"`
+	Reason  string `json:"reason,omitempty"`
+}
+
+// DecideMapping sends a mapping decision. The server checks it first, so a
+// decision the store would refuse comes back as an error naming what the
+// mapping needs; it answers once the decision is on its event log.
+func (c *Client) DecideMapping(ctx context.Context, d MappingDecision) (*DecisionAccepted, error) {
+	b, err := json.Marshal(d)
+	if err != nil {
+		return nil, fmt.Errorf("apiclient: %w", err)
+	}
+	var a DecisionAccepted
+	if err := c.do(ctx, http.MethodPost, "/v1/vocab/decisions", bytes.NewReader(b), &a); err != nil {
+		return nil, notFoundAbout(err, d.MappingID)
+	}
+	a.EventID = cleanText(a.EventID, 64)
+	return &a, nil
+}
+
 func refValues(ref string, at time.Time) url.Values {
 	v := url.Values{"ref": {ref}}
 	set(v, "at", timeText(at))

@@ -23,7 +23,7 @@ CREATE TABLE IF NOT EXISTS term (
     namespace   VARCHAR NOT NULL,
     type        VARCHAR NOT NULL,     -- a TermType name
     origin      VARCHAR NOT NULL,     -- 'core' (the core module) or 'configured'
-    parent      VARCHAR,              -- kinds only; NULL: no parent
+    parent      VARCHAR,              -- kinds only; NULL: no parent. A cache of the latest extends, for a retired kind; the broader mapping rows decide parents
     value_type  VARCHAR,              -- attributes only
     cardinality VARCHAR,              -- predicates only
     conflict    VARCHAR,              -- predicates only

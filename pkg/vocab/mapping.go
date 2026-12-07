@@ -26,7 +26,15 @@ type Mapping struct {
 	Rule          *Rule
 	Author        string
 	Justification string
+	// Proposed marks a suggestion that waits for a person's decision; the
+	// settings' mappings are asserted.
+	Proposed bool
 }
+
+// SettingsAuthor is the Author of the mappings the operator's settings hold,
+// and of the broader rows kinds' extends become. Only editing the settings
+// changes them: a person's decision is refused.
+const SettingsAuthor = "settings"
 
 // Rule is what a derives rule makes from an observation of its subject: a
 // relation to the record of TargetKind whose key Key renders.

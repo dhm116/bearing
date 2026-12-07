@@ -132,6 +132,39 @@ message LinkDecided {
   Actor actor = 6;
 }
 
+// MappingDecided is a person's decision on a vocabulary mapping (ADR 13): a
+// proposed mapping is accepted or rejected, and one in force is ended or
+// rejected. It is appended to the core/identity partition, since a broader
+// mapping changes clusters, and applied in order, once.
+message MappingDecided {
+  // What the person decided.
+  enum Decision {
+    // Not set; refused.
+    DECISION_UNSPECIFIED = 0;
+    // Assert a proposed mapping.
+    DECISION_ACCEPT = 1;
+    // Close a mapping, proposed or in force, without asserting it.
+    DECISION_REJECT = 2;
+    // Close a mapping in force.
+    DECISION_END = 3;
+  }
+
+  // The mapping's id; the decision acts on its open version.
+  string mapping_id = 1;
+  // What was decided.
+  Decision decision = 2;
+  // Why, as free text, as LinkDecided's reason.
+  string reason = 3;
+  // Who decided: what the authenticator proved. Never an agent.
+  Actor actor = 4;
+  // The version that was open when the server checked and logged the
+  // decision: the one the caller named, when it named one (a request naming
+  // another is refused), else the one open then. The store refuses the
+  // decision when it is applied with another version open, so it never
+  // lands on a version newer than the one checked.
+  int64 version = 5;
+}
+
 // Actor is who asked for an event.
 message Actor {
   // What the authenticator proved: "token" for the API token, or

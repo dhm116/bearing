@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io/fs"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	_ "github.com/duckdb/duckdb-go/v2" // registers the "duckdb" driver
@@ -59,7 +60,13 @@ type Store struct {
 	db    *sql.DB
 	now   func() time.Time
 	newID func() string
-	reg   *model.Registry
+	// base is the booted vocabulary; live is base as the mappings in force
+	// make it (ADR 13), swapped by the writes that change them. vocabMu
+	// orders those writes and SetRegistry.
+	vocabMu sync.Mutex
+	base    *model.Registry
+	inForce mapped
+	live    atomic.Pointer[model.Registry]
 	// linkEvery is Config.LinkEvery; set it before the first Ingest.
 	linkEvery time.Duration
 	// logWrite serializes event log writers, so offsets are handed out in
@@ -97,16 +104,34 @@ func Open(ctx context.Context, c Config) (*Store, error) {
 		_ = db.Close()
 		return nil, fmt.Errorf("duckstore: %w", err)
 	}
-	return &Store{db: db, now: c.Now, newID: c.NewID, reg: c.Registry, linkEvery: c.LinkEvery}, nil
+	s := &Store{db: db, now: c.Now, newID: c.NewID, base: c.Registry, linkEvery: c.LinkEvery}
+	if s.inForce, err = loadMapped(ctx, db); err != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("duckstore: %w", err)
+	}
+	s.live.Store(s.base.WithMappings(s.inForce.broader, s.inForce.exact))
+	return s, nil
 }
 
 // SetRegistry changes Config.Registry for a store opened from a URL. Call it
-// before the first Ingest; it is not safe alongside one.
+// before the first Ingest; it is not safe alongside one. The mappings in
+// force still apply on top of r.
 func (s *Store) SetRegistry(r *model.Registry) {
-	if r != nil {
-		s.reg = r
+	if r == nil {
+		return
 	}
+	s.vocabMu.Lock()
+	defer s.vocabMu.Unlock()
+	s.base = r
+	s.live.Store(r.WithMappings(s.inForce.broader, s.inForce.exact))
 }
+
+// registry is the vocabulary today: the booted one with the mappings in
+// force.
+func (s *Store) registry() *model.Registry { return s.live.Load() }
+
+// Vocabulary implements graph.Graph.
+func (s *Store) Vocabulary() *model.Registry { return s.registry() }
 
 // SetLinkEvery changes Config.LinkEvery for a store opened from a URL. Call it
 // before the first Ingest; it is not safe alongside one.

@@ -28,6 +28,12 @@ func newServiceQuerier(t *testing.T) *query.Querier {
 	if err != nil {
 		t.Fatal(err)
 	}
+	return serviceQuerier(t, reg)
+}
+
+// serviceQuerier is newServiceQuerier's store with the vocabulary reg.
+func serviceQuerier(t *testing.T, reg *model.Registry) *query.Querier {
+	t.Helper()
 	s, err := duckstore.Open(context.Background(), duckstore.Config{
 		Now: func() time.Time { return at(100) }, NewID: testkit.NewSeqIDs("e").NewID, Registry: reg,
 	})
@@ -47,7 +53,7 @@ func newServiceQuerier(t *testing.T) *query.Querier {
 	if _, err := s.Ingest(context.Background(), graph.IngestRequest{Source: "k8s", Observations: obs}); err != nil {
 		t.Fatal(err)
 	}
-	return &query.Querier{Graph: s, Registry: reg}
+	return &query.Querier{Graph: s}
 }
 
 func TestFindByAKindIncludesItsDescendants(t *testing.T) {
@@ -92,7 +98,7 @@ func TestRuntimesByAKindIncludeItsDescendants(t *testing.T) {
 
 func TestQueriesRefuseAKindOnlyAConfiguredRegistryKnows(t *testing.T) {
 	t.Parallel()
-	_, err := (&query.Querier{Graph: newServiceQuerier(t).Graph}).Find(t.Context(), "x", "io.k8s:Service", 0)
+	_, err := serviceQuerier(t, model.Core()).Find(t.Context(), "x", "io.k8s:Service", 0)
 	if !errors.Is(err, query.ErrInvalidRequest) {
 		t.Fatalf("got %v, want the core registry to refuse io.k8s:Service", err)
 	}
@@ -110,7 +116,7 @@ func TestOwnersTreatsADescendantOfPersonAsAPerson(t *testing.T) {
 	if len(o.Teams) != 0 {
 		t.Errorf("got teams %+v, want none: an com.acme:Contractor is a Person, not a team", o.Teams)
 	}
-	core := &query.Querier{Graph: q.Graph}
+	core := serviceQuerier(t, model.Core())
 	if o, err = core.Owners(t.Context(), "kubernetes:service/acme/owned", time.Time{}, true); err != nil || len(o.Teams) != 1 {
 		t.Errorf("got %+v, %v, want the core registry to list it as a team", o, err)
 	}

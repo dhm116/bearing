@@ -117,7 +117,8 @@ func TestAssembleLoadsSettingsMappingsAndSupersedesANewVersion(t *testing.T) {
 			s.Store.URL = "duckdb://" + file
 			s.Mappings, s.Rules = []MappingSettings{mapping}, []RuleSettings{rule}
 		})
-		w.useOperator(t, k8sService)
+		// No extends: it would be a second broader beside the mapping's.
+		w.useOperator(t, strings.Replace(k8sService, "    extends: Component\n", "", 1))
 		writeDecl(t, w, svcDecl(true))
 		r, err := Assemble(t.Context(), w.settings, w.boot(testkit.NewClock(epoch.AddDate(0, 0, day))))
 		if err == nil {

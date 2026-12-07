@@ -117,7 +117,18 @@ the relations and attributes that go with them, are the **vocabulary**
   `io.k8s:Service` extending `Component` is a `Component`. A question about a
   kind also covers its descendants, so question 1 about components answers
   for services too. A kind with no parent works for lookups, search and
-  history, but never answers the five MVP questions.
+  history, but never answers the five MVP questions. The store keeps each
+  `extends` as a dated `broader` mapping, so a kind can gain, change or lose
+  its parent at any start.
+- **Mappings** relate terms ([ADR 13](adr/0013-vocabulary-as-data.md)):
+  `broader` (a parent, from `extends`, the settings' `mappings` or a person),
+  `exact_match` (an adapter's predicate means a core one) and rules. Answers
+  read the mappings in force when they are asked, as they read clusters. A
+  person reviews proposed ones with `bearing vocab review` and decides with
+  `bearing vocab accept|reject|end`; the decision goes through the event log
+  like a link decision, and accepting or ending a `broader` recomputes the
+  clusters below it in the same transaction. `bearing changes` lists every
+  decision. A kind has at most one `broader` in force.
 - **Active, inactive, retired.** An adapter declares the kinds it emits, each
   required or `optional`. A kind the vocabulary holds is *active* for that
   source. An optional kind nobody configured is *inactive*: its observations
@@ -133,18 +144,19 @@ Where each rule is checked:
 | When | What | Where |
 | --- | --- | --- |
 | Start | The operator module is pinned to a full commit and verified; its names, parents and shapes are valid; a required declared kind exists | `pkg/vocab/operator.go`, `pkg/server/boot` |
-| Start | A term only grows: a changed parent or shape, a narrowed domain or range, or a core term the core module dropped refuses the start, naming the term | `Store.SyncVocabulary`, `internal/duckstore/vocabulary.go` |
+| Start | A term only grows: a changed shape, a narrowed domain or range, or a core term the core module dropped refuses the start, naming the term | `Store.SyncVocabulary`, `internal/duckstore/vocabulary.go` |
+| Start, and each mapping decision | One `broader` per kind, no cycle, every mapping ends at a core or operator term, an `exact_match` has one shape at both ends | `Store.PutMappings`, `Store.DecideMapping`, `internal/duckstore/mapping.go` |
 | Each page | Observations of kinds the source does not keep are dropped | `adapter.DropInactive`, `server.StoreApplier` |
 | Each page | What is left is validated against the vocabulary | `pkg/model` |
 | Complete sync | Only active kinds close what the source stopped listing | `internal/duckstore/ingest.go` |
 
-A refused start names the kind or predicate. If a configured kind's parent
-changed, restore the parent or define a new kind. If an attribute's shape
+A refused start names the kind, predicate or mapping. If an attribute's shape
 (type, cardinality, conflict policy) changed, restore the shape or use a new
 attribute name. If a domain or range narrowed, add the kind back to it.
 
 Config changes take a restart. The server builds the vocabulary once at start
-and hands it to the store, the matcher and the queries.
+and hands it to the store, the matcher and the queries; mapping decisions
+change what the store and the queries read without one.
 
 Read next: `pkg/model/vocabulary.go`, `pkg/server/boot/assemble.go`.
 

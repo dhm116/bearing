@@ -3,8 +3,8 @@
 How a caller reaches a running `bearing server`: the routes, who may use
 each, and what the answers look like. Draft, like the rest of the
 specification; the routes are under `/v1` until the MVP closes. Every
-authenticated caller may call every route except link decisions, which
-`api.link_decisions` grants; there are no roles yet.
+authenticated caller may call every route except link and mapping
+decisions, which `api.link_decisions` grants; there are no roles yet.
 
 ## Listeners
 
@@ -65,11 +65,13 @@ is a 400. Times are RFC 3339. `find` and `runtimes` with a `kind` that is not a 
 | `GET /v1/get` | `query.get` | `ref` (required), `at` | The entity: its kind, name, keys and the facts about it |
 | `GET /v1/owner` | `query.owner` | `ref` (required), `at`, `members` (`true`, or `false` or absent for none; any other value is 400 `invalid_request`) | Who owns it: a claim per asserted `owned_by` fact, or, when there are none, per asserted `approves_changes` fact (CODEOWNERS), and how the owners relate; see [Claims and relations](#claims-and-relations). Each claim keeps its predicate. With `members=true`, `teams` also lists the people on each owning team that is not a person: `[{"team": Ref, "members": [{id, kind, name, key, role, since, as_of, sources}], "members_truncated"}]`. Members are the people with an asserted `member_of` fact to the team at `at`, maintainers first and then by name, at most 50 per team (`members_truncated` says more exist); a person in several sources is one entry with all their sources, and `role` is what a source gives (`maintainer` or `member` from GitHub; the directory gives none). A person who left is not listed. Without `members`, there is no `teams` field |
 | `GET /v1/related` | `query.related` | `ref` (required), `predicate`, `direction` (`out`, the default, or `in`), `depth` (1 to 10, default 1), `at` | What it relates to: `out` follows facts from it (what it depends on), `in` follows facts to it (what depends on it). A claim per fact crossed, with its path; see [Claims and relations](#claims-and-relations) |
-| `GET /v1/changes` | `query.changes` | `ref`, `since`, `until`, `limit` (1 to 1,000) | Facts opened or closed in the window, newest first, and the asserted joins and splits; see [Changes answer](#changes-answer) |
+| `GET /v1/changes` | `query.changes` | `ref`, `since`, `until`, `limit` (1 to 1,000) | Facts opened or closed in the window, newest first, the asserted joins and splits, and the mapping decisions; see [Changes answer](#changes-answer) |
 | `GET /v1/find` | `query.find` | `q` (required, at most 256 bytes), `kind`, `limit` (1 to 100, default 20) | `{"matches": [...]}`: entities whose name or keys resemble `q`, best first, each with a score from 0 to 1 |
 | `GET /v1/runtimes` | `query.runtimes` | `language` (required; `golang` means `go`, `nodejs` means `node`), `below` (a version such as `1.22`), `kind`, `at`, `limit` (1 to 1,000 entities per list, default 1,000) | Which entities declare a version of the language (`runtime` facts from manifests). With `below`: `below` lists entities with a declaration whose lowest allowed version is under it (a range such as `>=18` or `^20` counts as its lower bound), `unknown` those with none below and one that cannot be read (`lts/hydrogen`, `*`; never guessed), and `at_or_above` counts the rest; every entity shows all its declarations (`version`, `file`, `lower`, `is_below`, `is_unknown`, `sources`; see [Runtimes answer](#runtimes-answer)). Without `below`, `entities` lists every declaration. `truncated` says a list was cut at `limit`. 400 for a missing `language`, a `below` that is not a plain version, a `kind` that is not a kind, or a `limit` out of range |
 | `GET /v1/links` | `links.list` | `status` (`proposed` or `asserted`), `kind` (`same_as` or `distinct_from`), `entity` (an entity ID, record ID or key; 404 when nothing has it), `limit` (1 to 1,000, default 100) | `{"links": [...]}`: the open identity links, strongest first (below). This is the review queue when `status=proposed` |
 | `POST /v1/links/decisions` | `links.decide` | JSON body (below) | 202 `{"event_id", "offset"}`, only after the decision is on the event log (partition `core/identity`); the worker applies it in order, once. 400 for a malformed decision or one the store would refuse, 404 for a link or record that does not exist, 403 for a caller `api.link_decisions` does not allow or an agent, 415 for a body that is not `application/json`, 501 when the server takes no decisions |
+| `GET /v1/vocab/mappings` | `vocab.mappings` | `status` (`proposed` or `asserted`; absent for both) | `{"mappings": [...]}`: the open vocabulary mappings by id (below). This is the review queue when `status=proposed` |
+| `POST /v1/vocab/decisions` | `vocab.decide` | JSON body (below) | 202 `{"event_id", "offset"}`, only after the store has checked the decision and it is on the event log (partition `core/identity`); the worker applies it in order, once. 400 for a malformed decision or one the store refuses, with what to change in the message; 404 for a mapping with no open version; 403, 415 and 501 as for link decisions |
 | `POST /v1/sources/{source}/sync` | `sync.request` | none | 202 `{"event_id", "offset"}`, only after the request is on the event log. `event_id` names the request; `offset` is its position in the source's partition of the log. No route reads either back yet. While a source's last sync request is not yet applied, another request for it is not logged: the answer is the same 202 with the pending request's `event_id` and `offset`, so a loop of requests cannot fill the log. The pending request may already be running, in which case a change made after it started is seen by the next sync, not by this one |
 
 `ref` is an entity ID or a key such as `github:repo/acme/payments`, at most
@@ -243,9 +245,71 @@ their hops show the links that join them.
 | every record reference | (new) | `cluster`, `cluster_kind`, `keys` |
 | every fact | (new) | `id` |
 
+**Mappings.** A vocabulary mapping ([ADR 13](../adr/0013-vocabulary-as-data.md))
+relates two terms: `broader` (a kind is a narrower kind of another, as
+`extends` says), `exact_match` (two predicates of one shape), `close_match`, or
+`derives` (a rule). Each one in a `mappings` answer has `id`, `version`,
+`subject`, `predicate`, `object`, `status` (`asserted`, in force, or
+`proposed`, waiting for review), `author` (`settings` for the settings file
+and for a kind's `extends`, which is stored as a `broader` with the id
+`extends:<kind>`; an adapter's source for its suggestions), `justification`,
+`valid_from`, and for a rule *omitempty* `rule` (`target_kind`, `key`,
+`guess`).
+
+**Mapping decisions.** The body of `POST /v1/vocab/decisions` is one JSON
+object of strings, as a link decision's: `decision`, one of `accept` (assert
+a proposed mapping), `reject` (close a mapping, proposed or in force, without
+asserting it) and `end` (close a mapping in force); `mapping_id`; an
+optional `reason`; and an optional `version`, the one integer in the body:
+the version the caller reviewed. When it is given and another version is
+open, the answer is a 400 naming both, so a decision never lands on a
+version its caller did not see; without it the server takes the open one. Answers read the mappings in force when they are asked, so
+a decision changes them as soon as it is applied, for past times too.
+Accepting or ending a `broader` recomputes, in the same transaction, the
+clusters of every record of that kind and the kinds below it.
+
+What each decision does to a mapping's open version:
+
+| Decision | `proposed` | `asserted` |
+| --- | --- | --- |
+| `accept` | Asserted from the decision's time | 400: already in force |
+| `reject` | Closed; not proposed again | Closed (ends it) |
+| `end` | 400: reject it instead | Closed |
+
+The server logs the version it checked; when two people accept at once, the
+second is applied as a no-op with a warning. A decision applied when another
+version is open, or dated before it opened, is refused and becomes a dead
+letter, so a decision never lands on a version the person did not see.
+
+Before logging, the server asks the store to check the decision, and answers
+400 with the store's reason for what it refuses:
+
+- a mapping from the settings, or a kind's `extends`: edit the settings;
+- a `broader` whose subject is a core kind, at boot too, until that is
+  ruled on (issue #351);
+- ending a proposal: reject it;
+- a second `broader` in force for one kind, `extends` included, naming both;
+- a `broader` that makes a cycle;
+- a mapping whose object is an adapter's term: every mapping ends at a core
+  or operator term;
+- an `exact_match` between two kinds (use `broader`), between predicates of
+  different shapes, or whose domain or range is not within the other's. The
+  message names the `broader` the mapping needs first, such as `it needs a
+  mapping io.k8s:Namespace broader Environment first`. Ending a `broader` that
+  an `exact_match` in force needs is refused, naming it: `end exact_match
+  <id> first`.
+
+The same checks run at boot on the settings' mappings, so no decision can
+stop Bearing booting. Who may decide is `api.link_decisions`' to say, and a
+decision the store refuses when it is applied becomes a dead letter at once,
+as for links. Rejecting or ending a `derives` rule in force, or dropping one
+from the settings, closes in the same transaction the open facts that only
+its versions back, at the decision's time; a fact an observation states, or
+another rule makes, stays open.
+
 ### Changes answer
 
-`GET /v1/changes` answers `{since, until, changes, identity}`. `changes` are
+`GET /v1/changes` answers `{since, until, changes, identity, mappings}`. `changes` are
 the facts opened or closed in the window, newest first, each `{kind, at,
 fact}` with record references. `identity` lists the asserted joins and splits
 of clusters in the window, newest first, one per decision (rows one decision
@@ -260,7 +324,18 @@ Each event has:
 | `links` | Every asserted row the event opened or closed: `id`, `kind`, `change` (`opened` or `closed`), `effect` (what that did to the clusters when written: `joined`, `split`, `none` or `refused`), `a`, `b` (record IDs), and *omitempty* `promoted_from`, the proposal an asserted row promoted, whose matcher evidence stays with it |
 | `justification` | `rule` (`linked_ids` or `shared_key` from a source, a settings rule, or `person`), and *omitempty* `observation_id`, `decision` (the person's decision, its event ID), `actor` and `reason` |
 
-`limit` bounds `changes` and `identity` each.
+`mappings` lists the mapping decisions in the window, newest first, whatever
+the `ref`, since a mapping changes what answers mean for every entity:
+`{decision, kind, at, mapping, actor, reason}`. The `mapping` there has no
+`status` or `valid_from`: those are the open row's, and appear only in
+`GET /v1/vocab/mappings`. `kind` is `accept`, `reject`
+or `end` for a person's decision (`decision` is its event ID, `actor` the
+person, `reason` theirs), or `assert` and `end` for the settings at boot:
+`actor` is `settings`, `reason` the mapping's justification or why it ended.
+Boot finding a settings mapping unchanged is not a decision. Proposals never
+appear.
+
+`limit` bounds `changes`, `identity` and `mappings` each.
 
 ### Runtimes answer
 
@@ -334,7 +409,7 @@ The listeners come from the `listen`, `auth` and `api` blocks of the settings fi
 | `listen.peer_rate_per_minute` | Requests a minute per peer before authentication (default 1,200) |
 | `listen.insecure_no_peer_rate` | Turn the per-peer request limit off |
 | `auth.token_env` | Name of the variable that holds the API token |
-| `api.link_decisions` | Who may decide identity links: `socket` (default), `token` or `off` |
+| `api.link_decisions` | Who may decide identity links and vocabulary mappings: `socket` (default), `token` or `off` |
 
 A limit that is present must be positive. The TLS certificate and key are
 read once at start; changing them needs a restart.
@@ -351,14 +426,14 @@ carries `Retry-After`, in seconds.
 | --- | --- |
 | 400 | `invalid_request` |
 | 401 | `unauthenticated` |
-| 403 | `forbidden` (a link decision from a caller `api.link_decisions` does not allow, or from an agent) |
+| 403 | `forbidden` (a link or mapping decision from a caller `api.link_decisions` does not allow, or from an agent) |
 | 404 | `not_found`, `unknown_source` |
 | 405 | `method_not_allowed` |
 | 413 | `too_large` |
 | 415 | `unsupported_media_type` (a decision body that is not `application/json`) |
 | 429 | `rate_limited`, `too_many_reads` |
 | 500 | `internal` |
-| 501 | `not_implemented` (the server takes no link decisions) |
+| 501 | `not_implemented` (the server takes no link or mapping decisions) |
 | 503 | `busy`, `unavailable` (the event log refused a sync request or a decision) |
 | 504 | `timeout` |
 
@@ -405,6 +480,12 @@ decision and print the event ID and offset; they need `--server` (or
 `$BEARING_SERVER`), since decisions go through the server's event log, and
 `--store` is a usage error. The decision is applied a moment later, so
 `bearing links` straight after may not show it yet.
+
+`bearing vocab review [--all]` lists the proposed mappings (`--all` adds
+those in force), each with its author and justification. `bearing vocab
+accept|reject|end <mapping id> [--version N] [--reason TEXT]` sends a mapping decision and
+prints the event ID and offset; a decision the store refuses is an error
+naming what to change. All four need `--server` (or `$BEARING_SERVER`).
 
 `--json` through `--server` prints the body the server sent, indented and with
 no field dropped, so a field a newer server adds shows at once; the text

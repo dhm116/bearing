@@ -8,6 +8,8 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"google.golang.org/protobuf/proto"
+
 	eventv1alpha1 "bearing.example/gen/go/bearing/event/v1alpha1"
 	"bearing.example/pkg/graph"
 	"bearing.example/pkg/model"
@@ -68,9 +70,12 @@ func (e permanentError) Unwrap() error { return e.error }
 // ErrNoLinkDecider means the server was not given a LinkDecider.
 var ErrNoLinkDecider = errors.New("server: link decisions are not configured")
 
-// LinkDecider carries out a person's decision on a link; graph.Graph is one.
+// LinkDecider carries out a person's decision on an identity link or a
+// vocabulary mapping; graph.Graph is one.
 type LinkDecider interface {
 	Decide(ctx context.Context, d graph.Decision) (graph.LinkResult, error)
+	DecideMapping(ctx context.Context, d graph.MappingDecision) error
+	Mappings(ctx context.Context, f graph.MappingFilter) ([]graph.MappingRow, error)
 }
 
 // LinkDecision is a request to decide a link, as DecideLink takes it.
@@ -134,15 +139,18 @@ func (s *Server) DecideLink(ctx context.Context, d LinkDecision, actor *eventv1a
 	}
 	enum := decisionEnums[d.Kind]
 	msg := &eventv1alpha1.LinkDecided{A: d.A, B: d.B, Decision: enum, LinkId: d.LinkID, Reason: clipReason(d.Reason), Actor: actor}
+	return s.logDecision(ctx, string(identityPartition)+"/"+s.cfg.NewID(), msg)
+}
+
+// logDecision appends a person's decision to the identity partition as
+// event id, and returns once it is there.
+func (s *Server) logDecision(ctx context.Context, id string, msg proto.Message) (Logged, error) {
 	typ, _ := model.EventType(msg)
 	data, err := model.EncodeJSON(msg)
 	if err != nil {
 		return Logged{}, fmt.Errorf("encode decision: %w", err)
 	}
-	ev := store.Event{
-		ID: string(identityPartition) + "/" + s.cfg.NewID(), Partition: identityPartition,
-		Type: typ, Time: s.clk.Now().UTC(), Data: data,
-	}
+	ev := store.Event{ID: id, Partition: identityPartition, Type: typ, Time: s.clk.Now().UTC(), Data: data}
 	stamp(ctx, &ev)
 	got, err := s.cfg.Log.Append(ctx, []store.Event{ev})
 	if err != nil {
@@ -153,6 +161,41 @@ func (s *Server) DecideLink(ctx context.Context, d LinkDecision, actor *eventv1a
 	}
 	s.wakeUp()
 	return Logged{ID: ev.ID, Offset: got[0].Offset}, nil
+}
+
+// decisionEvent decodes a person's decision event into msg, refusing for good
+// what no retry fixes: bad data, another partition, or an actor who is not a
+// person. A server with no decider is retried.
+func (s *Server) decisionEvent(e store.Entry, msg interface {
+	proto.Message
+	GetActor() *eventv1alpha1.Actor
+},
+) error {
+	if err := model.DecodeJSON(e.Data, msg); err != nil {
+		return permanentError{fmt.Errorf("event %s: %w", e.ID, err)}
+	}
+	if e.Partition != identityPartition {
+		return permanentError{fmt.Errorf("event %s is in partition %q, not %q", e.ID, e.Partition, identityPartition)}
+	}
+	if s.cfg.Links == nil {
+		return fmt.Errorf("event %s: %w", e.ID, ErrNoLinkDecider)
+	}
+	if msg.GetActor().GetSubject() == "" || msg.GetActor().GetAgent() {
+		return permanentError{fmt.Errorf("event %s: not decided by a person", e.ID)}
+	}
+	return nil
+}
+
+// decisionApplied maps what the store said about a decision to the
+// worker's: a refusal is dead-lettered at once.
+func decisionApplied(e store.Entry, err error) error {
+	if errors.Is(err, graph.ErrInvalidDecision) || errors.Is(err, graph.ErrNotFound) {
+		return permanentError{fmt.Errorf("event %s: %w", e.ID, err)}
+	}
+	if err != nil {
+		return fmt.Errorf("event %s: %w", e.ID, err)
+	}
+	return nil
 }
 
 // clipReason cuts a reason to maxReasonBytes of valid UTF-8, without control
@@ -186,17 +229,8 @@ func badReasonRune(r rune) bool {
 // from a view that a decision has since changed.
 func (s *Server) handleLinkDecided(ctx context.Context, e store.Entry) error {
 	msg := &eventv1alpha1.LinkDecided{}
-	if err := model.DecodeJSON(e.Data, msg); err != nil {
-		return permanentError{fmt.Errorf("event %s: %w", e.ID, err)}
-	}
-	if e.Partition != identityPartition {
-		return permanentError{fmt.Errorf("event %s is in partition %q, not %q", e.ID, e.Partition, identityPartition)}
-	}
-	if s.cfg.Links == nil {
-		return fmt.Errorf("event %s: %w", e.ID, ErrNoLinkDecider)
-	}
-	if msg.GetActor().GetSubject() == "" || msg.GetActor().GetAgent() {
-		return permanentError{fmt.Errorf("event %s: not decided by a person", e.ID)}
+	if err := s.decisionEvent(e, msg); err != nil {
+		return err
 	}
 	var kind graph.DecisionKind
 	for k, v := range decisionEnums {
@@ -210,11 +244,8 @@ func (s *Server) handleLinkDecided(ctx context.Context, e store.Entry) error {
 		ID: e.ID, Kind: kind, LinkID: msg.GetLinkId(), A: msg.GetA(), B: msg.GetB(),
 		Actor: msg.GetActor().GetSubject(), Reason: clipReason(msg.GetReason()), At: e.Time,
 	})
-	if errors.Is(err, graph.ErrInvalidDecision) || errors.Is(err, graph.ErrNotFound) {
-		return permanentError{fmt.Errorf("event %s: %w", e.ID, err)}
-	}
-	if err != nil {
-		return fmt.Errorf("event %s: %w", e.ID, err)
+	if err := decisionApplied(e, err); err != nil {
+		return err
 	}
 	if res == (graph.LinkResult{}) {
 		telemetry.Logger(pkgName).WarnContext(ctx, "a link decision changed nothing: the link was already in that state, or the event was applied before",

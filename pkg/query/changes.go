@@ -26,6 +26,10 @@ type Changes struct {
 	// Identity are the joins and splits of clusters in the window, one per
 	// decision; proposals never appear.
 	Identity []IdentityChange `json:"identity"`
+	// Mappings are the vocabulary mapping decisions in the window, newest
+	// first (ADR 13). They change what answers mean, about any entity, so
+	// they are listed whatever the ref.
+	Mappings []MappingChange `json:"mappings"`
 }
 
 // The kinds of IdentityChange.
@@ -84,8 +88,9 @@ type Justification struct {
 }
 
 // Changes returns the facts opened or closed in [since, until), about the
-// entity ref names or, when ref is empty, about anything, and the asserted
-// joins and splits in the window (ADR 11). until defaults to now and since to
+// entity ref names or, when ref is empty, about anything, the asserted
+// joins and splits in the window (ADR 11), and the mapping decisions in it
+// (ADR 13). until defaults to now and since to
 // 24 hours before until; limit bounds each list, zero meaning the store's
 // default.
 func (q *Querier) Changes(ctx context.Context, ref string, since, until time.Time, limit int) (*Changes, error) {
@@ -161,6 +166,11 @@ func (q *Querier) Changes(ctx context.Context, ref string, since, until time.Tim
 		limit = MaxChangesLimit
 	}
 	out.Identity = out.Identity[:min(limit, len(out.Identity))]
+	mcs, err := q.Graph.MappingChanges(ctx, since, until, limit)
+	if err != nil {
+		return nil, fmt.Errorf("changes: %w", err)
+	}
+	out.Mappings = mappingChanges(mcs)
 	return out, nil
 }
 

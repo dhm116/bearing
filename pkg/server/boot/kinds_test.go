@@ -377,9 +377,13 @@ func TestAssembleRefusesAVocabularyThatChangesAStoredKind(t *testing.T) {
 	if _, err := boot(k8sService); err != nil {
 		t.Fatalf("the same vocabulary again: got %v, want a start", err)
 	}
-	_, err = boot(strings.Replace(k8sService, "extends: Component", "extends: Repository", 1))
-	if !errors.Is(err, store.ErrVocabularyChanged) || !strings.Contains(err.Error(), "com.acme:Service") {
-		t.Fatalf("got %v, want a refusal naming com.acme:Service", err)
+	_, err = boot(strings.Replace(k8sService, "cardinality: one\n    conflict: none", "cardinality: many\n    conflict: set", 1))
+	if !errors.Is(err, store.ErrVocabularyChanged) || !strings.Contains(err.Error(), "cluster_ip") {
+		t.Fatalf("got %v, want a refusal naming cluster_ip", err)
+	}
+	// A new parent is not a change of shape: extends is a dated broader (ADR 13).
+	if _, err := boot(strings.Replace(k8sService, "extends: Component", "extends: Repository", 1)); err != nil {
+		t.Fatalf("a new parent: got %v, want a start", err)
 	}
 	// Without the kind the start succeeds and the retired kind is not active.
 	active, err = boot("")

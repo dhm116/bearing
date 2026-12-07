@@ -160,9 +160,9 @@ func (q *Querier) scorer(at time.Time) scorer {
 	}
 	halfLife := q.HalfLife
 	if halfLife == nil {
-		halfLife = match.Config{Registry: q.Registry}.HalfLifeOf
+		halfLife = match.Config{Registry: q.vocabulary()}.HalfLifeOf
 	}
-	return scorer{at: at, halfLife: halfLife, reg: q.Registry}
+	return scorer{at: at, halfLife: halfLife, reg: q.vocabulary()}
 }
 
 // link is l as a person reviews it, with both records and its evidence.

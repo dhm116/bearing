@@ -127,8 +127,6 @@ func TestSyncVocabularyRefusesAChangeToAStoredKindOrPredicate(t *testing.T) {
 		first, second *model.Registry
 		subject       string
 	}{
-		{"parent changed", withKinds(t, []model.KindDef{svc}), withKinds(t, []model.KindDef{{Name: "com.acme:Service", Parent: model.KindPackage}}), "com.acme:Service"},
-		{"parent dropped", withKinds(t, []model.KindDef{svc}), withKinds(t, []model.KindDef{{Name: "com.acme:Service"}}), "com.acme:Service"},
 		{"cardinality changed", withKinds(t, []model.KindDef{svc}, attrP), withKinds(t, []model.KindDef{svc}, many), "pager_rota"},
 		{"domain narrowed", withKinds(t, []model.KindDef{svc, unit}, relP), withKinds(t, []model.KindDef{svc, unit}, narrowDomain), "routes_to"},
 		{"any range narrowed", withKinds(t, []model.KindDef{svc}, anyRel), withKinds(t, []model.KindDef{svc}, narrowAny), "routes_to"},
@@ -227,8 +225,11 @@ func TestSyncVocabularyKeepsTheTablesAcrossARestart(t *testing.T) {
 	}
 
 	s = newStore(t, Config{Path: path})
-	if _, err := s.SyncVocabulary(t.Context(), withKinds(t, []model.KindDef{{Name: "com.acme:Service", Parent: model.KindPackage}}), at(2), testkit.ModulesOf(withKinds(t, []model.KindDef{{Name: "com.acme:Service", Parent: model.KindPackage}}))...); !errors.Is(err, store.ErrVocabularyChanged) {
-		t.Fatalf("got %v after restart, want the stored parent refused", err)
+	many := attrP
+	many.Cardinality, many.Conflict = modelv1alpha1.Cardinality_CARDINALITY_MANY, modelv1alpha1.ConflictPolicy_CONFLICT_POLICY_SET
+	changed := withKinds(t, []model.KindDef{svc, api, unit}, many, relP)
+	if _, err := s.SyncVocabulary(t.Context(), changed, at(2), testkit.ModulesOf(changed)...); !errors.Is(err, store.ErrVocabularyChanged) {
+		t.Fatalf("got %v after restart, want the stored shape refused", err)
 	}
 	read := syncOK(t, s, withKinds(t, []model.KindDef{svc, unit}, attrP, relP), 3)
 	if got, ok := read.Retired("com.acme:Api"); !ok || !got.Equal(at(3)) {

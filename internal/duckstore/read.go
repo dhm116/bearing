@@ -36,7 +36,7 @@ func (s *Store) Entity(ctx context.Context, ref string) (graph.Entity, error) {
 			return graph.Entity{}, err
 		}
 		if ok {
-			ents, err := entities(ctx, db, s.reg, []string{cluster})
+			ents, err := entities(ctx, db, s.registry(), []string{cluster})
 			if err != nil {
 				return graph.Entity{}, err
 			}
@@ -180,7 +180,7 @@ func (s *Store) Find(ctx context.Context, query string, kind model.Kind, limit i
 		if limit <= 0 {
 			limit = 20
 		}
-		kinds := s.reg.Descendants(kind) // a kind includes its descendants
+		kinds := s.registry().Descendants(kind) // a kind includes its descendants
 		kp, kargs := placeholders(len(kinds)), anySlice(kinds)
 		// Every record yields one row for its name and one per key; the best
 		// row (lowest tier, highest score) stands for its record, and the best
@@ -234,7 +234,7 @@ ORDER BY b.tier, b.score DESC, b.id, r.tier, r.score DESC, r.rec`,
 		if len(ids) == 0 {
 			return nil, nil
 		}
-		byID, err := entities(ctx, db, s.reg, ids)
+		byID, err := entities(ctx, db, s.registry(), ids)
 		if err != nil {
 			return nil, fmt.Errorf("find %q: %w", query, err)
 		}
@@ -262,8 +262,9 @@ func (s *Store) Facts(ctx context.Context, f graph.FactFilter) ([]graph.Fact, er
 			args = append(args, string(f.Subject))
 		}
 		if f.Predicate != "" {
-			where += ` AND f.predicate = ?`
-			args = append(args, f.Predicate)
+			preds := s.matching([]string{f.Predicate})
+			where += ` AND f.predicate IN (` + placeholders(len(preds)) + `)`
+			args = append(args, anySlice(preds)...)
 		}
 		if f.Object != "" {
 			where += ` AND oe.cluster_id = ?`
@@ -314,8 +315,9 @@ func (s *Store) Walk(ctx context.Context, r graph.WalkRequest) ([]graph.Step, er
 		where, args := holdsAt(r.At, true)
 		where += ` AND f.object_id IS NOT NULL`
 		if len(r.Predicates) > 0 {
-			where += ` AND f.predicate IN (` + placeholders(len(r.Predicates)) + `)`
-			args = append(args, anySlice(r.Predicates)...)
+			preds := s.matching(r.Predicates)
+			where += ` AND f.predicate IN (` + placeholders(len(preds)) + `)`
+			args = append(args, anySlice(preds)...)
 		}
 		args = append(args, string(start), r.MaxDepth)
 		rows, err := db.QueryContext(ctx, `

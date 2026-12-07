@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	modelv1alpha1 "bearing.example/gen/go/bearing/model/v1alpha1"
 	_ "bearing.example/internal/duckstore" // registers mem and duckdb
 	"bearing.example/pkg/graph"
 	"bearing.example/pkg/model"
@@ -58,11 +59,16 @@ func TestSyncVocabularyThroughTheWrapperKeepsErrVocabularyChanged(t *testing.T) 
 		t.Fatal(err)
 	}
 	defer func() { _ = s.Close() }()
-	first, err := model.Core().Extend([]model.KindDef{{Name: "com.acme:Service", Parent: model.KindComponent}}, nil)
+	attr := model.Predicate{
+		Name: "pager_rota", Type: modelv1alpha1.ValueType_VALUE_TYPE_STRING,
+		Cardinality: modelv1alpha1.Cardinality_CARDINALITY_ONE, Conflict: modelv1alpha1.ConflictPolicy_CONFLICT_POLICY_ONE,
+	}
+	first, err := model.Core().Extend(nil, []model.Predicate{attr})
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := model.Core().Extend([]model.KindDef{{Name: "com.acme:Service", Parent: model.KindPackage}}, nil)
+	attr.Cardinality, attr.Conflict = modelv1alpha1.Cardinality_CARDINALITY_MANY, modelv1alpha1.ConflictPolicy_CONFLICT_POLICY_SET
+	second, err := model.Core().Extend(nil, []model.Predicate{attr})
 	if err != nil {
 		t.Fatal(err)
 	}

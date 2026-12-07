@@ -344,6 +344,10 @@ func TestAPIDecisionsHaveTheirOwnRateLimit(t *testing.T) {
 	if rec := w.decide("admin", body); rec.Code != http.StatusTooManyRequests || decodeError(t, rec).Code != "rate_limited" {
 		t.Errorf("a second decision: got %d %s, want 429", rec.Code, rec.Body.String())
 	}
+	// Mapping decisions share the bucket.
+	if rec := w.decideMapping("admin", `{"decision":"accept","mapping_id":"catalog-slug"}`); rec.Code != http.StatusTooManyRequests || decodeError(t, rec).Code != "rate_limited" {
+		t.Errorf("a mapping decision after it: got %d %s, want 429", rec.Code, rec.Body.String())
+	}
 	if rec := w.do("admin", http.MethodGet, "/v1/links"); rec.Code != http.StatusOK {
 		t.Errorf("a read after it: got %d, want 200", rec.Code)
 	}
