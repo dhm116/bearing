@@ -2,11 +2,14 @@ package server
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	eventv1alpha1 "bearing.example/gen/go/bearing/event/v1alpha1"
 	"bearing.example/pkg/graph"
+	"bearing.example/pkg/model"
 	"bearing.example/pkg/store"
+	"bearing.example/pkg/telemetry"
 )
 
 var mappingEnums = map[graph.MappingDecisionKind]eventv1alpha1.MappingDecided_Decision{
@@ -20,7 +23,9 @@ var mappingEnums = map[graph.MappingDecisionKind]eventv1alpha1.MappingDecided_De
 type MappingDecision struct {
 	Kind      graph.MappingDecisionKind
 	MappingID string
-	Reason    string
+	// Version is the version the person reviewed; zero takes the open one.
+	Version int
+	Reason  string
 }
 
 // DecideMapping checks a person's decision on the open version of a mapping
@@ -48,6 +53,9 @@ func (s *Server) DecideMapping(ctx context.Context, d MappingDecision, actor *ev
 		return Logged{}, fmt.Errorf("mapping %s: %w", d.MappingID, graph.ErrNotFound)
 	}
 	version := open[0].Version
+	if d.Version != 0 && d.Version != version {
+		return Logged{}, fmt.Errorf("%w: version %d is open, not %d: review it again", graph.ErrInvalidDecision, version, d.Version)
+	}
 	id := string(identityPartition) + "/" + s.cfg.NewID()
 	if err := s.cfg.Links.DecideMapping(ctx, graph.MappingDecision{
 		ID: id, Kind: d.Kind, MappingID: d.MappingID, Version: version, Actor: actor.GetSubject(), At: s.clk.Now(), DryRun: true,
@@ -74,8 +82,15 @@ func (s *Server) handleMappingDecided(ctx context.Context, e store.Entry) error 
 	}
 	s.identityMu.Lock()
 	defer s.identityMu.Unlock()
-	return decisionApplied(e, s.cfg.Links.DecideMapping(ctx, graph.MappingDecision{
+	err := s.cfg.Links.DecideMapping(ctx, graph.MappingDecision{
 		ID: e.ID, Kind: kind, MappingID: msg.GetMappingId(), Version: int(msg.GetVersion()),
 		Actor: msg.GetActor().GetSubject(), Reason: clipReason(msg.GetReason()), At: e.Time,
-	}))
+	})
+	if errors.Is(err, graph.ErrUnchanged) {
+		// Two people accepted at once: the first decision stands.
+		telemetry.Logger(pkgName).WarnContext(ctx, "a mapping decision changed nothing: the mapping was already in that state",
+			"event", e.ID, "decision", string(kind), "mapping", model.Clip(msg.GetMappingId()))
+		return nil
+	}
+	return decisionApplied(e, err)
 }

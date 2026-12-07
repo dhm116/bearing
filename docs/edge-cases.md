@@ -544,7 +544,7 @@ Each entry:
 - **Found in:** PR #350 review (stream M)
 - **Area:** vocabulary, store
 - **Example:** `vocabTx` stores the new registry, then commits. A query that read the registry from Go (for descendants) in between and then waits for the connection reads the new vocabulary against the old rows; if the commit then fails, the old registry is put back.
-- **Impact:** a read during a failed commit may use a vocabulary that never took effect. The window is the commit itself, and commits rarely fail.
+- **Impact:** a read, or an Ingest's cluster recompute, during a failed commit may use a vocabulary that never took effect, and clusters recomputed then persist until their records are touched again. The window is the commit itself, and commits rarely fail.
 - **Proposed fix:** swap after the commit, holding a read lock that queries take for their whole read.
 
 ## exact_match is followed one hop

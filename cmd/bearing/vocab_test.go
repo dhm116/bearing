@@ -52,11 +52,11 @@ func TestVocabReviewsAndDecidesThroughTheServer(t *testing.T) {
 	if out := run("review"); !strings.Contains(out, "team-slug@1 (proposed): slug close_match name") || !strings.Contains(out, "by github-acme, since 2026-10-01T00:00:00Z: a slug is a short name") {
 		t.Errorf("review: got %q, want the proposal with its author and justification", out)
 	}
-	if out := run("accept", "team-slug", "--reason", "checked"); !strings.Contains(out, "logged") {
+	if out := run("accept", "team-slug", "--version", "1", "--reason", "checked"); !strings.Contains(out, "logged") {
 		t.Errorf("accept: got %q, want the decision logged", out)
 	}
 	ds := w.mappingDecisions()
-	if len(ds) != 1 || ds[0].GetMappingId() != "team-slug" || ds[0].GetDecision() != eventv1alpha1.MappingDecided_DECISION_ACCEPT || ds[0].GetReason() != "checked" {
+	if len(ds) != 1 || ds[0].GetMappingId() != "team-slug" || ds[0].GetDecision() != eventv1alpha1.MappingDecided_DECISION_ACCEPT || ds[0].GetReason() != "checked" || ds[0].GetVersion() != 1 {
 		t.Errorf("got %v, want the accept with its reason", ds)
 	}
 	// The server checks before it logs: ending a proposal names the fix.
@@ -73,14 +73,15 @@ func TestVocabIsRefusedBeforeItIsSent(t *testing.T) {
 	w := newWorld(t)
 	addr := w.serve()
 	for name, args := range map[string][]string{
-		"no subcommand":      {"vocab"},
-		"an unknown one":     {"vocab", "promote", "x"},
-		"accept with none":   {"vocab", "accept", "--server", addr},
-		"review with one":    {"vocab", "review", "x", "--server", addr},
-		"a store":            {"vocab", "accept", "x", "--store", "mem://"},
-		"no server":          {"vocab", "review"},
-		"--all on accept":    {"vocab", "accept", "x", "--all", "--server", addr},
-		"--reason on review": {"vocab", "review", "--reason", "x", "--server", addr},
+		"no subcommand":       {"vocab"},
+		"an unknown one":      {"vocab", "promote", "x"},
+		"accept with none":    {"vocab", "accept", "--server", addr},
+		"review with one":     {"vocab", "review", "x", "--server", addr},
+		"a store":             {"vocab", "accept", "x", "--store", "mem://"},
+		"no server":           {"vocab", "review"},
+		"--all on accept":     {"vocab", "accept", "x", "--all", "--server", addr},
+		"--reason on review":  {"vocab", "review", "--reason", "x", "--server", addr},
+		"--version on review": {"vocab", "review", "--version", "1", "--server", addr},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := w.cliWith(nil, args...); !errors.Is(err, errUsage) {

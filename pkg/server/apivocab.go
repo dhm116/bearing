@@ -2,6 +2,7 @@ package server
 
 import (
 	"net/http"
+	"strconv"
 	"strings"
 
 	"bearing.example/pkg/graph"
@@ -26,14 +27,14 @@ func (a *API) mappings(w http.ResponseWriter, r *http.Request, _ Caller) {
 }
 
 // mappingDecisionFields are the keys a mapping decision body may hold.
-var mappingDecisionFields = map[string]bool{"decision": true, "mapping_id": true, "reason": true}
+var mappingDecisionFields = map[string]bool{"decision": true, "mapping_id": true, "version": true, "reason": true}
 
 // decideMapping puts a person's decision on a vocabulary mapping on the log,
 // after the store has checked it: a refusal is a 400 that names what the
 // mapping needs first. Who may decide is api.link_decisions' to say, as for
 // identity links.
 func (a *API) decideMapping(w http.ResponseWriter, r *http.Request, c Caller) {
-	req, ok := a.readDecision(w, r, c, "vocabulary mappings", mappingDecisionFields, "decision, mapping_id and reason")
+	req, ok := a.readDecision(w, r, c, "vocabulary mappings", mappingDecisionFields, "decision, mapping_id, reason and an integer version")
 	if !ok {
 		return
 	}
@@ -43,6 +44,9 @@ func (a *API) decideMapping(w http.ResponseWriter, r *http.Request, c Caller) {
 		return
 	}
 	d := MappingDecision{Kind: graph.MappingDecisionKind(req["decision"]), MappingID: id, Reason: req["reason"]}
+	if v, ok := req["version"]; ok {
+		d.Version, _ = strconv.Atoi(v) // decodeDecision checked it
+	}
 	logged, err := a.cfg.Server.DecideMapping(r.Context(), d, actorOf(c))
 	answerLogged(w, r, "mapping", logged, err)
 }

@@ -317,7 +317,7 @@ Each is in [`edge-cases.md`](../edge-cases.md) with an example and a fix.
   attributed to `token`, not to a person.
 - **The socket trusts the service account.** Every process running as the
   service user is an administrator on the socket and, in `socket` mode, may
-  decide identity links. The server refuses its own descendants, but a local
+  decide identity links and vocabulary mappings. The server refuses its own descendants, but a local
   adapter that detaches a process from the server's tree (its parent exits
   and it is re-parented) is not caught. Nor is a reused PID: a descendant can
   pass its connection to another process over `SCM_RIGHTS` and exit, and the

@@ -410,7 +410,9 @@ func (c *Client) Mappings(ctx context.Context, status string) ([]query.Mapping, 
 type MappingDecision struct {
 	Decision  string `json:"decision"`
 	MappingID string `json:"mapping_id"`
-	Reason    string `json:"reason,omitempty"`
+	// Version is the version reviewed; zero lets the server take the open one.
+	Version int    `json:"version,omitempty"`
+	Reason  string `json:"reason,omitempty"`
 }
 
 // DecideMapping sends a mapping decision. The server checks it first, so a

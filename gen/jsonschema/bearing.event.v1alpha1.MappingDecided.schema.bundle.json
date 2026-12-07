@@ -80,7 +80,7 @@
             }
           ],
           "default": 0,
-          "description": "The version the server checked the decision against. A decision on\n another open version is refused, so it never applies to one the person\n did not see."
+          "description": "The version that was open when the server checked and logged the\n decision: the one the caller named, when it named one (a request naming\n another is refused), else the one open then. The store refuses the\n decision when it is applied with another version open, so it never\n lands on a version newer than the one checked."
         }
       },
       "title": "Mapping Decided",

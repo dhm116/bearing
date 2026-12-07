@@ -42,7 +42,7 @@
 // ones, and accepts, rejects or ends one:
 //
 //	bearing vocab review --server /run/bearing/api.sock
-//	bearing vocab accept <mapping id> --reason "a Namespace is an environment"
+//	bearing vocab accept <mapping id> --version 1 --reason "a Namespace is an environment"
 //	bearing vocab reject <mapping id>
 //	bearing vocab end <mapping id>
 //
@@ -93,7 +93,7 @@ const usage = `usage:
   bearing link accept|reject|undo-distinct <link ID> [--reason TEXT] --server ADDR [--json]
   bearing link join|split <ref> <ref> [--reason TEXT] --server ADDR [--json]
   bearing vocab review [--all] --server ADDR [--json]
-  bearing vocab accept|reject|end <mapping id> [--reason TEXT] --server ADDR [--json]
+  bearing vocab accept|reject|end <mapping id> [--version N] [--reason TEXT] --server ADDR [--json]
   bearing mcp [--store URL | --server ADDR]
   bearing server --settings FILE
   bearing source sync <source> [--server ADDR] [--json]

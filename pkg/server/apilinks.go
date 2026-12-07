@@ -8,6 +8,7 @@ import (
 	"mime"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 
 	"go.opentelemetry.io/otel/trace"
@@ -44,7 +45,8 @@ func (a *API) links(w http.ResponseWriter, r *http.Request, _ Caller) {
 var decisionFields = map[string]bool{"decision": true, "link_id": true, "a": true, "b": true, "reason": true}
 
 // decodeDecision reads a decision body strictly: one JSON object whose keys
-// are among fields, each once, each a string. encoding/json alone would take
+// are among fields, each once, each a string but version, a positive
+// integer. encoding/json alone would take
 // a key in any case and the last of two.
 func decodeDecision(body io.Reader, fields map[string]bool) (map[string]string, error) {
 	dec := json.NewDecoder(body)
@@ -67,6 +69,14 @@ func decodeDecision(body io.Reader, fields map[string]bool) (map[string]string, 
 		var raw json.RawMessage
 		if err := dec.Decode(&raw); err != nil {
 			return nil, err
+		}
+		if k == "version" {
+			// The one number a decision takes: a positive integer, kept as its text.
+			if n, err := strconv.ParseInt(string(raw), 10, 64); err != nil || n < 1 {
+				return nil, errors.New("not a positive integer")
+			}
+			out[k] = string(raw)
+			continue
 		}
 		var v string
 		if len(raw) == 0 || raw[0] != '"' {

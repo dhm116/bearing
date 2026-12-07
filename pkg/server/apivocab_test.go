@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	eventv1alpha1 "bearing.example/gen/go/bearing/event/v1alpha1"
 	"bearing.example/pkg/graph"
@@ -140,5 +141,68 @@ func TestMappingDecisionsTheStoreRefusesAreDeadLettered(t *testing.T) {
 	waitFor(t, "the decisions to be applied", func() bool { return h.drained(identityPartition) })
 	if n := len(h.entries("core/dead_letter")); n != 2 {
 		t.Errorf("got %d dead letters, want 2", n)
+	}
+}
+
+// A decision names the version its caller reviewed; one that is no longer
+// open is refused before anything is logged, naming both.
+func TestAPIMappingDecisionRefusesAVersionThatIsNotOpen(t *testing.T) {
+	t.Parallel()
+	w := newAPIWorld(t)
+	v2 := vocab.Mapping{
+		ID: "catalog-slug", Version: 2, Subject: "slug", Predicate: vocab.CloseMatch, Object: "name",
+		Author: "catalog-acme", Justification: "a slug is a short name", Proposed: true,
+	}
+	if err := w.mem.PutMappings(t.Context(), []vocab.Mapping{v2}, w.clk.Now().Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	w.clk.Advance(2 * time.Minute)
+	rec := w.decideMapping("admin", `{"decision":"accept","mapping_id":"catalog-slug","version":1}`)
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "version 2 is open, not 1") {
+		t.Errorf("a stale version: got %d %s, want 400 naming both", rec.Code, rec.Body.String())
+	}
+	for _, body := range []string{
+		`{"decision":"accept","mapping_id":"catalog-slug","version":"2"}`,
+		`{"decision":"accept","mapping_id":"catalog-slug","version":0}`,
+		`{"decision":"accept","mapping_id":"catalog-slug","version":1.5}`,
+	} {
+		if rec := w.decideMapping("admin", body); rec.Code != http.StatusBadRequest {
+			t.Errorf("%s: got %d, want 400", body, rec.Code)
+		}
+	}
+	if n := len(w.entries(identityPartition)); n != 0 {
+		t.Fatalf("%d decisions were logged, want none", n)
+	}
+	decisionLogged(t, w.decideMapping("admin", `{"decision":"accept","mapping_id":"catalog-slug","version":2}`))
+	msg := &eventv1alpha1.MappingDecided{}
+	if err := model.DecodeJSON(w.entries(identityPartition)[0].Data, msg); err != nil || msg.GetVersion() != 2 {
+		t.Errorf("got %v (%v), want the event to name version 2", msg, err)
+	}
+}
+
+// Two people accept one proposal at once: both pass the check, the first
+// applies, and the second changes nothing instead of becoming a dead letter.
+func TestMappingAcceptsThatRaceApplyTheFirstAndDropTheSecond(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	if err := h.mem.PutMappings(t.Context(), []vocab.Mapping{{
+		ID: "m", Version: 1, Subject: "slug", Predicate: vocab.CloseMatch, Object: "name",
+		Author: "catalog-acme", Justification: "j", Proposed: true,
+	}}, t0); err != nil {
+		t.Fatal(err)
+	}
+	for _, who := range []string{"carol", "dave"} {
+		h.append(string(identityPartition), "accept-by-"+who, &eventv1alpha1.MappingDecided{
+			Decision: eventv1alpha1.MappingDecided_DECISION_ACCEPT, MappingId: "m", Version: 1, Actor: &eventv1alpha1.Actor{Subject: who},
+		})
+	}
+	h.start()
+	waitFor(t, "the decisions to be applied", func() bool { return h.drained(identityPartition) })
+	if n := len(h.entries("core/dead_letter")); n != 0 {
+		t.Errorf("got %d dead letters, want none: the second accept changes nothing", n)
+	}
+	rows, err := h.mem.Mappings(t.Context(), graph.MappingFilter{ID: "m"})
+	if err != nil || len(rows) != 1 || rows[0].Status != graph.Asserted {
+		t.Errorf("got %+v, %v, want the mapping in force", rows, err)
 	}
 }

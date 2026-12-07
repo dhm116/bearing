@@ -157,9 +157,11 @@ message MappingDecided {
   string reason = 3;
   // Who decided: what the authenticator proved. Never an agent.
   Actor actor = 4;
-  // The version the server checked the decision against. A decision on
-  // another open version is refused, so it never applies to one the person
-  // did not see.
+  // The version that was open when the server checked and logged the
+  // decision: the one the caller named, when it named one (a request naming
+  // another is refused), else the one open then. The store refuses the
+  // decision when it is applied with another version open, so it never
+  // lands on a version newer than the one checked.
   int64 version = 5;
 }
 

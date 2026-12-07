@@ -31,6 +31,7 @@ func vocabCmd(ctx context.Context, env queryEnv, args []string, stdout io.Writer
 	store := fs.String("store", "", "not accepted: vocab goes through a running server")
 	all := fs.Bool("all", false, "review: list the mappings in force too, not only proposals")
 	reason := fs.String("reason", "", "why, as free text kept with the decision (at most 1 KiB)")
+	version := fs.Int("version", 0, "the version review listed (id@version); refused if another is open by then")
 	asJSON := fs.Bool("json", false, "write JSON instead of text")
 	pos, err := parseFlags(fs, args[1:])
 	if errors.Is(err, flag.ErrHelp) {
@@ -43,8 +44,8 @@ func vocabCmd(ctx context.Context, env queryEnv, args []string, stdout io.Writer
 	if sub == "review" {
 		want = 0
 	}
-	if sub == "review" && *reason != "" || sub != "review" && *all {
-		return fmt.Errorf("vocab %s: --all goes with review and --reason with a decision: %w", sub, errUsage)
+	if sub == "review" && (*reason != "" || *version != 0) || sub != "review" && *all || *version < 0 {
+		return fmt.Errorf("vocab %s: --all goes with review, and --reason and --version with a decision: %w", sub, errUsage)
 	}
 	if len(pos) != want {
 		return fmt.Errorf("vocab %s takes %d argument(s), a mapping id for a decision: %w", sub, want, errUsage)
@@ -90,7 +91,7 @@ func vocabCmd(ctx context.Context, env queryEnv, args []string, stdout io.Writer
 		}
 		return o.flush(stdout)
 	}
-	acc, err := c.DecideMapping(ctx, apiclient.MappingDecision{Decision: sub, MappingID: pos[0], Reason: *reason})
+	acc, err := c.DecideMapping(ctx, apiclient.MappingDecision{Decision: sub, MappingID: pos[0], Version: *version, Reason: *reason})
 	if err != nil {
 		return sf.explain(c, err)
 	}

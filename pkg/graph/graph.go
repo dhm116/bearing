@@ -21,6 +21,11 @@ var ErrNotFound = errors.New("not found")
 // unknown kind, a missing field, or a link of the wrong kind or state.
 var ErrInvalidDecision = errors.New("invalid decision")
 
+// ErrUnchanged marks an invalid decision that asks for the state the store
+// already holds, such as accepting a mapping in force: refused when it is
+// asked, harmless when two people's decisions race.
+var ErrUnchanged = errors.New("unchanged")
+
 // EntityID identifies a record or a cluster of records (ADR 7). A record's
 // ID never changes; a cluster's is its oldest record's, so it changes when
 // links join or split the cluster. Store record IDs or keys, not cluster IDs.

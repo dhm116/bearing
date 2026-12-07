@@ -69,7 +69,7 @@ func (s *Store) decideMapping(ctx context.Context, tx *sql.Tx, d graph.MappingDe
 	switch d.Kind {
 	case graph.MappingAccept:
 		if !m.Proposed {
-			return fmt.Errorf("%w: it is already in force", graph.ErrInvalidDecision)
+			return fmt.Errorf("%w: it is already in force (%w)", graph.ErrInvalidDecision, graph.ErrUnchanged)
 		}
 		if err := checkEnd(ctx, tx, m.Mapping, graph.ErrInvalidDecision); err != nil {
 			return err

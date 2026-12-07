@@ -246,8 +246,11 @@ and for a kind's `extends`, which is stored as a `broader` with the id
 **Mapping decisions.** The body of `POST /v1/vocab/decisions` is one JSON
 object of strings, as a link decision's: `decision`, one of `accept` (assert
 a proposed mapping), `reject` (close a mapping, proposed or in force, without
-asserting it) and `end` (close a mapping in force); `mapping_id`; and an
-optional `reason`. Answers read the mappings in force when they are asked, so
+asserting it) and `end` (close a mapping in force); `mapping_id`; an
+optional `reason`; and an optional `version`, the one integer in the body:
+the version the caller reviewed. When it is given and another version is
+open, the answer is a 400 naming both, so a decision never lands on a
+version its caller did not see; without it the server takes the open one. Answers read the mappings in force when they are asked, so
 a decision changes them as soon as it is applied, for past times too.
 Accepting or ending a `broader` recomputes, in the same transaction, the
 clusters of every record of that kind and the kinds below it.
@@ -260,7 +263,8 @@ What each decision does to a mapping's open version:
 | `reject` | Closed; not proposed again | Closed (ends it) |
 | `end` | 400: reject it instead | Closed |
 
-The server logs the version it checked; a decision applied when another
+The server logs the version it checked; when two people accept at once, the
+second is applied as a no-op with a warning. A decision applied when another
 version is open, or dated before it opened, is refused and becomes a dead
 letter, so a decision never lands on a version the person did not see.
 
@@ -464,7 +468,7 @@ decision and print the event ID and offset; they need `--server` (or
 
 `bearing vocab review [--all]` lists the proposed mappings (`--all` adds
 those in force), each with its author and justification. `bearing vocab
-accept|reject|end <mapping id> [--reason TEXT]` sends a mapping decision and
+accept|reject|end <mapping id> [--version N] [--reason TEXT]` sends a mapping decision and
 prints the event ID and offset; a decision the store refuses is an error
 naming what to change. All four need `--server` (or `$BEARING_SERVER`).
 
