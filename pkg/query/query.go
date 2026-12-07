@@ -98,8 +98,11 @@ type Source struct {
 	URL           string    `json:"url,omitempty"`
 	ObservedAt    time.Time `json:"observed_at"`
 	// Rules are the derives rules, as id@version, that made the fact from
-	// the observation; absent when the observation stated it alone.
+	// the observation (ADR 13).
 	Rules []string `json:"rules,omitempty"`
+	// Stated is set when the observation stated the fact itself, with or
+	// without rules.
+	Stated bool `json:"stated,omitempty"`
 }
 
 // Fact is one statement: a relation to Object or an attribute Value. Facts
@@ -446,7 +449,7 @@ func (l *labeler) build(f graph.Fact, sub Ref, obj *Ref) Fact {
 		out.ValidTo = &f.ValidTo
 	}
 	for i, s := range f.Sources {
-		out.Sources[i] = Source{Source: s.Source, ObservationID: s.ObservationID, URL: s.URL, ObservedAt: s.ObservedAt, Rules: s.Rules}
+		out.Sources[i] = Source{Source: s.Source, ObservationID: s.ObservationID, URL: s.URL, ObservedAt: s.ObservedAt, Rules: s.Rules, Stated: s.Stated}
 	}
 	if t, ok := l.q.Registry.Retired(model.Kind(sub.Kind)); ok && l.current && (l.at.IsZero() || !l.at.Before(t)) {
 		out.AsOf = &t

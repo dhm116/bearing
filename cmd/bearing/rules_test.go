@@ -73,3 +73,23 @@ func TestTheOwnersAnswerNamesTheRuleVersionInTheCLIRESTAndMCP(t *testing.T) {
 		t.Errorf("the answers differ:\n--- cli\n%s\n--- rest\n%s\n--- mcp\n%v", fromCLI, fromREST, mcp)
 	}
 }
+
+// The CLI says when a source also stated a fact a rule made.
+func TestTheCLISaysWhetherAFactWasStatedAsWellAsMadeByARule(t *testing.T) {
+	t.Parallel()
+	team := &query.Ref{ID: "t", Kind: "Team", Name: "payments"}
+	for _, tt := range []struct {
+		name string
+		srcs []query.Source
+		want string
+	}{
+		{"stated", []query.Source{{Source: "gh", Stated: true}}, "gh says api (Repository) owned_by payments (Team)."},
+		{"by a rule", []query.Source{{Source: "gh", Rules: []string{"r@1"}}}, "gh says api (Repository) owned_by payments (Team), by rule r@1."},
+		{"both", []query.Source{{Source: "gh", Rules: []string{"r@1", "s@2"}, Stated: true}}, "gh says api (Repository) owned_by payments (Team), directly and by rules r@1, s@2."},
+	} {
+		f := query.Fact{Subject: query.Ref{ID: "r", Kind: "Repository", Name: "api"}, Predicate: "owned_by", Object: team, Status: "asserted", Sources: tt.srcs}
+		if got := claimSentence(query.Claim{Fact: f}, time.Time{}); got != tt.want {
+			t.Errorf("%s: got %q, want %q", tt.name, got, tt.want)
+		}
+	}
+}

@@ -182,6 +182,16 @@ credentials; the server never sends it any.
   drops of inactive kinds are counted per source and kind, with unknown kinds
   counted as `other`; a page from an idle or unconfigured source is dropped
   whole, uncounted.
+- **C-INGEST-14** A derives rule's key template (ADR 13) runs inside the
+  ingest transaction, so it is bounded and cannot reach beyond its
+  observation. It may call only a fixed, deterministic set of functions
+  (`pkg/vocab/funcs.go`: no clock, environment, randomness, key generation or
+  `printf`). It has no loops or recursion: `range`, `template`, `define` and
+  `block` are refused when the rule is stored. Its text is at most 4 KiB, so
+  its output is bounded by its text and its input. It reads only the
+  observation's kind, key and attributes, and a key it renders outside the
+  observation's own key namespace makes no fact. A template that fails is
+  logged and counted with a fixed reason, never the rendered key.
 
 **Secrets**
 

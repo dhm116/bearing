@@ -137,8 +137,8 @@ func TestFactsCarryValuesAndSources(t *testing.T) {
 		t.Fatalf("got %+v, want an open asserted relation", f01)
 	}
 	want := []graph.Source{
-		{ObservationID: "o1", Source: "gh", ObservedAt: day(1, 1), URL: "https://example.test/o1"},
-		{ObservationID: "o3", Source: "gh", ObservedAt: day(6, 1)},
+		{ObservationID: "o1", Source: "gh", ObservedAt: day(1, 1), URL: "https://example.test/o1", Stated: true},
+		{ObservationID: "o3", Source: "gh", ObservedAt: day(6, 1), Stated: true},
 	}
 	if !reflect.DeepEqual(f01.Sources, want) {
 		t.Fatalf("got sources %+v, want %+v", f01.Sources, want)

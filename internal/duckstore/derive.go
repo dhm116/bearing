@@ -7,13 +7,28 @@ import (
 	"strings"
 	"time"
 
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/metric"
+
 	modelv1alpha1 "bearing.example/gen/go/bearing/model/v1alpha1"
 	"bearing.example/pkg/model"
 	"bearing.example/pkg/telemetry"
 	"bearing.example/pkg/vocab"
 )
 
-var log = telemetry.Logger("internal/duckstore")
+var (
+	log            = telemetry.Logger("internal/duckstore")
+	deriveFailures = must(telemetry.Meter("internal/duckstore").Int64Counter("bearing.derive.failures",
+		metric.WithDescription("Observations a derives rule made no key for because it failed: its template returned an error (render), rendered something that is not a key (not_a_key), or a key in another system (other_namespace)."),
+		metric.WithUnit("{observation}")))
+)
+
+func must[T any](v T, err error) T {
+	if err != nil {
+		panic(err)
+	}
+	return v
+}
 
 // rule is a derives rule in force (ADR 13), parsed.
 type rule struct {
@@ -54,7 +69,8 @@ func loadRules(ctx context.Context, tx *sql.Tx) (map[string][]rule, error) {
 
 // derive runs the rules for e's kind, as if the observation had stated what
 // they make: the same matching, last-writer-wins and stale-page guard as a
-// relation it carries.
+// relation it carries. Every rule asserts first; then one pass closes what
+// the rules made for this subject before and none makes now.
 func (g *ingest) derive(ctx context.Context, e *modelv1alpha1.Entity) error {
 	rules := g.rules[e.GetKind()]
 	if len(rules) == 0 {
@@ -66,93 +82,101 @@ func (g *ingest) derive(ctx context.Context, e *modelv1alpha1.Entity) error {
 	}
 	fields := vocab.Fields(e.GetKind(), e.GetKey(), attrs)
 	ns, _, _ := strings.Cut(e.GetKey(), ":") // validated before ingest
+	var ran, failed []string
 	for _, r := range rules {
-		if err := g.deriveOne(ctx, r, fields, ns); err != nil {
+		ok, err := g.deriveOne(ctx, r, fields, ns)
+		if err != nil {
 			return fmt.Errorf("rule %s: %w", r.ref, err)
 		}
+		if ok {
+			ran = append(ran, r.id)
+		} else {
+			failed = append(failed, r.id)
+		}
 	}
-	return nil
+	return g.closeUnmade(ctx, ran, failed)
 }
 
-// ruleFact is an open fact a rule made for this subject.
-type ruleFact struct {
-	id, obj string
-	newest  time.Time // the latest observation behind it
-	only    bool      // every source is a version of the rule
-}
+// Why a rule made no key, as the derive failures metric labels it.
+const (
+	failRender    = "render"
+	failNotAKey   = "not_a_key"
+	failNamespace = "other_namespace"
+)
 
-// deriveOne makes the fact r renders a key for, and closes what r made
-// before for this subject and no longer makes: a rule's output is one value
-// per observation, as a single-valued attribute is.
-func (g *ingest) deriveOne(ctx context.Context, r rule, fields map[string]any, ns string) error {
-	key, err := r.key.Render(fields)
-	if err == nil && key != "" {
+// deriveOne asserts the fact r renders a key for. ok is false when the rule
+// failed: it then neither makes nor closes anything. The log and the metric
+// carry a fixed reason, never the key or the error, which can quote data.
+func (g *ingest) deriveOne(ctx context.Context, r rule, fields map[string]any, ns string) (ok bool, err error) {
+	key, rerr := r.key.Render(fields)
+	reason := ""
+	switch {
+	case rerr != nil:
+		reason = failRender
+	case key == "":
+	default:
 		// A rule keys records in its observation's own system (ADR 13).
 		if kns, _, _, perr := model.Key(key).Parse(); perr != nil {
-			err = perr
+			reason = failNotAKey
 		} else if kns != ns {
-			err = fmt.Errorf("the key is in namespace %q, not the observation's %q", model.Clip(kns), ns)
+			reason = failNamespace
 		}
 	}
+	if reason != "" {
+		deriveFailures.Add(ctx, 1, metric.WithAttributes(attribute.String("bearing.reason", reason)))
+		log.WarnContext(ctx, "a derives rule made no key", "rule", r.ref, "observation", g.obsID, "reason", reason)
+		return false, nil
+	}
+	if key == "" {
+		return true, nil
+	}
+	obj, err := g.target(ctx, key)
 	if err != nil {
-		// Not the rule's to say: neither make nor close anything.
-		log.WarnContext(ctx, "a derives rule made no key", "rule", r.ref, "observation", g.obsID, "error", err)
-		return nil
-	}
-	var obj string
-	if key != "" {
-		if obj, err = g.target(ctx, key); err != nil {
-			return err
-		}
+		return false, err
 	}
 	c := claim{subject: g.entity, pred: r.pred, obj: obj, conf: 1, proposed: r.guess}
-	open, err := g.ruleFacts(ctx, r.id, c)
-	if err != nil {
-		return err
-	}
-	for _, f := range open {
-		if f.obj != obj && f.newest.After(g.observed) {
-			return nil // stale: a newer observation already said what the rule makes
-		}
-	}
-	for _, f := range open {
-		if f.obj != obj && f.only && !g.touched[f.id] {
-			if err := g.closeFact(ctx, f.id); err != nil {
-				return err
-			}
-		}
-	}
-	if obj == "" {
-		return nil
+	stale, err := g.staleFor(ctx, r.id, c)
+	if err != nil || stale {
+		return true, err // stale: a newer observation already said what the rule makes
 	}
 	g.rule = r.ref
 	defer func() { g.rule = "" }()
-	return g.assert(ctx, c)
+	return true, g.assert(ctx, c)
 }
 
-// ruleFacts are the open facts of c's subject, predicate and status from
-// this source that a version of rule id backs.
-func (g *ingest) ruleFacts(ctx context.Context, id string, c claim) ([]ruleFact, error) {
-	prefix := id + "@"
-	rows, err := g.tx.QueryContext(ctx, `SELECT f.id, f.object_id,
-		(SELECT max(o.observed_at) FROM fact_source fs JOIN observation o ON o.id = fs.observation_id WHERE fs.fact_id = f.id),
-		NOT EXISTS (SELECT 1 FROM fact_source fs WHERE fs.fact_id = f.id AND NOT starts_with(fs.rule, ?))
-		FROM fact f WHERE f.valid_to IS NULL AND f.subject_id = ? AND f.predicate = ? AND f.source = ? AND f.status = ?
-		AND EXISTS (SELECT 1 FROM fact_source fs WHERE fs.fact_id = f.id AND starts_with(fs.rule, ?))`,
-		prefix, c.subject, c.pred, g.source, c.status(), prefix)
-	if err != nil {
-		return nil, err
+// staleFor reports whether a version of rule id backs an open fact of this
+// subject and source, other than the one c names, that an observation newer
+// than this one supports.
+func (g *ingest) staleFor(ctx context.Context, id string, c claim) (bool, error) {
+	n, err := g.count(ctx, `SELECT count(*) FROM fact f WHERE f.valid_to IS NULL AND f.subject_id = ? AND f.source = ?
+		AND NOT (f.predicate = ? AND f.object_id IS NOT DISTINCT FROM ? AND f.status = ?)
+		AND EXISTS (SELECT 1 FROM fact_source fs WHERE fs.fact_id = f.id AND starts_with(fs.rule, ?))
+		AND (SELECT max(o.observed_at) FROM fact_source fs JOIN observation o ON o.id = fs.observation_id WHERE fs.fact_id = f.id) > ?`,
+		g.entity, g.source, c.pred, c.obj, c.status(), id+"@", g.observed)
+	return n > 0, err
+}
+
+// closeUnmade closes the open facts of this subject and source that a
+// version of a rule in ran backs, that this observation did not make, and
+// that no observation stated or a rule in failed backs: what the rules made
+// before and none makes now, whatever its relation or status. A fact a newer
+// observation supports is left open.
+func (g *ingest) closeUnmade(ctx context.Context, ran, failed []string) error {
+	if len(ran) == 0 {
+		return nil
 	}
-	defer func() { _ = rows.Close() }()
-	var out []ruleFact
-	for rows.Next() {
-		var f ruleFact
-		if err := rows.Scan(&f.id, &f.obj, &f.newest, &f.only); err != nil {
-			return nil, err
-		}
-		out = append(out, f)
+	where := `subject_id = ? AND source = ?
+		AND EXISTS (SELECT 1 FROM fact_source fs WHERE fs.fact_id = fact.id AND split_part(fs.rule, '@', 1) IN (` + placeholders(len(ran)) + `))
+		AND NOT EXISTS (SELECT 1 FROM fact_source fs WHERE fs.fact_id = fact.id AND (fs.rule = ''`
+	args := append([]any{g.entity, g.source}, anySlice(ran)...)
+	if len(failed) > 0 {
+		where += ` OR split_part(fs.rule, '@', 1) IN (` + placeholders(len(failed)) + `)`
+		args = append(args, anySlice(failed)...)
 	}
-	return out, rows.Err()
+	where += `))
+		AND NOT EXISTS (SELECT 1 FROM fact_source fs JOIN observation o ON o.id = fs.observation_id
+			WHERE fs.fact_id = fact.id AND o.observed_at > ?)`
+	return g.closeUntouched(ctx, false, where, append(args, g.observed)...)
 }
 
 // CloseRuleFacts closes, at at, the open facts whose every source is a

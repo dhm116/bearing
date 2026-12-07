@@ -390,7 +390,7 @@ func (a *Adapter) handlerRelation(k *kind, rel *modelv1alpha1.Relation) *modelv1
 	if rf == nil || rf.field != nil || (rel.GetTo() == "" && rel.GetFrom() == "") {
 		return nil
 	}
-	out := &modelv1alpha1.Relation{Type: typ, End: rel.GetEnd()}
+	out := &modelv1alpha1.Relation{Type: typ, End: rel.GetEnd(), Proposed: rel.GetProposed()}
 	for q, v := range rel.GetAttributes() {
 		if rf.qualifiers[q] {
 			if out.Attributes == nil {

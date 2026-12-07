@@ -444,12 +444,13 @@ func attachSources(ctx context.Context, db querier, facts []*graph.Fact) error {
 	// rules. Only each source's first and latest observation are returned,
 	// with the total count of observations.
 	rows, err := db.QueryContext(ctx, `
-SELECT fact_id, id, source, observed_at, url, rules, n FROM (
-  SELECT fs.fact_id, o.id, o.source, o.observed_at, o.url, fs.rules,
+SELECT fact_id, id, source, observed_at, url, rules, stated, n FROM (
+  SELECT fs.fact_id, o.id, o.source, o.observed_at, o.url, fs.rules, fs.stated,
     row_number() OVER (PARTITION BY fs.fact_id, o.source ORDER BY o.observed_at, o.id) AS first,
     row_number() OVER (PARTITION BY fs.fact_id, o.source ORDER BY o.observed_at DESC, o.id DESC) AS last,
     count(*) OVER (PARTITION BY fs.fact_id) AS n
-  FROM (SELECT fact_id, observation_id, string_agg(nullif(rule, ''), ',' ORDER BY rule) AS rules FROM fact_source
+  FROM (SELECT fact_id, observation_id, string_agg(nullif(rule, ''), ',' ORDER BY rule) AS rules,
+      bool_or(rule = '') AS stated FROM fact_source
     WHERE fact_id IN (`+placeholders(len(ids))+`) GROUP BY fact_id, observation_id) fs
   JOIN observation o ON o.id = fs.observation_id
 ) WHERE first = 1 OR last = 1 ORDER BY observed_at, id`, anySlice(ids)...)
@@ -462,7 +463,7 @@ SELECT fact_id, id, source, observed_at, url, rules, n FROM (
 		var src graph.Source
 		var url, rules sql.NullString
 		var n int
-		if err := rows.Scan(&factID, &src.ObservationID, &src.Source, &src.ObservedAt, &url, &rules, &n); err != nil {
+		if err := rows.Scan(&factID, &src.ObservationID, &src.Source, &src.ObservedAt, &url, &rules, &src.Stated, &n); err != nil {
 			return fmt.Errorf("load sources: %w", err)
 		}
 		src.ObservedAt = src.ObservedAt.UTC()

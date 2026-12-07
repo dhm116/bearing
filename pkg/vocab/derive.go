@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"text/template"
+	"text/template/parse"
 )
 
 // Ref names one version of a mapping or rule: id@version, the form
@@ -19,15 +20,88 @@ type KeyTemplate struct{ t *template.Template }
 // through index, or a null field. A key never holds it.
 const noValue = "<no value>"
 
+// MaxKeyTemplate is the longest key template, in bytes. With no loops or
+// template calls, a template's output is bounded by its text and its input.
+const MaxKeyTemplate = 4 << 10
+
 // ParseKey parses rule's key template with the deterministic functions in
-// funcs.go and nothing else, so env, now and randAlpha fail to parse. The
-// error names the rule.
+// funcs.go and nothing else, so env, now and randAlpha fail to parse. It
+// refuses what could run long or differ between runs: range (which loops
+// over a plain int), template, define and block (recursion), printf (%p
+// prints an address), and text over MaxKeyTemplate. The error names the rule.
 func ParseKey(rule, text string) (*KeyTemplate, error) {
+	if len(text) > MaxKeyTemplate {
+		return nil, fmt.Errorf("key template %s: %d bytes, over the limit of %d", rule, len(text), MaxKeyTemplate)
+	}
 	t, err := template.New(rule).Funcs(funcs).Option("missingkey=error").Parse(text)
 	if err != nil {
 		return nil, fmt.Errorf("key template: %w", err) // text/template names the rule
 	}
+	if len(t.Templates()) > 1 {
+		return nil, fmt.Errorf("key template %s: define and block are not allowed", rule)
+	}
+	if t.Tree != nil {
+		if err := bounded(t.Root); err != nil {
+			return nil, fmt.Errorf("key template %s: %w", rule, err)
+		}
+	}
 	return &KeyTemplate{t: t}, nil
+}
+
+// bounded refuses the nodes ParseKey does not allow anywhere under n.
+func bounded(n parse.Node) error {
+	switch x := n.(type) {
+	case *parse.RangeNode:
+		return errors.New("range is not allowed")
+	case *parse.TemplateNode:
+		return errors.New("template is not allowed")
+	case *parse.IdentifierNode:
+		if x.Ident == "printf" {
+			return errors.New("printf is not allowed")
+		}
+	case *parse.ListNode:
+		if x == nil {
+			return nil
+		}
+		for _, c := range x.Nodes {
+			if err := bounded(c); err != nil {
+				return err
+			}
+		}
+	case *parse.ActionNode:
+		return bounded(x.Pipe)
+	case *parse.PipeNode:
+		if x == nil {
+			return nil
+		}
+		for _, c := range x.Cmds {
+			if err := bounded(c); err != nil {
+				return err
+			}
+		}
+	case *parse.CommandNode:
+		for _, a := range x.Args {
+			if err := bounded(a); err != nil {
+				return err
+			}
+		}
+	case *parse.ChainNode:
+		return bounded(x.Node)
+	case *parse.IfNode:
+		return branch(&x.BranchNode)
+	case *parse.WithNode:
+		return branch(&x.BranchNode)
+	}
+	return nil
+}
+
+func branch(b *parse.BranchNode) error {
+	for _, n := range []parse.Node{b.Pipe, b.List, b.ElseList} {
+		if err := bounded(n); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Fields is everything a rule's template may read from an observation:

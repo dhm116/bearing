@@ -274,6 +274,7 @@ Each is a test that fails if the rule breaks.
   - Adapter-declared predicates move from bare names in core to their adapter's namespace.
   - The namespace ownership check doesn't trust `term.namespace` for bare rows.
   - Adapter suggestion ids can't take a settings id.
+  - A proposed suggestion never ends an asserted or settings row.
   - Ingest refuses a module version the source's `Describe` didn't publish.
   - `NewNames` takes its namespaces from the loaded modules, not from kinds.
 - **I**

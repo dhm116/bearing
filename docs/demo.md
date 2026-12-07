@@ -419,12 +419,17 @@ Templates may use Go's built-in template functions and a copied subset of
 `b64dec`, `sha256sum`, `default`, `empty`, `coalesce`, `toJson`, `first`,
 `last`, `has`, `regexMatch`, `regexFind` and `regexReplaceAll`. Nothing
 reads the clock, the environment or randomness, so `now` or `env` stops
-the start, naming the rule.
+the start, naming the rule. So do `range`, `template`, `define`,
+`block` and `printf`, and a template over 4 KiB: a template has no loops.
 
 The key must be a full key in the observation's own system
 (`catalog:team/payments` for a `catalog:` observation): a rule never joins
 two systems; identity links do that. When the template renders nothing, or
-reads a field the observation doesn't have, the rule makes no fact. When it
+reads a field the observation doesn't have, the rule quietly makes no fact.
+Any other failure (a function's error, a field of the wrong type, a result
+that is not a key or is in another system) also makes no fact, and is
+logged as a warning naming the rule and counted in
+`bearing.derive.failures`; the fact the rule made before stays open. When it
 renders a different key than last time, or nothing, the fact it made before
 closes, as one the adapter stopped sending would. An answer names the rule
 behind each fact: `catalog-acme says pay (Component) owned_by payments

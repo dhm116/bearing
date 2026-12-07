@@ -15,14 +15,33 @@ func TestParseKeyRefusesWhatIsNotDeterministicNamingTheRule(t *testing.T) {
 		`{{ uuidv4 }}`,
 		`{{ genPrivateKey "rsa" }}`,
 		`github:team/{{ .team`,
+		`{{ range 1000000000000 }}x{{ end }}`,
+		`{{ if .team }}{{ range .topics }}{{ . }}{{ end }}{{ end }}`,
+		`{{ with .team }}{{ else }}{{ range $i := 9 }}{{ end }}{{ end }}`,
+		`{{ define "x" }}a{{ end }}{{ template "x" }}`,
+		`{{ define "x" }}a{{ end }}b`,
+		`{{ block "x" . }}a{{ end }}`,
+		`{{ printf "%p" .labels }}`,
+		`{{ .team | lower | printf "%s" }}`,
+		`{{ lower (printf "%v" .team) }}`,
+		strings.Repeat("x", MaxKeyTemplate+1),
 	} {
-		t.Run(text, func(t *testing.T) {
+		t.Run(text[:min(len(text), 40)], func(t *testing.T) {
 			t.Parallel()
 			_, err := ParseKey("team-label@1", text)
 			if err == nil || !strings.Contains(err.Error(), "team-label@1") {
 				t.Errorf("got %v, want a parse error naming team-label@1", err)
 			}
 		})
+	}
+}
+
+func TestParseKeyTakesATemplateAtTheLimitWithIfAndWith(t *testing.T) {
+	t.Parallel()
+	text := `{{ if .a }}{{ with .b }}{{ . }}{{ else }}{{ .c | lower }}{{ end }}{{ else if .d }}{{ (first .e) }}{{ end }}{{/* note */}}`
+	text += strings.Repeat(" ", MaxKeyTemplate-len(text))
+	if _, err := ParseKey("r@1", text); err != nil {
+		t.Errorf("got %v, want it parsed", err)
 	}
 }
 

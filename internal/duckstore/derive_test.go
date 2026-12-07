@@ -391,3 +391,74 @@ func TestCloseRuleFactsReportsAFailureNamingTheRule(t *testing.T) {
 		t.Fatalf("got %v, want an error naming the rule", err)
 	}
 }
+
+func TestANewRuleVersionThatGuessesClosesTheAssertedFact(t *testing.T) {
+	t.Parallel()
+	s := ingestStore(t)
+	putOK(t, s, 0, ownerRule("team-label", 1, ownerOf, false))
+	ingestOK(t, s, "gh", obs("o1", 1, "Component", apiKey, team("payments")))
+	putOK(t, s, 2, ownerRule("team-label", 2, ownerOf, true))
+	ingestOK(t, s, "gh", obs("o2", 3, "Component", apiKey, team("payments")))
+	wantOwners(t, s,
+		"api payments asserted [1,3) o1:team-label@1",
+		"api payments proposed [3,open) o2:team-label@2")
+}
+
+func TestANewRuleVersionThatChangesTheRelationClosesTheOldFact(t *testing.T) {
+	t.Parallel()
+	s := ingestStore(t)
+	putOK(t, s, 0, ownerRule("team-label", 1, ownerOf, false))
+	ingestOK(t, s, "gh", obs("o1", 1, "Component", apiKey, team("payments")))
+	v2 := ownerRule("team-label", 2, ownerOf, false)
+	v2.Object = "approves_changes"
+	putOK(t, s, 2, v2)
+	ingestOK(t, s, "gh", obs("o2", 3, "Component", apiKey, team("payments")))
+	wantOwners(t, s, "api payments asserted [1,3) o1:team-label@1")
+	if n := count(t, s, `SELECT count(*) FROM fact WHERE predicate = 'approves_changes' AND valid_to IS NULL`); n != 1 {
+		t.Errorf("got %d open approves_changes facts, want 1", n)
+	}
+}
+
+func TestTwoRulesThatBothStopMakingAFactCloseIt(t *testing.T) {
+	t.Parallel()
+	s := ingestStore(t)
+	putOK(t, s, 0, ownerRule("team-label", 1, ownerOf, false), ownerRule("team-copy", 1, ownerOf, false))
+	ingestOK(t, s, "gh", obs("o1", 1, "Component", apiKey, team("payments")))
+	ingestOK(t, s, "gh", obs("o2", 5, "Component", apiKey, attrs("tier", "1")))
+	wantOwners(t, s, "api payments asserted [1,5) o1:team-copy@1,team-label@1")
+}
+
+// A rule that fails on an observation neither makes nor closes: the fact it
+// made before stays open, even when another rule that made it too stops.
+func TestAFailingRuleKeepsWhatItMade(t *testing.T) {
+	t.Parallel()
+	s := ingestStore(t)
+	putOK(t, s, 0, ownerRule("team-label", 1, ownerOf, false), ownerRule("team-b64", 1, `k:team/{{ .team | b64dec }}`, false))
+	ingestOK(t, s, "gh", obs("o1", 1, "Component", apiKey, attrs("team", "cGF5bWVudHM="))) // payments
+	wantOwners(t, s,
+		"api cGF5bWVudHM= asserted [1,open) o1:team-label@1",
+		"api payments asserted [1,open) o1:team-b64@1")
+	ingestOK(t, s, "gh", obs("o2", 5, "Component", apiKey, attrs("team", "!!")))
+	wantOwners(t, s,
+		"api !! asserted [5,open) o2:team-label@1",
+		"api cGF5bWVudHM= asserted [1,5) o1:team-label@1",
+		"api payments asserted [1,open) o1:team-b64@1")
+}
+
+func TestPutSuggestionsRefusesAnIDThatIsNotASettingsID(t *testing.T) {
+	t.Parallel()
+	for _, id := range []string{"a@1", "a,b", "Upper", ""} {
+		t.Run(id, func(t *testing.T) {
+			t.Parallel()
+			s := ingestStore(t)
+			m := ownerRule(id, 1, ownerOf, false)
+			err := s.PutSuggestions(t.Context(), "io.k8s@0.4.0", []vocab.Mapping{m}, at(0))
+			if err == nil || !strings.Contains(err.Error(), "io.k8s@0.4.0") {
+				t.Fatalf("got %v, want a refusal naming the module", err)
+			}
+			if n := count(t, s, `SELECT count(*) FROM mapping`); n != 0 {
+				t.Errorf("got %d rows, want none", n)
+			}
+		})
+	}
+}

@@ -301,8 +301,10 @@ func TestMiddlewareAddsOnlyWhatTheModuleDeclaresAndTheRestIsDropped(t *testing.T
 					Type: a.Term("calls"), End: &modelv1alpha1.Relation_To{To: "svc:service/2"},
 					Attributes: map[string]*structpb.Value{"port": structValue(8080), "token": structValue(secret)},
 				},
-				// Not declared: dropped, until relations can be stored proposed.
-				&modelv1alpha1.Relation{Type: "watches", End: &modelv1alpha1.Relation_To{To: "svc:service/2"}},
+				// Declared and guessed by the handler: stays proposed.
+				&modelv1alpha1.Relation{Type: a.Term("calls"), End: &modelv1alpha1.Relation_To{To: "svc:service/3"}, Proposed: true},
+				// Not declared: dropped, whatever its status.
+				&modelv1alpha1.Relation{Type: "watches", End: &modelv1alpha1.Relation_To{To: "svc:service/2"}, Proposed: true},
 				// A core term: never emitted.
 				&modelv1alpha1.Relation{Type: "com.dougmccall.bearing.core:owned_by", End: &modelv1alpha1.Relation_To{To: "svc:team/t1"}},
 				&modelv1alpha1.Relation{Type: "other.ns:thing", End: &modelv1alpha1.Relation_To{To: "svc:team/t1"}},
@@ -340,8 +342,11 @@ func TestMiddlewareAddsOnlyWhatTheModuleDeclaresAndTheRestIsDropped(t *testing.T
 	}
 	rels := relationsOf(&obsData{api})
 	calls := rels[ns+":calls"]
-	if len(calls) != 1 || len(calls[0].GetAttributes()) != 1 || calls[0].GetAttributes()["port"] == nil {
-		t.Errorf("calls = %v, want one relation with only its port qualifier", calls)
+	if len(calls) != 2 || len(calls[0].GetAttributes()) != 1 || calls[0].GetAttributes()["port"] == nil || calls[0].GetProposed() {
+		t.Errorf("calls = %v, want an asserted relation with only its port qualifier first", calls)
+	}
+	if len(calls) == 2 && (!calls[1].GetProposed() || calls[1].GetTo() != "svc:service/3") {
+		t.Errorf("calls[1] = %v, want the handler's guess to service 3, proposed", calls[1])
 	}
 	if w := rels[ns+":watches"]; len(w) != 0 {
 		t.Errorf("watches = %v, want the undeclared relation dropped", w)

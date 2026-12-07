@@ -80,16 +80,25 @@ the command line prints; their field names are the wire format. Within
 `related`, `changes` and `runtimes` answers changed shape (see
 [Changed under ADR 11](#changed-under-adr-11)). `at` is an RFC 3339 time and asks what held
 then; without it the answer is what holds now. With no `since`, `changes`
-asks about the last 24 hours. Every fact carries its sources: the
-observations behind it, each with its source, observed time and link, and
-`rules`: the derives rules, as `id@version`, that made the fact from that
-observation ([ADR 13](../adr/0013-vocabulary-as-data.md)), absent when the
-observation stated it alone. Sources are listed
-per source the first and the latest, with `source_count` saying how many
-observations there are in all (one observation counts once, however many
-rules it went through), counted per fact row: where several rows are merged
-into one fact the counts are summed, so one observation may be counted twice. A
-relation carries `qualifiers`, how it holds (for a dependency: protocol,
+asks about the last 24 hours.
+
+Every fact carries its sources: the observations behind it. Each source has
+its configured source, observed time and link, plus:
+
+- `stated`: true when the observation stated the fact itself;
+- `rules`: the derives rules, as `id@version`, that made the fact from that
+  observation ([ADR 13](../adr/0013-vocabulary-as-data.md)). A source can have
+  both.
+
+Only the first and the latest observation of each configured source are
+listed. `source_count` says how many observations there are in all; one
+observation counts once, however many rules it went through. The count is
+per stored fact: where an answer merges several into one fact, their counts
+are summed, so one observation may be counted twice. The CLI ends a claim's
+sentence with `, by rule team-label@1.` when a rule made the fact, and
+`, directly and by rule team-label@1.` when a source also stated it.
+
+A relation carries `qualifiers`, how it holds (for a dependency: protocol,
 port, service and where it was found). In `get`,
 when several sources say the same thing, the answer is one fact with all of
 them; `owner` and `related` give each fact its own claim.

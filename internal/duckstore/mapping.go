@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"regexp"
 	"time"
 
 	"bearing.example/pkg/graph"
@@ -35,11 +36,20 @@ func (s *Store) PutMappings(ctx context.Context, ms []vocab.Mapping, now time.Ti
 // boots without the module's suggestions. A changed body at a stored
 // id@version wraps store.ErrVocabularyChanged.
 func (s *Store) PutSuggestions(ctx context.Context, module string, ms []vocab.Mapping, now time.Time) error {
+	for _, m := range ms {
+		if !suggestionID.MatchString(m.ID) {
+			// An @ or , would break how fact_source.rule names a version.
+			return fmt.Errorf("duckstore: put suggestions: module %s refused: id %q must be lowercase letters, digits, - and _, as a settings id", model.Clip(module), model.Clip(m.ID))
+		}
+	}
 	if err := putMappings(ctx, s.db, ms, graph.Proposed, now); err != nil {
 		return fmt.Errorf("duckstore: put suggestions: module %s refused: %w", model.Clip(module), err)
 	}
 	return nil
 }
+
+// suggestionID is the settings' id pattern (pkg/server/boot resourceName).
+var suggestionID = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,62}$`)
 
 // putMappings writes ms with status in one transaction.
 func putMappings(ctx context.Context, db *sql.DB, ms []vocab.Mapping, status graph.Status, now time.Time) error {

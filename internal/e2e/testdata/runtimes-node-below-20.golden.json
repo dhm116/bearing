@@ -26,7 +26,8 @@
               "source": "github-acme",
               "observation_id": "github:repo_node/R_kgDOH1a2dg@2026-09-28T01:30:00.000000Z",
               "url": "https://github.com/acme/web/blob/main/CODEOWNERS",
-              "observed_at": "2026-09-28T01:30:00Z"
+              "observed_at": "2026-09-28T01:30:00Z",
+              "stated": true
             }
           ],
           "source_count": 1
@@ -43,7 +44,8 @@
               "source": "github-acme",
               "observation_id": "github:repo_node/R_kgDOH1a2dg@2026-09-28T01:30:00.000000Z",
               "url": "https://github.com/acme/web/blob/main/CODEOWNERS",
-              "observed_at": "2026-09-28T01:30:00Z"
+              "observed_at": "2026-09-28T01:30:00Z",
+              "stated": true
             }
           ],
           "source_count": 1
@@ -75,7 +77,8 @@
               "source": "github-acme",
               "observation_id": "github:repo_node/R_kgDOH1a2fg@2026-09-28T01:30:00.000000Z",
               "url": "https://github.com/acme/handbook/blob/main/docs/CODEOWNERS",
-              "observed_at": "2026-09-28T01:30:00Z"
+              "observed_at": "2026-09-28T01:30:00Z",
+              "stated": true
             }
           ],
           "source_count": 1

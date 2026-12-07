@@ -506,3 +506,27 @@ Each entry:
 - **Example:** a trimmed `spec.json` without `/services`: the route describes no fields, so its observations carry no snapshot and a removed relation is never closed.
 - **Impact:** stale relations, quietly. `check` (stream I) should catch it.
 - **Proposed fix:** `New` fails when a reference's field is in none of its kind's views.
+
+## Undeclared handler relations are dropped (generic OpenAPI adapter)
+
+- **Found in:** PR 347 review, round 1
+- **Area:** `adapters/openapi` middleware, by design
+- **Example:** a handler adds a `watches` relation the mapping doesn't declare. It is dropped and counted in `bearing.openapi.fields.dropped`, even when marked proposed: what the mapping doesn't declare is outside the allow-list.
+- **Impact:** none intended; a relation a handler needs must be declared for middleware.
+- **Proposed fix:** none; declare the relation in the mapping.
+
+## A derives rule's key is not checked against its target kind
+
+- **Found in:** PR 347 review, round 1
+- **Area:** `internal/duckstore` derive, ADR 13
+- **Example:** a rule with `target_kind: Team` renders `github:repo/acme/api`, the key of a Repository. The rule makes `owned_by` to the repository.
+- **Impact:** a relation whose object is outside the relation's range, until someone fixes the rule.
+- **Proposed fix:** refuse a target record whose known kind is outside the relation's range, and count it under `bearing.derive.failures`.
+
+## Derives rules match the exact kind
+
+- **Found in:** PR 347 review, round 1
+- **Area:** `internal/duckstore` derive, ADR 13
+- **Example:** a rule reads `core:Component`; an observation of `io.k8s:Deployment`, which is `broader` `Component`, does not run it.
+- **Impact:** a rule must name each kind it reads.
+- **Proposed fix:** run a rule for kinds below its subject through `broader`, read as M reads it at query time.

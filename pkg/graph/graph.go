@@ -192,9 +192,11 @@ type Source struct {
 	// URL links to the record in the source system, when the adapter gave one.
 	URL string
 	// Rules are the derives rules, as id@version, that made the fact from
-	// the observation, sorted; empty when the observation stated it alone
-	// (ADR 13).
+	// the observation, sorted (ADR 13).
 	Rules []string
+	// Stated is set when the observation stated the fact itself, with or
+	// without rules.
+	Stated bool
 }
 
 // FactFilter selects facts. Empty fields match anything.
