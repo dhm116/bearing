@@ -190,3 +190,31 @@ func (g *graphStore) Decide(ctx context.Context, d graph.Decision) (res graph.Li
 	})
 	return res, err
 }
+
+// Vocabulary implements graph.Graph. It reads memory, so it has no span.
+func (g *graphStore) Vocabulary() *model.Registry { return g.next.Vocabulary() }
+
+// Mappings implements graph.Graph.
+func (g *graphStore) Mappings(ctx context.Context, f graph.MappingFilter) (out []graph.MappingRow, err error) {
+	err = g.observe(ctx, "mappings", func(ctx context.Context) error {
+		out, err = g.next.Mappings(ctx, f)
+		count(ctx, out)
+		return err
+	})
+	return out, err
+}
+
+// MappingChanges implements graph.Graph.
+func (g *graphStore) MappingChanges(ctx context.Context, since, until time.Time, limit int) (out []graph.MappingChange, err error) {
+	err = g.observe(ctx, "mapping_changes", func(ctx context.Context) error {
+		out, err = g.next.MappingChanges(ctx, since, until, limit)
+		count(ctx, out)
+		return err
+	})
+	return out, err
+}
+
+// DecideMapping implements graph.Graph.
+func (g *graphStore) DecideMapping(ctx context.Context, d graph.MappingDecision) error {
+	return g.observe(ctx, "decide_mapping", func(ctx context.Context) error { return g.next.DecideMapping(ctx, d) })
+}

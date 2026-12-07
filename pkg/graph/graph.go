@@ -95,6 +95,23 @@ type Graph interface {
 	// record and ErrInvalidDecision for one it cannot carry out; a failed
 	// Decide writes nothing.
 	Decide(ctx context.Context, d Decision) (LinkResult, error)
+
+	// Vocabulary is the vocabulary as the mappings in force make it now:
+	// kinds' parents from broader, predicates' matches from exact_match
+	// (ADR 13). Answers read it at query time, as they read clusters.
+	Vocabulary() *model.Registry
+	// Mappings returns the open mapping rows matching f, by ID.
+	Mappings(ctx context.Context, f MappingFilter) ([]MappingRow, error)
+	// MappingChanges returns the mapping decisions made in [since, until),
+	// newest first, at most limit (zero: the store's default).
+	MappingChanges(ctx context.Context, since, until time.Time, limit int) ([]MappingChange, error)
+	// DecideMapping carries out a person's decision on a mapping in one
+	// transaction, at most once per ID. Accepting or ending a broader
+	// recomputes, in it, the clusters of the records of that kind and the
+	// kinds below it. It fails with ErrNotFound for a mapping with no open
+	// version and ErrInvalidDecision for one it cannot carry out, naming
+	// what the mapping needs first; a failed DecideMapping writes nothing.
+	DecideMapping(ctx context.Context, d MappingDecision) error
 }
 
 // IngestResult counts what one Ingest wrote.

@@ -115,7 +115,8 @@ func TestAssembleLoadsSettingsMappingsAndSupersedesANewVersion(t *testing.T) {
 	boot := func(day int, mapping MappingSettings, rule RuleSettings) error {
 		w := newWorld(t, func(s *Settings) {
 			s.Store.URL = "duckdb://" + file
-			s.EntityKinds = kindsSettings(k8sService).EntityKinds
+			// No extends: it would be a second broader beside the mapping's.
+			s.EntityKinds = kindsSettings(strings.Replace(k8sService, `"extends": "Component",`, "", 1)).EntityKinds
 			s.Mappings, s.Rules = []MappingSettings{mapping}, []RuleSettings{rule}
 		})
 		writeDecl(t, w, svcDecl(true))

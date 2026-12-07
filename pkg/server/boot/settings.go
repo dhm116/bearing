@@ -102,7 +102,7 @@ type RuleSettings struct {
 }
 
 // settingsAuthor is the author of the mappings the settings file holds.
-const settingsAuthor = "settings"
+const settingsAuthor = vocab.SettingsAuthor
 
 // mappings checks the settings' mappings and rules against reg, the booted
 // vocabulary, and returns them with stored names.

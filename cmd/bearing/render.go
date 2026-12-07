@@ -386,7 +386,7 @@ func renderChanges(w io.Writer, c *query.Changes, ref string) error {
 		scope = " of " + ref
 	}
 	o.line(0, "changes%s from %s to %s", scope, stamp(c.Since), stamp(c.Until))
-	if len(c.Changes) == 0 && len(c.Identity) == 0 {
+	if len(c.Changes) == 0 && len(c.Identity) == 0 && len(c.Mappings) == 0 {
 		o.line(0, "")
 		o.line(0, "nothing changed")
 	}
@@ -422,8 +422,17 @@ func renderChanges(w io.Writer, c *query.Changes, ref string) error {
 			o.line(2, "%s", s)
 		}
 	}
+	for _, mc := range c.Mappings {
+		o.line(0, "")
+		o.line(0, "%s mapping %s", stamp(mc.At), mappingVerb[mc.Kind])
+		o.mapping(1, mc.Mapping)
+		o.line(1, "decided by %s: %s (decision %s)", mc.Actor, strconv.Quote(mc.Reason), mc.Decision)
+	}
 	return o.flush(w)
 }
+
+// mappingVerb words a mapping decision's kind.
+var mappingVerb = map[string]string{"accept": "accepted", "reject": "rejected", "end": "ended", "assert": "asserted"}
 
 // renderRuntimes writes one line per entity with its declared versions and
 // files; with --below, those below first, then the ones that could not be

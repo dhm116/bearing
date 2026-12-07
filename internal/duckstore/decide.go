@@ -102,7 +102,7 @@ func (s *Store) decide(ctx context.Context, tx *sql.Tx, w *writes, d graph.Decis
 		if err := assert(a, b, graph.SameAs); err != nil {
 			return err
 		}
-		moved, err := recluster(ctx, tx, s.reg, []string{a, b})
+		moved, err := recluster(ctx, tx, s.registry(), []string{a, b})
 		if err != nil {
 			return err
 		}
@@ -162,13 +162,13 @@ func (s *Store) decide(ctx context.Context, tx *sql.Tx, w *writes, d graph.Decis
 			if err := closeOpen(l.a, l.b, graph.DistinctFrom); err != nil {
 				return res, err
 			}
-			moved, err := recluster(ctx, tx, s.reg, []string{l.a, l.b})
+			moved, err := recluster(ctx, tx, s.registry(), []string{l.a, l.b})
 			if err != nil {
 				return res, err
 			}
 			return res, checkNoneLeft(ctx, tx, "undoing distinct_from "+d.LinkID, l.a, l.b, before, moved)
 		}
-		_, err = recluster(ctx, tx, s.reg, []string{l.a, l.b})
+		_, err = recluster(ctx, tx, s.registry(), []string{l.a, l.b})
 		return res, err
 	case graph.Join, graph.Split:
 		a, err := recordOf(ctx, tx, d.A)
@@ -190,7 +190,7 @@ func (s *Store) decide(ctx context.Context, tx *sql.Tx, w *writes, d graph.Decis
 			if sameAs && !distinct {
 				return res, checkJoined(ctx, tx, a, b) // already asserted
 			}
-			if err := checkSameKind(ctx, tx, s.reg, a, b); err != nil {
+			if err := checkSameKind(ctx, tx, s.registry(), a, b); err != nil {
 				return res, err
 			}
 			return res, join(a, b)
@@ -205,7 +205,7 @@ func (s *Store) decide(ctx context.Context, tx *sql.Tx, w *writes, d graph.Decis
 		if err := assert(a, b, graph.DistinctFrom); err != nil {
 			return res, err
 		}
-		_, err = recluster(ctx, tx, s.reg, []string{a, b})
+		_, err = recluster(ctx, tx, s.registry(), []string{a, b})
 		return res, err
 	}
 	return res, fmt.Errorf("decision kind %q: %w", d.Kind, graph.ErrInvalidDecision)

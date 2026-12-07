@@ -22,6 +22,7 @@ import (
 	"bearing.example/pkg/model"
 	"bearing.example/pkg/query"
 	"bearing.example/pkg/store"
+	"bearing.example/pkg/vocab"
 )
 
 // fakeAuthn maps the bearer token a request carries to a caller, so tests can
@@ -143,6 +144,13 @@ func (w *apiWorld) seed(t *testing.T) {
 		}
 		w.clk.Advance(time.Hour)
 	}
+	// A suggestion waiting for review.
+	if err := w.mem.PutMappings(t.Context(), []vocab.Mapping{{
+		ID: "catalog-slug", Version: 1, Subject: "slug", Predicate: vocab.CloseMatch, Object: "name",
+		Author: "catalog-acme", Justification: "a slug is a short name", Proposed: true,
+	}}, w.clk.Now()); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // do makes a request as the caller who holds token ("" sends none).
@@ -211,6 +219,8 @@ func TestAPIRefusesMissingAndWrongTokensOnEveryRoute(t *testing.T) {
 		"GET /v1/links":                  {http.MethodGet, "/v1/links", http.StatusOK, ""},
 		"POST /v1/links/decisions":       {http.MethodPost, "/v1/links/decisions", http.StatusAccepted, `{"decision":"join","a":"catalog:repo/payments","b":"catalog:repo/billing"}`},
 		"POST /v1/sources/{source}/sync": {http.MethodPost, "/v1/sources/" + testSource + "/sync", http.StatusAccepted, ""},
+		"GET /v1/vocab/mappings":         {http.MethodGet, "/v1/vocab/mappings?status=proposed", http.StatusOK, ""},
+		"POST /v1/vocab/decisions":       {http.MethodPost, "/v1/vocab/decisions", http.StatusAccepted, `{"decision":"accept","mapping_id":"catalog-slug"}`},
 	}
 	for _, rt := range routes {
 		p, ok := table[rt.pattern]

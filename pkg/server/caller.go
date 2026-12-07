@@ -24,6 +24,12 @@ const (
 	// MethodDecide records a person's decision on an identity link, which
 	// appends a LinkDecided event.
 	MethodDecide Method = "links.decide"
+	// MethodMappings is "which vocabulary mappings are open": bearing vocab
+	// review.
+	MethodMappings Method = "vocab.mappings"
+	// MethodDecideMapping records a person's decision on a vocabulary
+	// mapping, which appends a MappingDecided event.
+	MethodDecideMapping Method = "vocab.decide"
 	// MethodSyncRequest asks for a sync of one Source, which appends a
 	// SyncRequested event.
 	MethodSyncRequest Method = "sync.request"

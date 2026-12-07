@@ -430,7 +430,7 @@ func (q *Querier) relations(ev graph.Evidence, recs map[graph.EntityID]graph.Rec
 			rel.Kind, rel.Reason = RelationAssertedNotJoined, ReasonDistinct
 			for _, l := range r.Links[:deciding] {
 				ka, kb := recs[l.A].Kind, recs[l.B].Kind
-				if ka != "" && kb != "" && !q.Registry.OneLine(ka, kb) {
+				if ka != "" && kb != "" && !q.vocabulary().OneLine(ka, kb) {
 					rel.Reason = ReasonKinds
 				}
 			}

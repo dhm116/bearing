@@ -94,8 +94,9 @@ type Config struct {
 	// Matching runs, off the apply path, after the last page of a sync is
 	// applied; nil means never.
 	Matching *Matching
-	// Links carries out people's decisions on identity links (DecideLink);
-	// nil means the server takes none.
+	// Links carries out people's decisions on identity links (DecideLink)
+	// and vocabulary mappings (DecideMapping); nil means the server takes
+	// none.
 	Links LinkDecider
 	// Sources are the configured sources.
 	Sources []Source

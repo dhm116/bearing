@@ -21,7 +21,7 @@ func (s *Store) Records(ctx context.Context, kind model.Kind) ([]graph.Record, e
 		if kind == "" {
 			return records(ctx, db, `true`)
 		}
-		kinds := s.reg.Descendants(kind)
+		kinds := s.registry().Descendants(kind)
 		return records(ctx, db, `e.kind IN (`+placeholders(len(kinds))+`)`, anySlice(kinds)...)
 	})
 }
@@ -195,7 +195,7 @@ func (s *Store) Link(ctx context.Context, ps []graph.Proposal) (graph.LinkResult
 			dirty = append(dirty, string(p.A), string(p.B))
 		}
 	}
-	if _, err := recluster(ctx, tx, s.reg, dirty); err != nil {
+	if _, err := recluster(ctx, tx, s.registry(), dirty); err != nil {
 		return graph.LinkResult{}, err
 	}
 	if err := w.settle(ctx, tx); err != nil {
@@ -312,7 +312,7 @@ func (s *Store) CloseLink(ctx context.Context, id string, at time.Time) error {
 	if _, err := closeLinkID(ctx, tx, w, at.UTC().Truncate(time.Microsecond), id); err != nil {
 		return fmt.Errorf("link %s: %w", id, err)
 	}
-	if _, err := recluster(ctx, tx, s.reg, []string{a, b}); err != nil {
+	if _, err := recluster(ctx, tx, s.registry(), []string{a, b}); err != nil {
 		return err
 	}
 	if err := w.settle(ctx, tx); err != nil {

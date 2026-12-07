@@ -64,9 +64,16 @@ type Querier struct {
 	// HalfLife is how fast a kind's link evidence fades, for the scores
 	// Links shows; nil means the matching defaults (match.Config{}).
 	HalfLife func(model.Kind) time.Duration
-	// Registry is the vocabulary: which kinds exist and which extend which;
-	// nil means model.Core().
-	Registry *model.Registry
+}
+
+// vocabulary is the graph's vocabulary as today's mappings make it: answers
+// read broader and exact_match at query time, as they read clusters (ADR 13).
+// Without a graph it is nil, which reads as the core vocabulary.
+func (q *Querier) vocabulary() *model.Registry {
+	if q.Graph == nil {
+		return nil
+	}
+	return q.Graph.Vocabulary()
 }
 
 // Ref names an entity in an answer: enough to read it and to ask about it
@@ -232,7 +239,7 @@ func (q *Querier) Owners(ctx context.Context, ref string, at time.Time, members 
 // teams lists the people on each owner cluster that is not a person.
 func (q *Querier) teams(ctx context.Context, l *labeler, owners []Claim, at time.Time) ([]TeamMembers, error) {
 	var out []TeamMembers
-	reg := q.Registry
+	reg := q.vocabulary()
 	person := func(kind string) bool { return reg.IsA(model.Kind(kind), model.KindPerson) }
 	seen := map[string]bool{}
 	for _, c := range owners {
@@ -341,7 +348,7 @@ func (q *Querier) Find(ctx context.Context, text, kind string, limit int) ([]Mat
 		return nil, fmt.Errorf("%w: the query is longer than %d bytes", ErrInvalidRequest, MaxFindText)
 	case limit < 0 || limit > MaxFindLimit:
 		return nil, fmt.Errorf("%w: limit must be from 1 to %d", ErrInvalidRequest, MaxFindLimit)
-	case kind != "" && !q.Registry.Valid(model.Kind(kind)):
+	case kind != "" && !q.vocabulary().Valid(model.Kind(kind)):
 		return nil, fmt.Errorf("%w: kind %q is not a kind", ErrInvalidRequest, model.Clip(kind))
 	}
 	ms, err := q.Graph.Find(ctx, text, model.Kind(kind), limit)
@@ -445,7 +452,7 @@ func (l *labeler) build(f graph.Fact, sub Ref, obj *Ref) Fact {
 	for i, s := range f.Sources {
 		out.Sources[i] = Source{Source: s.Source, ObservationID: s.ObservationID, URL: s.URL, ObservedAt: s.ObservedAt}
 	}
-	if t, ok := l.q.Registry.Retired(model.Kind(sub.Kind)); ok && l.current && (l.at.IsZero() || !l.at.Before(t)) {
+	if t, ok := l.q.vocabulary().Retired(model.Kind(sub.Kind)); ok && l.current && (l.at.IsZero() || !l.at.Before(t)) {
 		out.AsOf = &t
 	}
 	return out

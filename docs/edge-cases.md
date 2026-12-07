@@ -514,3 +514,11 @@ Each entry:
 - **Example:** a trimmed `spec.json` without `/services`: the route describes no fields, so its observations carry no snapshot and a removed relation is never closed.
 - **Impact:** stale relations, quietly. `check` (stream I) should catch it.
 - **Proposed fix:** `New` fails when a reference's field is in none of its kind's views.
+
+## Ingest validates against the booted vocabulary
+
+- **Found in:** stream M, mapping decisions (ADR 13)
+- **Area:** vocabulary, ingest
+- **Example:** a person accepts `io.k8s:Namespace broader Environment` while the server runs. Answers read it at once, but an observation of a Namespace carrying `region` (domain `Environment`) is still refused as a domain mismatch until the server restarts, because the applier validates with the registry it booted with.
+- **Impact:** a new observation that only a runtime decision makes valid waits for the next restart. Rare in the end state: adapters emit their own terms and core meaning comes from `exact_match` and `derives`, which ingest does not validate against.
+- **Proposed fix:** have `server.StoreApplier` validate with `graph.Graph.Vocabulary()` instead of its fixed `Registry`.

@@ -56,7 +56,7 @@ func retiredQuerier(t *testing.T) *query.Querier {
 		t.Fatal(err)
 	}
 	s.SetRegistry(read)
-	return &query.Querier{Graph: s, Registry: read}
+	return &query.Querier{Graph: s}
 }
 
 func TestGetLabelsFactsOfARetiredKindAsOfItsRetirement(t *testing.T) {

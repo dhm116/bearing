@@ -1,0 +1,80 @@
+{
+  "$defs": {
+    "bearing.event.v1alpha1.Actor.schema.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "description": "Actor is who asked for an event.",
+      "properties": {
+        "agent": {
+          "default": false,
+          "description": "True for an agent.",
+          "type": "boolean"
+        },
+        "subject": {
+          "default": "",
+          "description": "What the authenticator proved: \"token\" for the API token, or\n \"local:\u003cuid\u003e\" for the socket's caller, or \"system:\u003cname\u003e\" for a Bearing\n component (the scheduler).",
+          "type": "string"
+        }
+      },
+      "title": "Actor",
+      "type": "object"
+    },
+    "bearing.event.v1alpha1.MappingDecided.schema.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "description": "MappingDecided is a person's decision on a vocabulary mapping (ADR 13): a\n proposed mapping is accepted or rejected, and one in force is ended or\n rejected. It is appended to the core/identity partition, since a broader\n mapping changes clusters, and applied in order, once.",
+      "patternProperties": {
+        "^(mappingId)$": {
+          "default": "",
+          "description": "The mapping's id; the decision acts on its open version.",
+          "type": "string"
+        }
+      },
+      "properties": {
+        "actor": {
+          "$ref": "#/$defs/bearing.event.v1alpha1.Actor.schema.json",
+          "description": "Who decided: what the authenticator proved. Never an agent."
+        },
+        "decision": {
+          "anyOf": [
+            {
+              "pattern": "^DECISION_UNSPECIFIED$",
+              "type": "string"
+            },
+            {
+              "enum": [
+                "DECISION_ACCEPT",
+                "DECISION_REJECT",
+                "DECISION_END"
+              ],
+              "type": "string"
+            },
+            {
+              "maximum": 2147483647,
+              "minimum": -2147483648,
+              "type": "integer"
+            }
+          ],
+          "default": 0,
+          "description": "What was decided.",
+          "title": "Decision"
+        },
+        "mapping_id": {
+          "default": "",
+          "description": "The mapping's id; the decision acts on its open version.",
+          "type": "string"
+        },
+        "reason": {
+          "default": "",
+          "description": "Why, as free text, as LinkDecided's reason.",
+          "type": "string"
+        }
+      },
+      "title": "Mapping Decided",
+      "type": "object"
+    }
+  },
+  "$id": "bearing.event.v1alpha1.MappingDecided.schema.bundle.json",
+  "$ref": "#/$defs/bearing.event.v1alpha1.MappingDecided.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}

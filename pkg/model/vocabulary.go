@@ -57,6 +57,8 @@ type Registry struct {
 	kinds    map[Kind]KindDef
 	preds    map[string]Predicate
 	children map[Kind][]Kind
+	// matches maps a predicate to the predicates an exact_match maps onto it.
+	matches map[string][]string
 }
 
 // Core returns the registry of the core kinds and predicates. A nil
@@ -237,6 +239,41 @@ func (r *Registry) WithRetired(kinds []KindDef, preds []Predicate) *Registry {
 	}
 	n.index()
 	return n
+}
+
+// WithMappings returns a registry that reads the mappings in force (ADR 13);
+// r is unchanged. Each kind in broader takes its value as its parent; the
+// others keep theirs. A broader edge from a kind r lacks, or one that would
+// close a cycle, is left out: the store refuses both before they are in
+// force. exact maps a predicate to the one it is an exact_match of, so
+// Matching on the second also returns the first.
+func (r *Registry) WithMappings(broader map[Kind]Kind, exact map[string]string) *Registry {
+	r = r.self()
+	n := &Registry{kinds: maps.Clone(r.kinds), preds: r.preds, matches: map[string][]string{}}
+	for _, k := range slices.Sorted(maps.Keys(broader)) {
+		d, ok := n.kinds[k]
+		if !ok {
+			continue
+		}
+		old := d.Parent
+		d.Parent = broader[k]
+		n.kinds[k] = d
+		if n.IsA(d.Parent, k) {
+			d.Parent = old
+			n.kinds[k] = d
+		}
+	}
+	for _, sub := range slices.Sorted(maps.Keys(exact)) {
+		n.matches[exact[sub]] = append(n.matches[exact[sub]], sub)
+	}
+	n.index()
+	return n
+}
+
+// Matching returns pred and the predicates an exact_match in force maps onto
+// it, sorted: the stored predicates whose facts answer for pred.
+func (r *Registry) Matching(pred string) []string {
+	return slices.Sorted(slices.Values(append([]string{pred}, r.self().matches[pred]...)))
 }
 
 // Predicates lists every registered predicate, sorted by name.

@@ -40,7 +40,7 @@ func (s *Store) Ingest(ctx context.Context, r graph.IngestRequest) (graph.Ingest
 	if err := g.complete(ctx, r.Complete, r.SyncStarted); err != nil {
 		return graph.IngestResult{}, fmt.Errorf("complete sync: %w", err)
 	}
-	if _, err := recluster(ctx, tx, g.s.reg, g.dirty); err != nil {
+	if _, err := recluster(ctx, tx, g.s.registry(), g.dirty); err != nil {
 		return graph.IngestResult{}, err
 	}
 	if err := g.w.settle(ctx, tx); err != nil {
@@ -456,7 +456,7 @@ func (g *ingest) target(ctx context.Context, key string) (string, error) {
 // ends every value from this source; a list for a many-valued predicate is
 // the complete set.
 func (g *ingest) attribute(ctx context.Context, pred string, v *structpb.Value, from, to *time.Time, conf float64, absent bool) error {
-	p, found := g.s.reg.Predicate(pred)
+	p, found := g.s.registry().Predicate(pred)
 	many := found && p.Cardinality == modelv1alpha1.Cardinality_CARDINALITY_MANY
 	if _, isNull := v.GetKind().(*structpb.Value_NullValue); isNull {
 		return g.closeWhere(ctx, `subject_id = ? AND predicate = ? AND source = ? AND object_id IS NULL`, g.entity, pred, g.source)
@@ -684,7 +684,7 @@ func (g *ingest) complete(ctx context.Context, kinds []model.Kind, started time.
 	}
 	// Expand to descendants first, then keep the active ones: a listing of a
 	// parent covers its active children.
-	if kinds = g.activeOnly(g.s.reg.WithDescendants(kinds)); len(kinds) == 0 {
+	if kinds = g.activeOnly(g.s.registry().WithDescendants(kinds)); len(kinds) == 0 {
 		return nil
 	}
 	started = started.UTC().Truncate(time.Microsecond)
