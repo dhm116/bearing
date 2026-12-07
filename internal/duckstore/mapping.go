@@ -103,6 +103,8 @@ func (s *Store) endDropped(ctx context.Context, tx *sql.Tx, found map[string]boo
 		if r.Author != vocab.SettingsAuthor || found[r.ID] || strings.HasPrefix(r.ID, extendsPrefix) {
 			continue
 		}
+		// shortcut: a dropped derives rule's facts stay open until
+		// closeRuleFacts (D, #347) is called here or in endSettingsRow.
 		if err := s.endSettingsRow(ctx, tx, r.Mapping, "no longer in the settings", now); err != nil {
 			return err
 		}
@@ -111,6 +113,10 @@ func (s *Store) endDropped(ctx context.Context, tx *sql.Tx, found map[string]boo
 }
 
 // endSettingsRow closes a settings row boot no longer finds, as a decision.
+//
+// shortcut: ending a settings derives rule does not yet close the facts only
+// it backs; whichever of D (#347) and M lands second calls closeRuleFacts
+// here, as in DecideMapping.
 func (s *Store) endSettingsRow(ctx context.Context, tx *sql.Tx, m vocab.Mapping, why string, now time.Time) error {
 	if err := closeMapping(ctx, tx, m.ID, now); err != nil {
 		return err
@@ -162,8 +168,12 @@ func (s *Store) putExtends(ctx context.Context, tx *sql.Tx, reg *model.Registry,
 }
 
 // checkEnd refuses, wrapping refuse, a mapping whose object is an adapter's
-// term: every mapping ends at a core or operator term (ADR 13).
+// term (every mapping ends at a core or operator term, ADR 13), and a
+// broader from a core kind.
 func checkEnd(ctx context.Context, tx *sql.Tx, m vocab.Mapping, refuse error) error {
+	if m.Predicate == vocab.Broader && model.Core().Valid(model.Kind(m.Subject)) {
+		return fmt.Errorf("%w: %s is a core kind, and the core module sets its place; a broader from it waits on a ruling (issue #351)", refuse, m.Subject)
+	}
 	var owner string
 	err := tx.QueryRowContext(ctx, `SELECT owner FROM prefix WHERE namespace = ?`, namespaceOf(m.Object)).Scan(&owner)
 	switch {
@@ -328,8 +338,8 @@ func (s *Store) vocabTx(ctx context.Context, dryRun bool, refuse error, fn func(
 	if err != nil {
 		return err
 	}
-	// Only a change in the mappings moves a kind's line of descent: a kind's
-	// extends is a broader row too.
+	// The broader rows decide what moved: a kind's extends is one too, and
+	// its parent is in base already, so comparing registries would miss it.
 	before := base.WithMappings(s.inForce.broader, s.inForce.exact)
 	reg := base.WithMappings(in.broader, in.exact)
 	if refuse != nil {
@@ -340,7 +350,7 @@ func (s *Store) vocabTx(ctx context.Context, dryRun bool, refuse error, fn func(
 	if dryRun {
 		return nil
 	}
-	if err := reclusterBelow(ctx, tx, before, reg); err != nil {
+	if err := reclusterBelow(ctx, tx, before, reg, movedKinds(s.inForce.broader, in.broader)); err != nil {
 		return err
 	}
 	// The one connection is this transaction's until it ends, so nothing
@@ -377,11 +387,22 @@ func checkMapped(in mapped, reg *model.Registry, refuse error) error {
 	}
 	for _, sub := range slices.Sorted(maps.Keys(in.exact)) {
 		if err := checkShape(reg, sub, in.exact[sub]); err != nil {
-			return fmt.Errorf("%w: exact_match mapping %s: %w", refuse, model.Clip(in.ids["exact_match "+sub]), err)
+			id := in.ids["exact_match "+sub]
+			return &shapeError{id: id, err: fmt.Errorf("%w: exact_match mapping %s: %w", refuse, model.Clip(id), err)}
 		}
 	}
 	return nil
 }
+
+// shapeError is an exact_match in force that fails its shape check, so a
+// decision that caused it can name the mapping to end first.
+type shapeError struct {
+	id  string
+	err error
+}
+
+func (e *shapeError) Error() string { return e.err.Error() }
+func (e *shapeError) Unwrap() error { return e.err }
 
 // checkShape refuses an exact_match of sub onto obj unless both are
 // predicates of one shape and sub's domain and range lie within obj's under
@@ -430,16 +451,31 @@ func kindNames(ks []model.Kind) string {
 	return "one of " + strings.Join(names, ", ")
 }
 
-// reclusterBelow recomputes, with reg, the clusters of every record of a
-// kind whose broader term differs between old and reg, or of a kind below
-// one, under either: ADR 7's line-of-descent rule reads them.
-func reclusterBelow(ctx context.Context, tx *sql.Tx, old, reg *model.Registry) error {
-	var kinds []model.Kind
-	for _, k := range slices.Compact(slices.Sorted(slices.Values(slices.Concat(old.Kinds(), reg.Kinds())))) {
-		if old.Parent(k) != reg.Parent(k) {
-			kinds = append(kinds, old.Descendants(k)...)
-			kinds = append(kinds, reg.Descendants(k)...)
+// movedKinds are the kinds whose broader row in force differs between was
+// and now; a row appearing or disappearing counts.
+func movedKinds(was, now map[model.Kind]model.Kind) []model.Kind {
+	var out []model.Kind
+	for k, p := range now {
+		if q, ok := was[k]; !ok || q != p {
+			out = append(out, k)
 		}
+	}
+	for k := range was {
+		if _, ok := now[k]; !ok {
+			out = append(out, k)
+		}
+	}
+	return out
+}
+
+// reclusterBelow recomputes, with reg, the clusters of every record of a
+// moved kind or of a kind below one, under old or reg: ADR 7's
+// line-of-descent rule reads them.
+func reclusterBelow(ctx context.Context, tx *sql.Tx, old, reg *model.Registry, moved []model.Kind) error {
+	var kinds []model.Kind
+	for _, k := range moved {
+		kinds = append(kinds, old.Descendants(k)...)
+		kinds = append(kinds, reg.Descendants(k)...)
 	}
 	if len(kinds) == 0 {
 		return nil

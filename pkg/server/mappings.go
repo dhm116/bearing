@@ -23,11 +23,11 @@ type MappingDecision struct {
 	Reason    string
 }
 
-// DecideMapping checks a person's decision on a mapping against the store,
-// so one the store would refuse is refused here, naming what the mapping
+// DecideMapping checks a person's decision on the open version of a mapping
+// against the store, so one the store would refuse is refused here, naming what the mapping
 // needs first. Then it puts the decision on the log, in order with the
-// identity decisions, since a broader mapping changes clusters, and returns
-// once it is there (ADR 13). It fails as DecideLink does, and with
+// identity decisions, since a broader mapping changes clusters, naming the
+// version it checked, and returns once it is there (ADR 13). It fails as DecideLink does, and with
 // graph.ErrNotFound for a mapping with no open version.
 func (s *Server) DecideMapping(ctx context.Context, d MappingDecision, actor *eventv1alpha1.Actor) (Logged, error) {
 	if s.cfg.Links == nil {
@@ -40,13 +40,21 @@ func (s *Server) DecideMapping(ctx context.Context, d MappingDecision, actor *ev
 	if !ok || d.MappingID == "" {
 		return Logged{}, fmt.Errorf("%w: decision must be accept, reject or end, with a mapping id", graph.ErrInvalidDecision)
 	}
+	open, err := s.cfg.Links.Mappings(ctx, graph.MappingFilter{ID: d.MappingID})
+	if err != nil {
+		return Logged{}, fmt.Errorf("look up mapping: %w", err)
+	}
+	if len(open) == 0 {
+		return Logged{}, fmt.Errorf("mapping %s: %w", d.MappingID, graph.ErrNotFound)
+	}
+	version := open[0].Version
 	id := string(identityPartition) + "/" + s.cfg.NewID()
 	if err := s.cfg.Links.DecideMapping(ctx, graph.MappingDecision{
-		ID: id, Kind: d.Kind, MappingID: d.MappingID, Actor: actor.GetSubject(), At: s.clk.Now(), DryRun: true,
+		ID: id, Kind: d.Kind, MappingID: d.MappingID, Version: version, Actor: actor.GetSubject(), At: s.clk.Now(), DryRun: true,
 	}); err != nil {
 		return Logged{}, err
 	}
-	msg := &eventv1alpha1.MappingDecided{MappingId: d.MappingID, Decision: enum, Reason: clipReason(d.Reason), Actor: actor}
+	msg := &eventv1alpha1.MappingDecided{MappingId: d.MappingID, Version: int64(version), Decision: enum, Reason: clipReason(d.Reason), Actor: actor}
 	return s.logDecision(ctx, id, msg)
 }
 
@@ -67,7 +75,7 @@ func (s *Server) handleMappingDecided(ctx context.Context, e store.Entry) error 
 	s.identityMu.Lock()
 	defer s.identityMu.Unlock()
 	return decisionApplied(e, s.cfg.Links.DecideMapping(ctx, graph.MappingDecision{
-		ID: e.ID, Kind: kind, MappingID: msg.GetMappingId(),
+		ID: e.ID, Kind: kind, MappingID: msg.GetMappingId(), Version: int(msg.GetVersion()),
 		Actor: msg.GetActor().GetSubject(), Reason: clipReason(msg.GetReason()), At: e.Time,
 	}))
 }

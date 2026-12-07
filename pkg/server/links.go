@@ -75,6 +75,7 @@ var ErrNoLinkDecider = errors.New("server: link decisions are not configured")
 type LinkDecider interface {
 	Decide(ctx context.Context, d graph.Decision) (graph.LinkResult, error)
 	DecideMapping(ctx context.Context, d graph.MappingDecision) error
+	Mappings(ctx context.Context, f graph.MappingFilter) ([]graph.MappingRow, error)
 }
 
 // LinkDecision is a request to decide a link, as DecideLink takes it.

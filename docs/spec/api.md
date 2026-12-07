@@ -252,10 +252,24 @@ a decision changes them as soon as it is applied, for past times too.
 Accepting or ending a `broader` recomputes, in the same transaction, the
 clusters of every record of that kind and the kinds below it.
 
+What each decision does to a mapping's open version:
+
+| Decision | `proposed` | `asserted` |
+| --- | --- | --- |
+| `accept` | Asserted from the decision's time | 400: already in force |
+| `reject` | Closed; not proposed again | Closed (ends it) |
+| `end` | 400: reject it instead | Closed |
+
+The server logs the version it checked; a decision applied when another
+version is open, or dated before it opened, is refused and becomes a dead
+letter, so a decision never lands on a version the person did not see.
+
 Before logging, the server asks the store to check the decision, and answers
 400 with the store's reason for what it refuses:
 
 - a mapping from the settings, or a kind's `extends`: edit the settings;
+- a `broader` whose subject is a core kind, at boot too, until that is
+  ruled on (issue #351);
 - ending a proposal: reject it;
 - a second `broader` in force for one kind, `extends` included, naming both;
 - a `broader` that makes a cycle;
@@ -265,7 +279,8 @@ Before logging, the server asks the store to check the decision, and answers
   different shapes, or whose domain or range is not within the other's. The
   message names the `broader` the mapping needs first, such as `it needs a
   mapping io.k8s:Namespace broader Environment first`. Ending a `broader` that
-  an `exact_match` in force needs is refused the same way.
+  an `exact_match` in force needs is refused, naming it: `end exact_match
+  <id> first`.
 
 The same checks run at boot on the settings' mappings, so no decision can
 stop Bearing booting. Who may decide is `api.link_decisions`' to say, and a
@@ -292,7 +307,9 @@ Each event has:
 
 `mappings` lists the mapping decisions in the window, newest first, whatever
 the `ref`, since a mapping changes what answers mean for every entity:
-`{decision, kind, at, mapping, actor, reason}`. `kind` is `accept`, `reject`
+`{decision, kind, at, mapping, actor, reason}`. The `mapping` there has no
+`status` or `valid_from`: those are the open row's, and appear only in
+`GET /v1/vocab/mappings`. `kind` is `accept`, `reject`
 or `end` for a person's decision (`decision` is its event ID, `actor` the
 person, `reason` theirs), or `assert` and `end` for the settings at boot:
 `actor` is `settings`, `reason` the mapping's justification or why it ended.

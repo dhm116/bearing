@@ -522,3 +522,35 @@ Each entry:
 - **Example:** a person accepts `io.k8s:Namespace broader Environment` while the server runs. Answers read it at once, but an observation of a Namespace carrying `region` (domain `Environment`) is still refused as a domain mismatch until the server restarts, because the applier validates with the registry it booted with.
 - **Impact:** a new observation that only a runtime decision makes valid waits for the next restart. Rare in the end state: adapters emit their own terms and core meaning comes from `exact_match` and `derives`, which ingest does not validate against.
 - **Proposed fix:** have `server.StoreApplier` validate with `graph.Graph.Vocabulary()` instead of its fixed `Registry`.
+
+## A mapping dry run waits on vocabMu without its context
+
+- **Found in:** PR #350 review (stream M)
+- **Area:** vocabulary, API
+- **Example:** a boot-time `PutMappings` or an applied `broader` recomputes the clusters of a hundred thousand records while holding `vocabMu`; a `bearing vocab accept` arriving then waits for the mutex past its request deadline, because `sync.Mutex` ignores the context.
+- **Impact:** a slow decision request, not a wrong answer: the request's own deadline ends the HTTP answer, and the dry run finishes later and writes nothing. Only with large recomputes.
+- **Proposed fix:** make `vocabMu` a one-slot channel and select on it with `ctx.Done()`.
+
+## SyncVocabulary commits before PutMappings checks
+
+- **Found in:** PR #350 review (stream M)
+- **Area:** vocabulary, boot
+- **Example:** a settings file adds `extends: Component` to `io.k8s:Service` and keeps a settings mapping `io.k8s:Service broader Repository`. `SyncVocabulary` commits the `extends:` row, then `PutMappings` refuses the second `broader` and boot stops; the store keeps both rows open until the next boot fixes them.
+- **Impact:** nothing is served from that state (boot stopped), and the next boot with fixed settings ends the extra row. A reader of the store file between the two boots sees two parents.
+- **Proposed fix:** one boot transaction for the vocabulary and the mappings, which needs `assemble.go` to call one store method.
+
+## The live vocabulary is swapped before the commit
+
+- **Found in:** PR #350 review (stream M)
+- **Area:** vocabulary, store
+- **Example:** `vocabTx` stores the new registry, then commits. A query that read the registry from Go (for descendants) in between and then waits for the connection reads the new vocabulary against the old rows; if the commit then fails, the old registry is put back.
+- **Impact:** a read during a failed commit may use a vocabulary that never took effect. The window is the commit itself, and commits rarely fail.
+- **Proposed fix:** swap after the commit, holding a read lock that queries take for their whole read.
+
+## exact_match is followed one hop
+
+- **Found in:** PR #350 review (stream M)
+- **Area:** vocabulary, reads
+- **Example:** `a exact_match b` and `b exact_match owned_by`: a question about `owned_by` reads facts of `b`, not of `a`.
+- **Impact:** facts two hops away do not answer. Rare: adapters' predicates map straight onto core ones.
+- **Proposed fix:** close `Registry.matches` transitively in `WithMappings`, refusing a cycle as `broader` does.

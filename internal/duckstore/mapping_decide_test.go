@@ -61,7 +61,7 @@ func suggestion(id, subject string, pred vocab.MappingPredicate, object string) 
 
 func decideM(t *testing.T, s *Store, id string, kind graph.MappingDecisionKind, mapping string, n int) error {
 	t.Helper()
-	return s.DecideMapping(t.Context(), graph.MappingDecision{ID: id, Kind: kind, MappingID: mapping, Actor: "local:501", Reason: "checked", At: at(n)})
+	return s.DecideMapping(t.Context(), graph.MappingDecision{ID: id, Kind: kind, MappingID: mapping, Version: 1, Actor: "local:501", Reason: "checked", At: at(n)})
 }
 
 func decideOK(t *testing.T, s *Store, id string, kind graph.MappingDecisionKind, mapping string, n int) {
@@ -176,8 +176,8 @@ func TestExactMatchIsShapeCheckedAtAcceptAndNamesTheBroaderItNeedsFirst(t *testi
 	decideOK(t, s, "d2", graph.MappingAccept, "ns-env", 21)
 	decideOK(t, s, "d3", graph.MappingAccept, "region", 22)
 	// Ending what the exact_match needs would leave it failing at boot.
-	if err := decideM(t, s, "d4", graph.MappingEnd, "ns-env", 23); !errors.Is(err, graph.ErrInvalidDecision) || !strings.Contains(err.Error(), "region") {
-		t.Errorf("end the broader: got %v, want a refusal naming the exact_match", err)
+	if err := decideM(t, s, "d4", graph.MappingEnd, "ns-env", 23); !errors.Is(err, graph.ErrInvalidDecision) || !strings.Contains(err.Error(), "end exact_match region first") {
+		t.Errorf("end the broader: got %v, want a refusal naming the exact_match to end first", err)
 	}
 	decideOK(t, s, "d5", graph.MappingEnd, "region", 24)
 	if err := decideM(t, s, "d6", graph.MappingAccept, "bad-shape", 25); !errors.Is(err, graph.ErrInvalidDecision) || !strings.Contains(err.Error(), "within slug's") {
@@ -277,7 +277,7 @@ func TestDecideMappingAppliesADecisionOnceAndADryRunWritesNothing(t *testing.T) 
 	t.Parallel()
 	s := mappingStore(t)
 	putOK(t, s, 10, suggestion("ns-env", string(nsKind), vocab.Broader, "Environment"))
-	if err := s.DecideMapping(t.Context(), graph.MappingDecision{ID: "d1", Kind: graph.MappingAccept, MappingID: "ns-env", Actor: "a", DryRun: true}); err != nil {
+	if err := s.DecideMapping(t.Context(), graph.MappingDecision{ID: "d1", Kind: graph.MappingAccept, MappingID: "ns-env", Version: 1, Actor: "a", DryRun: true}); err != nil {
 		t.Fatal(err)
 	}
 	if got := openMappingIDs(t, s, graph.Proposed); !reflect.DeepEqual(got, []string{"ns-env"}) || joined(t, s) {
@@ -391,4 +391,25 @@ func openMappingIDs(t *testing.T, s *Store, status graph.Status) []string {
 		ids = append(ids, r.ID)
 	}
 	return ids
+}
+
+func TestSyncVocabularyAddingExtendsToAKindWithRecordsReclustersThem(t *testing.T) {
+	t.Parallel()
+	s := newStore(t, Config{Now: func() time.Time { return at(1000) }, NewID: testkit.NewSeqIDs("id-").NewID})
+	child := func(parent model.Kind) *model.Registry {
+		return withKinds(t, []model.KindDef{{Name: stageKind, Parent: parent}})
+	}
+	syncOK(t, s, child(""), 0)
+	putOK(t, s, 0)
+	ingestOK(t, s, "src", obs("o1", 1, "Environment", "env:prod"), obs("o2", 2, string(stageKind), "stage:prod"))
+	link(t, s, sameAs(idOf(t, s, "env:prod"), idOf(t, s, "stage:prod"), graph.Asserted, "r"))
+	together := func() bool { return clusterOf(t, s, "env:prod") == clusterOf(t, s, "stage:prod") }
+	if together() {
+		t.Fatal("got a parentless Stage in the Environment's cluster, want them apart")
+	}
+	syncOK(t, s, child(model.KindEnvironment), 10)
+	putOK(t, s, 10)
+	if !together() {
+		t.Error("got the records apart after the kind gained extends Environment, want them joined")
+	}
 }

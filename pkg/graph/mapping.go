@@ -31,6 +31,9 @@ type MappingDecision struct {
 	ID        string
 	Kind      MappingDecisionKind
 	MappingID string
+	// Version is the open version the person decided on; a decision on
+	// another is refused.
+	Version int
 	// Actor is who decided; required.
 	Actor  string
 	Reason string

@@ -123,19 +123,29 @@ credentials; the server never sends it any.
   literal loopback IP and follows no redirect.
 - **C-API-6** Limits before and after authentication: connection caps per peer
   and in all (closed before the TLS handshake), a per-peer request rate, a
-  per-caller rate, a lower per-caller rate for link decisions (30 a minute),
-  a cap on requests in flight, a deadline per request, and header and body
-  limits: no route takes a body except a link decision, at most 8 KiB, read
+  per-caller rate, a lower per-caller rate for decisions (30 a minute, one
+  bucket that link and mapping decisions share), a cap on requests in
+  flight, a deadline per request, and header and body limits: no route takes
+  a body except a link or mapping decision, at most 8 KiB, read
   strictly (`application/json`, known keys once each). See
   [the API spec](../spec/api.md#limits).
 - **C-API-7** Errors carry a code, a generic message and a request ID. Details
-  go to the logs, never the answer.
-- **C-API-8** Who may decide identity links is `api.link_decisions`: `socket`
+  go to the logs, never the answer. One exception: a refused mapping
+  decision's 400 says what the mapping needs (`it needs a mapping
+  io.k8s:Namespace broader Environment first`), so it names stored mapping
+  ids and terms, the operator's own vocabulary. It never repeats the
+  caller's text beyond the `mapping_id` it sent.
+- **C-API-8** Who may decide identity links and vocabulary mappings is
+  `api.link_decisions`: `socket`
   (the default) takes decisions only from callers on the Unix socket,
   `token` from API token holders too, `off` from no one. Anyone else gets a
   403 before the body is read, and a caller marked as an agent never decides.
   A decision is an assertion of identity that ownership answers then rest on,
-  so by default only a person on the server's host makes one. In `socket`
+  so by default only a person on the server's host makes one. The same gate
+  fits a mapping decision: accepting or ending a mapping changes what every
+  answer means (a `broader` decides which records are one thing, an
+  `exact_match` which facts answer a question), so by default only a person
+  on the host decides that too. In `socket`
   mode that means any process running as the service user or root: the
   kernel names the peer's UID, not the person. The local adapters the server
   starts run as the service user too, so the socket refuses a peer whose
@@ -292,18 +302,19 @@ Each is in [`edge-cases.md`](../edge-cases.md) with an example and a fix.
 - **Agents are not marked.** MCP calls look like the launching user's own, so
   only the absence of write tools keeps an agent from deciding identity links
   (C-MCP-1). An agent run on the API socket as the service user or root, or holding a
-  token while `api.link_decisions` is `token`, can decide links by running
-  `bearing link` itself.
+  token while `api.link_decisions` is `token`, can decide links and
+  vocabulary mappings by running `bearing link` or `bearing vocab` itself.
 
 - **Stored text can inject prompts.** Names, attributes and link reasons come
   from people and source systems and reach the model in answers. The server
   labels them as data; a model may still follow instructions planted in them.
 
 - **No roles or per-caller identity.** Every authenticated API caller may call
-  every route but link decisions (C-API-8), and every holder of the API token
-  is the same caller. With `api.link_decisions: token`, anyone holding the
-  token, an agent included, can assert or break an identity link, and the
-  decision is attributed to `token`, not to a person.
+  every route but link and mapping decisions (C-API-8), and every holder of
+  the API token is the same caller. With `api.link_decisions: token`, anyone
+  holding the token, an agent included, can assert or break an identity link
+  or accept, reject or end a mapping (`bearing vocab`), and the decision is
+  attributed to `token`, not to a person.
 - **The socket trusts the service account.** Every process running as the
   service user is an administrator on the socket and, in `socket` mode, may
   decide identity links. The server refuses its own descendants, but a local

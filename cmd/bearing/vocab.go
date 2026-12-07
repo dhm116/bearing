@@ -43,6 +43,9 @@ func vocabCmd(ctx context.Context, env queryEnv, args []string, stdout io.Writer
 	if sub == "review" {
 		want = 0
 	}
+	if sub == "review" && *reason != "" || sub != "review" && *all {
+		return fmt.Errorf("vocab %s: --all goes with review and --reason with a decision: %w", sub, errUsage)
+	}
 	if len(pos) != want {
 		return fmt.Errorf("vocab %s takes %d argument(s), a mapping id for a decision: %w", sub, want, errUsage)
 	}
@@ -111,5 +114,9 @@ func (o *out) mapping(indent int, m query.Mapping) {
 	if m.Rule != nil {
 		o.line(indent+1, "makes %s to the %s whose key is %s", m.Object, m.Rule.TargetKind, m.Rule.Key)
 	}
-	o.line(indent+1, "by %s: %s", m.Author, m.Justification)
+	since := ""
+	if !m.ValidFrom.IsZero() {
+		since = ", since " + stamp(m.ValidFrom)
+	}
+	o.line(indent+1, "by %s%s: %s", m.Author, since, m.Justification)
 }

@@ -65,7 +65,7 @@ func TestAnswersReadTodaysMappings(t *testing.T) {
 		t.Fatalf("got %d owners and %d environments before any decision, want none", o, e)
 	}
 	for i, id := range []string{"owner", "ns-env"} {
-		if err := s.DecideMapping(t.Context(), graph.MappingDecision{ID: "d" + id, Kind: graph.MappingAccept, MappingID: id, Actor: "p", At: at(10 + i)}); err != nil {
+		if err := s.DecideMapping(t.Context(), graph.MappingDecision{ID: "d" + id, Kind: graph.MappingAccept, MappingID: id, Version: 1, Actor: "p", At: at(10 + i)}); err != nil {
 			t.Fatal(err)
 		}
 	}

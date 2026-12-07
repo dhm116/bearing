@@ -154,7 +154,7 @@ func TestGraphTracesMappingCalls(t *testing.T) {
 	if _, err := g.MappingChanges(ctx, time.Time{}, time.Now(), 0); err != nil {
 		t.Fatal(err)
 	}
-	if err := g.DecideMapping(ctx, graph.MappingDecision{ID: "d", Kind: graph.MappingAccept, MappingID: "nope", Actor: "a"}); !errors.Is(err, graph.ErrNotFound) {
+	if err := g.DecideMapping(ctx, graph.MappingDecision{ID: "d", Kind: graph.MappingAccept, MappingID: "nope", Version: 1, Actor: "a"}); !errors.Is(err, graph.ErrNotFound) {
 		t.Fatalf("got %v, want ErrNotFound", err)
 	}
 	ended := spans.Ended()

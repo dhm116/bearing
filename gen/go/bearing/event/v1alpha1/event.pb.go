@@ -668,7 +668,11 @@ type MappingDecided struct {
 	// Why, as free text, as LinkDecided's reason.
 	Reason string `protobuf:"bytes,3,opt,name=reason,proto3" json:"reason,omitempty"`
 	// Who decided: what the authenticator proved. Never an agent.
-	Actor         *Actor `protobuf:"bytes,4,opt,name=actor,proto3" json:"actor,omitempty"`
+	Actor *Actor `protobuf:"bytes,4,opt,name=actor,proto3" json:"actor,omitempty"`
+	// The version the server checked the decision against. A decision on
+	// another open version is refused, so it never applies to one the person
+	// did not see.
+	Version       int64 `protobuf:"varint,5,opt,name=version,proto3" json:"version,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -729,6 +733,13 @@ func (x *MappingDecided) GetActor() *Actor {
 		return x.Actor
 	}
 	return nil
+}
+
+func (x *MappingDecided) GetVersion() int64 {
+	if x != nil {
+		return x.Version
+	}
+	return 0
 }
 
 // Actor is who asked for an event.
@@ -961,13 +972,14 @@ const file_bearing_event_v1alpha1_event_proto_rawDesc = "" +
 	"\x0fDECISION_REJECT\x10\x02\x12\x11\n" +
 	"\rDECISION_JOIN\x10\x03\x12\x12\n" +
 	"\x0eDECISION_SPLIT\x10\x04\x12\x1a\n" +
-	"\x16DECISION_UNDO_DISTINCT\x10\x05\"\xab\x02\n" +
+	"\x16DECISION_UNDO_DISTINCT\x10\x05\"\xc5\x02\n" +
 	"\x0eMappingDecided\x12\x1d\n" +
 	"\n" +
 	"mapping_id\x18\x01 \x01(\tR\tmappingId\x12K\n" +
 	"\bdecision\x18\x02 \x01(\x0e2/.bearing.event.v1alpha1.MappingDecided.DecisionR\bdecision\x12\x16\n" +
 	"\x06reason\x18\x03 \x01(\tR\x06reason\x123\n" +
-	"\x05actor\x18\x04 \x01(\v2\x1d.bearing.event.v1alpha1.ActorR\x05actor\"`\n" +
+	"\x05actor\x18\x04 \x01(\v2\x1d.bearing.event.v1alpha1.ActorR\x05actor\x12\x18\n" +
+	"\aversion\x18\x05 \x01(\x03R\aversion\"`\n" +
 	"\bDecision\x12\x18\n" +
 	"\x14DECISION_UNSPECIFIED\x10\x00\x12\x13\n" +
 	"\x0fDECISION_ACCEPT\x10\x01\x12\x13\n" +

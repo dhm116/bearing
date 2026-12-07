@@ -1,6 +1,7 @@
 package duckstore
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
@@ -18,7 +19,7 @@ func TestMappingWritesReportAFailingStepAndWriteNothing(t *testing.T) {
 	}
 	put := func(s *Store) error { return s.PutMappings(t.Context(), []vocab.Mapping{settings}, at(10)) }
 	accept := func(s *Store) error {
-		return s.DecideMapping(t.Context(), graph.MappingDecision{ID: "d1", Kind: graph.MappingAccept, MappingID: "ns-env", Actor: "a", At: at(20)})
+		return s.DecideMapping(t.Context(), graph.MappingDecision{ID: "d1", Kind: graph.MappingAccept, MappingID: "ns-env", Version: 1, Actor: "a", At: at(20)})
 	}
 	changes := func(s *Store) error { _, err := s.MappingChanges(t.Context(), at(0), at(100), 0); return err }
 	mappings := func(s *Store) error { _, err := s.Mappings(t.Context(), graph.MappingFilter{}); return err }
@@ -97,17 +98,57 @@ func TestPutMappingsRefusesTwoExactMatchesForOnePredicate(t *testing.T) {
 	}
 }
 
-func TestDecideMappingAcceptOfAMappingInForceChangesNothing(t *testing.T) {
+func TestDecideMappingRefusesAcceptingAMappingAlreadyInForce(t *testing.T) {
 	t.Parallel()
 	s := mappingStore(t)
 	putOK(t, s, 10, suggestion("ns-env", string(nsKind), vocab.Broader, "Environment"))
 	decideOK(t, s, "d1", graph.MappingAccept, "ns-env", 20)
-	decideOK(t, s, "d2", graph.MappingAccept, "ns-env", 21)
+	if err := decideM(t, s, "d2", graph.MappingAccept, "ns-env", 21); !errors.Is(err, graph.ErrInvalidDecision) || !strings.Contains(err.Error(), "already in force") {
+		t.Errorf("got %v, want a refusal saying it is already in force", err)
+	}
 	cs, err := s.MappingChanges(t.Context(), at(0), at(100), 0)
 	if err != nil || len(cs) != 1 {
-		t.Errorf("got %d decisions, %v, want one: accepting again is not a decision", len(cs), err)
+		t.Errorf("got %d decisions, %v, want one", len(cs), err)
 	}
 	if err := decideM(t, s, "d3", "promote", "ns-env", 22); err == nil || !strings.Contains(err.Error(), "accept, reject or end") {
 		t.Errorf("got %v, want an unknown decision refused", err)
+	}
+}
+
+func TestDecideMappingRefusesADecisionOnAVersionItDidNotSee(t *testing.T) {
+	t.Parallel()
+	s := mappingStore(t)
+	putOK(t, s, 10, suggestion("ns-env", string(nsKind), vocab.Broader, "Environment"))
+	v2 := suggestion("ns-env", string(nsKind), vocab.Broader, string(stageKind))
+	v2.Version = 2
+	putOK(t, s, 15, v2)
+	err := s.DecideMapping(t.Context(), graph.MappingDecision{ID: "d1", Kind: graph.MappingAccept, MappingID: "ns-env", Version: 1, Actor: "a", At: at(20)})
+	if !errors.Is(err, graph.ErrInvalidDecision) || !strings.Contains(err.Error(), "version 2 is open, not 1") {
+		t.Errorf("an older version: got %v, want it refused", err)
+	}
+	err = s.DecideMapping(t.Context(), graph.MappingDecision{ID: "d2", Kind: graph.MappingAccept, MappingID: "ns-env", Version: 2, Actor: "a", At: at(12)})
+	if !errors.Is(err, graph.ErrInvalidDecision) || !strings.Contains(err.Error(), "dated before the open version") {
+		t.Errorf("a decision dated before the version: got %v, want it refused", err)
+	}
+	if got := openMappingIDs(t, s, graph.Proposed); len(got) != 1 {
+		t.Errorf("got %v proposed, want version 2 untouched", got)
+	}
+}
+
+func TestMappingsRefuseABroaderFromACoreKind(t *testing.T) {
+	t.Parallel()
+	s := mappingStore(t)
+	m := vocab.Mapping{
+		ID: "env-stage", Version: 1, Subject: "Environment", Predicate: vocab.Broader, Object: string(stageKind),
+		Author: vocab.SettingsAuthor, Justification: "j",
+	}
+	if err := s.PutMappings(t.Context(), []vocab.Mapping{m}, at(10)); err == nil || !strings.Contains(err.Error(), "#351") {
+		t.Errorf("boot: got %v, want a refusal pointing at issue #351", err)
+	}
+	if _, err := s.db.ExecContext(t.Context(), `INSERT INTO mapping VALUES ('core-env', 1, 'Environment', 'broader', 'com.acme:Stage', NULL, NULL, false, 'proposed', 'k8s', 'j', ?, NULL)`, at(11)); err != nil {
+		t.Fatal(err)
+	}
+	if err := decideM(t, s, "d1", graph.MappingAccept, "core-env", 20); !errors.Is(err, graph.ErrInvalidDecision) || !strings.Contains(err.Error(), "#351") {
+		t.Errorf("accept: got %v, want a refusal pointing at issue #351", err)
 	}
 }

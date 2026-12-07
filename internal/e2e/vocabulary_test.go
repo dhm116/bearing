@@ -275,7 +275,7 @@ func TestAcmeBroaderAfterTheFirstBootAnswersAtOnceAndQ3ListsIt(t *testing.T) {
 	}
 	v.clock.Set(v.clock.Now().Add(time.Minute))
 	if err := v.store.DecideMapping(t.Context(), graph.MappingDecision{
-		ID: "core/identity/1", Kind: graph.MappingAccept, MappingID: "service-component", Actor: "local:501", Reason: "our Services are components",
+		ID: "core/identity/1", Kind: graph.MappingAccept, MappingID: "service-component", Version: 1, Actor: "local:501", Reason: "our Services are components",
 	}); err != nil {
 		t.Fatal(err)
 	}

@@ -157,6 +157,10 @@ message MappingDecided {
   string reason = 3;
   // Who decided: what the authenticator proved. Never an agent.
   Actor actor = 4;
+  // The version the server checked the decision against. A decision on
+  // another open version is refused, so it never applies to one the person
+  // did not see.
+  int64 version = 5;
 }
 
 // Actor is who asked for an event.

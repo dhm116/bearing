@@ -68,6 +68,19 @@
           "default": "",
           "description": "Why, as free text, as LinkDecided's reason.",
           "type": "string"
+        },
+        "version": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "pattern": "^-?[0-9]+$",
+              "type": "string"
+            }
+          ],
+          "default": 0,
+          "description": "The version the server checked the decision against. A decision on\n another open version is refused, so it never applies to one the person\n did not see."
         }
       },
       "title": "Mapping Decided",

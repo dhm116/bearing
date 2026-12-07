@@ -20,10 +20,12 @@ import (
 // mapping is changed only by editing the settings.
 //
 // shortcut: rejecting or ending a derives rule does not yet close the facts
-// only it backs; stream D's CloseRuleFacts is called here once it lands.
+// only it backs; whichever of D (#347) and M lands second calls
+// closeRuleFacts here and on both settings end paths (endDropped,
+// endSettingsRow).
 func (s *Store) DecideMapping(ctx context.Context, d graph.MappingDecision) error {
-	if d.ID == "" || d.Actor == "" || d.MappingID == "" {
-		return fmt.Errorf("mapping decision: %w: an ID, an actor and a mapping are required", graph.ErrInvalidDecision)
+	if d.ID == "" || d.Actor == "" || d.MappingID == "" || d.Version < 1 {
+		return fmt.Errorf("mapping decision: %w: an ID, an actor, a mapping and its version are required", graph.ErrInvalidDecision)
 	}
 	at := d.At
 	if at.IsZero() {
@@ -40,6 +42,10 @@ func (s *Store) DecideMapping(ctx context.Context, d graph.MappingDecision) erro
 		}
 		return nil, s.decideMapping(ctx, tx, d, at)
 	})
+	var shape *shapeError
+	if d.Kind != graph.MappingAccept && errors.As(err, &shape) {
+		err = fmt.Errorf("%w: exact_match %s needs it: end exact_match %s first", graph.ErrInvalidDecision, model.Clip(shape.id), model.Clip(shape.id))
+	}
 	if err != nil {
 		return fmt.Errorf("mapping %s: %w", model.Clip(d.MappingID), err)
 	}
@@ -55,11 +61,15 @@ func (s *Store) decideMapping(ctx context.Context, tx *sql.Tx, d graph.MappingDe
 		return err
 	case m.Author == vocab.SettingsAuthor:
 		return fmt.Errorf("%w: it is in the settings, and changes only when they do", graph.ErrInvalidDecision)
+	case m.Version != d.Version:
+		return fmt.Errorf("%w: version %d is open, not %d: review it again", graph.ErrInvalidDecision, m.Version, d.Version)
+	case at.Before(m.ValidFrom):
+		return fmt.Errorf("%w: the decision is dated before the open version, %s", graph.ErrInvalidDecision, m.ValidFrom.Format(time.RFC3339Nano))
 	}
 	switch d.Kind {
 	case graph.MappingAccept:
 		if !m.Proposed {
-			return nil // already in force
+			return fmt.Errorf("%w: it is already in force", graph.ErrInvalidDecision)
 		}
 		if err := checkEnd(ctx, tx, m.Mapping, graph.ErrInvalidDecision); err != nil {
 			return err
