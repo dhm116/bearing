@@ -125,6 +125,7 @@ func TestARuleMakesNoFactForAnEmptyRenderAMissingFieldOrAnotherSystem(t *testing
 			d.Evidence = &modelv1alpha1.Evidence{Url: "https://example.test/x"}
 		}},
 		{"not a key", "{{ .team }}", team("payments")},
+		{"a value over the cap", "k:team/{{ lower .team }}", team(strings.Repeat("x", vocab.MaxFieldBytes+1))},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
@@ -428,21 +429,18 @@ func TestTwoRulesThatBothStopMakingAFactCloseIt(t *testing.T) {
 	wantOwners(t, s, "api payments asserted [1,5) o1:team-copy@1,team-label@1")
 }
 
-// A rule that fails on an observation neither makes nor closes: the fact it
-// made before stays open, even when another rule that made it too stops.
+// A rule that fails on an observation neither makes nor closes: a fact it
+// made with another rule stays open when the other rule stops making it.
 func TestAFailingRuleKeepsWhatItMade(t *testing.T) {
 	t.Parallel()
 	s := ingestStore(t)
-	putOK(t, s, 0, ownerRule("team-label", 1, ownerOf, false), ownerRule("team-b64", 1, `k:team/{{ .team | b64dec }}`, false))
-	ingestOK(t, s, "gh", obs("o1", 1, "Component", apiKey, attrs("team", "cGF5bWVudHM="))) // payments
+	putOK(t, s, 0, ownerRule("team-label", 1, ownerOf, false), ownerRule("team-b64", 1, `k:team/{{ .alias | b64dec }}`, false))
+	ingestOK(t, s, "gh", obs("o1", 1, "Component", apiKey, attrs("team", "payments", "alias", "cGF5bWVudHM="))) // payments
+	wantOwners(t, s, "api payments asserted [1,open) o1:team-b64@1,team-label@1")
+	ingestOK(t, s, "gh", obs("o2", 5, "Component", apiKey, attrs("team", "platform", "alias", "!!")))
 	wantOwners(t, s,
-		"api cGF5bWVudHM= asserted [1,open) o1:team-label@1",
-		"api payments asserted [1,open) o1:team-b64@1")
-	ingestOK(t, s, "gh", obs("o2", 5, "Component", apiKey, attrs("team", "!!")))
-	wantOwners(t, s,
-		"api !! asserted [5,open) o2:team-label@1",
-		"api cGF5bWVudHM= asserted [1,5) o1:team-label@1",
-		"api payments asserted [1,open) o1:team-b64@1")
+		"api payments asserted [1,open) o1:team-b64@1,team-label@1",
+		"api platform asserted [5,open) o2:team-label@1")
 }
 
 func TestPutSuggestionsRefusesAnIDThatIsNotASettingsID(t *testing.T) {

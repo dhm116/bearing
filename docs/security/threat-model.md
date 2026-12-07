@@ -187,8 +187,14 @@ credentials; the server never sends it any.
   observation. It may call only a fixed, deterministic set of functions
   (`pkg/vocab/funcs.go`: no clock, environment, randomness, key generation or
   `printf`). It has no loops or recursion: `range`, `template`, `define` and
-  `block` are refused when the rule is stored. Its text is at most 4 KiB, so
-  its output is bounded by its text and its input. It reads only the
+  `block` are refused when the rule is stored, as are the built-ins that
+  build strings without a cap (`print`, `println`, `html`, `js`,
+  `urlquery`) and `call`. Its text is at most 4 KiB. Having no loops does
+  not bound what it builds, since template variables chain calls (`replace
+  "" s s` grows as |s|²), so every function fails when a string it takes or
+  returns, or a string in a list it takes or returns, is over 8 KiB, and the
+  rendered key fails past 2 KiB. A template stops at the first oversized
+  value, so one call's result is the most it allocates. It reads only the
   observation's kind, key and attributes, and a key it renders outside the
   observation's own key namespace makes no fact. A template that fails is
   logged and counted with a fixed reason, never the rendered key.

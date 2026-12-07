@@ -426,7 +426,8 @@ The key must be a full key in the observation's own system
 (`catalog:team/payments` for a `catalog:` observation): a rule never joins
 two systems; identity links do that. When the template renders nothing, or
 reads a field the observation doesn't have, the rule quietly makes no fact.
-Any other failure (a function's error, a field of the wrong type, a result
+Any other failure (a function's error, a field of the wrong type, a string
+over 8 KiB passed to or returned by a function, a key over 2 KiB, a result
 that is not a key or is in another system) also makes no fact, and is
 logged as a warning naming the rule and counted in
 `bearing.derive.failures`; the fact the rule made before stays open. When it

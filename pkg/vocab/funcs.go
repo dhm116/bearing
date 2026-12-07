@@ -7,12 +7,19 @@ package vocab
 // the must form is copied under the plain name, so a bad regex or a list
 // function on a non-list is an error, not a panic. Add a function when a rule
 // needs one, copied the same way.
+//
+// Every function is wrapped (capped) so that a string argument or result, or
+// a string element of a list argument or result, over MaxFieldBytes is an
+// error: without that, replace "" s s grows as |s|², and template variables
+// chain such calls. A template stops at the first oversized result, so one
+// call's result is the most it allocates beyond its input.
 
 import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"reflect"
 	"regexp"
@@ -20,7 +27,7 @@ import (
 	"text/template"
 )
 
-var funcs = template.FuncMap{
+var funcs = cappedAll(template.FuncMap{
 	// strings.go and functions.go
 	"lower":      strings.ToLower,
 	"upper":      strings.ToUpper,
@@ -53,6 +60,65 @@ var funcs = template.FuncMap{
 	"regexMatch":      mustRegexMatch,
 	"regexFind":       mustRegexFind,
 	"regexReplaceAll": mustRegexReplaceAll,
+})
+
+// MaxFieldBytes caps each string a template function takes or returns, and
+// each string in a list it takes or returns: 8 KiB, beyond any label or
+// name a rule keys on. A rule that meets a longer one makes no fact; it is
+// logged and counted as too_long.
+const MaxFieldBytes = 8 << 10
+
+// ErrTooLong is a template value over MaxFieldBytes, or output over
+// MaxKeyBytes.
+var ErrTooLong = errors.New("over the size limit")
+
+func cappedAll(m template.FuncMap) template.FuncMap {
+	for name, f := range m {
+		m[name] = capped(name, f)
+	}
+	return m
+}
+
+// capped wraps f so an argument or result over MaxFieldBytes fails the call.
+// text/template turns the panic into the call's error.
+func capped(name string, f any) any {
+	v := reflect.ValueOf(f)
+	return reflect.MakeFunc(v.Type(), func(args []reflect.Value) []reflect.Value {
+		for _, a := range args {
+			tooLong(name, a)
+		}
+		var out []reflect.Value
+		if v.Type().IsVariadic() {
+			out = v.CallSlice(args)
+		} else {
+			out = v.Call(args)
+		}
+		for _, r := range out {
+			tooLong(name, r)
+		}
+		return out
+	}).Interface()
+}
+
+// tooLong panics with ErrTooLong when v is, or lists, a string over
+// MaxFieldBytes.
+func tooLong(name string, v reflect.Value) {
+	for v.Kind() == reflect.Interface && !v.IsNil() {
+		v = v.Elem()
+	}
+	switch v.Kind() { //nolint:exhaustive // only strings and lists of them grow
+	case reflect.String:
+		if v.Len() > MaxFieldBytes {
+			panic(fmt.Errorf("%s: %w: %d bytes, over %d", name, ErrTooLong, v.Len(), MaxFieldBytes))
+		}
+	case reflect.Slice, reflect.Array:
+		if v.Type().Elem().Kind() == reflect.Uint8 {
+			return
+		}
+		for i := range v.Len() {
+			tooLong(name, v.Index(i))
+		}
+	}
 }
 
 func replace(old, repl, src string) string {

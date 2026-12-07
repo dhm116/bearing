@@ -530,3 +530,11 @@ Each entry:
 - **Example:** a rule reads `core:Component`; an observation of `io.k8s:Deployment`, which is `broader` `Component`, does not run it.
 - **Impact:** a rule must name each kind it reads.
 - **Proposed fix:** run a rule for kinds below its subject through `broader`, read as M reads it at query time.
+
+## A fact stated long ago outlives the rule that makes it now
+
+- **Found in:** PR 347 review, round 2
+- **Area:** `internal/duckstore` derive, ADR 13
+- **Example:** in January an observation of `api` states `owned_by payments`; the adapter stops stating it, and since February only a rule makes it. In March the rule stops making it, but the fact stays open: its January stated source keeps it out of the closing pass.
+- **Impact:** an owner that neither the source nor any rule still names, until a snapshot or complete sync closes it.
+- **Proposed fix:** count a stated source only when its observation is the latest from this source for the subject.

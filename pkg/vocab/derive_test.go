@@ -1,6 +1,7 @@
 package vocab
 
 import (
+	"errors"
 	"os"
 	"strings"
 	"testing"
@@ -24,6 +25,12 @@ func TestParseKeyRefusesWhatIsNotDeterministicNamingTheRule(t *testing.T) {
 		`{{ printf "%p" .labels }}`,
 		`{{ .team | lower | printf "%s" }}`,
 		`{{ lower (printf "%v" .team) }}`,
+		`{{ print .team .team }}`,
+		`{{ println .team }}`,
+		`{{ html .team }}`,
+		`{{ js .team }}`,
+		`{{ urlquery .team }}`,
+		`{{ call .team }}`,
 		strings.Repeat("x", MaxKeyTemplate+1),
 	} {
 		t.Run(text[:min(len(text), 40)], func(t *testing.T) {
@@ -177,5 +184,51 @@ func TestTheSprigLicenseIsCopied(t *testing.T) {
 	}
 	if !strings.Contains(string(b), "Copyright (C) 2013-2020 Masterminds") {
 		t.Errorf("SPRIG-LICENSE does not hold Sprig's copyright notice")
+	}
+}
+
+func TestRenderRefusesNestedReplaceThatWouldGrowWithoutBound(t *testing.T) {
+	t.Parallel()
+	under := strings.Repeat("x", MaxFieldBytes-100)
+	for _, tt := range []struct {
+		name, text, x string
+	}{
+		{"one replace on an argument just under the cap, at its result", `{{ $a := replace "" .x .x }}k:t/a`, under},
+		{"replace chained through variables", `{{ $a := replace "" .x .x }}{{ $b := replace "" $a $a }}{{ $c := replace "" $b $b }}k:t/{{ len $c }}`, "abcdefgh"},
+		{"regexReplaceAll on an empty pattern", `{{ $a := regexReplaceAll "" .x .x }}k:t/a`, under},
+		{"join over a split", `{{ $a := join .x (splitList "" .x) }}k:t/a`, under},
+		{"nested b64enc", `{{ $a := b64enc .x }}{{ $b := b64enc $a }}k:t/a`, strings.Repeat("x", 5000)},
+		{"nested quote", `{{ $a := quote .x }}{{ $b := quote $a }}{{ $c := toJson $b }}k:t/a`, strings.Repeat(`"`, 3000)},
+		{"an argument over the cap", `k:t/{{ lower .x }}`, under + strings.Repeat("x", 200)},
+		{"a list argument with an element over the cap", `k:t/{{ first .l }}`, under + strings.Repeat("x", 200)},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			k, err := ParseKey("team-label@1", tt.text)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := k.Render(map[string]any{"x": tt.x, "l": []any{tt.x}})
+			if !errors.Is(err, ErrTooLong) || got != "" || !strings.Contains(err.Error(), "team-label@1") {
+				t.Errorf("got %d bytes, %v; want ErrTooLong naming team-label@1 and no key", len(got), err)
+			}
+		})
+	}
+}
+
+func TestRenderRefusesAnOutputOverTheCap(t *testing.T) {
+	t.Parallel()
+	k, err := ParseKey("team-label@1", `k:t/{{ .x }}{{ .x }}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	half := MaxKeyBytes / 2
+	if got, err := k.Render(map[string]any{"x": strings.Repeat("x", half-4)}); err != nil || len(got) != MaxKeyBytes-4 {
+		t.Errorf("at the cap: got %d bytes, %v; want %d bytes", len(got), err, MaxKeyBytes-4)
+	}
+	// A field over MaxKeyBytes written straight out, with no function to cap it.
+	got, err := k.Render(map[string]any{"x": strings.Repeat("x", half)})
+	if !errors.Is(err, ErrTooLong) || got != "" {
+		t.Errorf("over the cap: got %d bytes, %v; want ErrTooLong and no key", len(got), err)
 	}
 }

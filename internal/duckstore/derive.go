@@ -3,6 +3,7 @@ package duckstore
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -19,7 +20,7 @@ import (
 var (
 	log            = telemetry.Logger("internal/duckstore")
 	deriveFailures = must(telemetry.Meter("internal/duckstore").Int64Counter("bearing.derive.failures",
-		metric.WithDescription("Observations a derives rule made no key for because it failed: its template returned an error (render), rendered something that is not a key (not_a_key), or a key in another system (other_namespace)."),
+		metric.WithDescription("Observations a derives rule made no key for because it failed: its template returned an error (render), met a value or output over its size cap (too_long), rendered something that is not a key (not_a_key), or a key in another system (other_namespace)."),
 		metric.WithUnit("{observation}")))
 )
 
@@ -100,6 +101,7 @@ func (g *ingest) derive(ctx context.Context, e *modelv1alpha1.Entity) error {
 // Why a rule made no key, as the derive failures metric labels it.
 const (
 	failRender    = "render"
+	failTooLong   = "too_long"
 	failNotAKey   = "not_a_key"
 	failNamespace = "other_namespace"
 )
@@ -111,6 +113,8 @@ func (g *ingest) deriveOne(ctx context.Context, r rule, fields map[string]any, n
 	key, rerr := r.key.Render(fields)
 	reason := ""
 	switch {
+	case errors.Is(rerr, vocab.ErrTooLong):
+		reason = failTooLong
 	case rerr != nil:
 		reason = failRender
 	case key == "":
