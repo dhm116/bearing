@@ -109,7 +109,8 @@ shapes) without their machinery.
   `fact_source` gains a `rule` column naming the rule and version, and an
   answer names the versions behind each fact. A rule built from a fixed field asserts; one that guesses
   only proposes (ADR 2). What a template can't express stays in
-  adapter middleware (ADR 12), inside the adapter process.
+  adapter middleware (ADR 12), inside the adapter process. Templates
+  are bounded as the threat model's C-INGEST-14 says.
 - **A derived fact closes on evidence.** It keeps its observation's
   source. It closes when the rule stops making it, or, when no webhook
   reports the change, when the observation's own adapter reports its
@@ -175,6 +176,7 @@ shapes) without their machinery.
     10,400 lines, plus a deny-list for the 14 functions "hermetic" still
     lets through). The spike's rules needed 25 functions in 74 lines, and
     the recommendation is to copy them, adding one when a rule needs it.
+    *Settled in stream D: copied, in `pkg/vocab/funcs.go`.*
   - Links that only a trail of clues supports, such as payments-api →
     Datadog monitor → PagerDuty service. Each step is a proposed fact
     from a rule. Joining steps into a proposed relation, reinforced per

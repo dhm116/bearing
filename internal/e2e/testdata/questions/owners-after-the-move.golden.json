@@ -23,12 +23,14 @@
             "observation_id": "github:repo_node/R_kgDOH1a2bw@2026-10-02T08:30:00.000000Z",
             "observed_at": "2026-10-02T08:30:00Z",
             "source": "github-acme",
+            "stated": true,
             "url": "https://github.com/acme/payments/blob/main/.github/CODEOWNERS"
           },
           {
             "observation_id": "github:repo_node/R_kgDOH1a2bw@2026-10-05T15:00:00.000000Z",
             "observed_at": "2026-10-05T15:00:00Z",
             "source": "github-acme",
+            "stated": true,
             "url": "https://github.com/acme/payments/blob/main/.github/CODEOWNERS"
           }
         ],

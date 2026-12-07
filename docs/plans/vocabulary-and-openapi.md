@@ -226,10 +226,9 @@ Each is a test that fails if the rule breaks.
   - No core term is emitted, and views merge into one kind.
   - The Acme secret canaries never appear (`testkit.AssertNoLeaks`).
   - A relation a middleware adds without declaring it is dropped and
-    counted until relations can be stored proposed.
+    counted.
   - An embedded `$ref` is asserted only when it carries the target's key;
-    a reference guessed from a name (`owner_id`) is dropped and counted until
-    relations can be stored proposed.
+    a reference guessed from a name (`owner_id`) goes out proposed (since D).
   - A kind that takes route parameters from a stopped kind is left out of
     `complete_sync` too, and a view's snapshot lists only the relations its
     route reads.
@@ -275,6 +274,7 @@ Each is a test that fails if the rule breaks.
   - Adapter-declared predicates move from bare names in core to their adapter's namespace.
   - The namespace ownership check doesn't trust `term.namespace` for bare rows.
   - Adapter suggestion ids can't take a settings id.
+  - A proposed suggestion never ends an asserted or settings row.
   - Ingest refuses a module version the source's `Describe` didn't publish.
   - `NewNames` takes its namespaces from the loaded modules, not from kinds.
 - **I**

@@ -74,6 +74,11 @@ message Relation {
   google.protobuf.Timestamp valid_to = 7;
   // In [1, 1000000]. Absent: 1000000.
   optional uint32 confidence_ppm = 8;
+  // The adapter inferred the relation rather than read it (a reference
+  // guessed from a field's name). It is stored proposed: it never answers
+  // ownership or dependency questions, and it and an asserted relation of
+  // the same ends stay two facts (ADR 2).
+  bool proposed = 9;
 }
 
 // AttributeClaim is an attribute claim that needs times, confidence or an

@@ -1,0 +1,30 @@
+{
+  "specversion": "1.0",
+  "id": "catalog:component/payments@2026-10-04T09:00:00.000000Z",
+  "source": "adapter/catalog",
+  "type": "dev.bearing.observation.v1",
+  "time": "2026-10-04T09:00:00Z",
+  "datacontenttype": "application/json",
+  "data": {
+    "entity": {
+      "kind": "Component",
+      "key": "catalog:component/payments"
+    },
+    "relations": [
+      {
+        "type": "defined_in",
+        "to": "github:repo/acme/payments-api"
+      },
+      {
+        "type": "defined_in",
+        "to": "github:repo/acme/payments-api",
+        "proposed": true
+      },
+      {
+        "type": "defined_in",
+        "to": "github:repo/acme/payments-legacy",
+        "proposed": true
+      }
+    ]
+  }
+}

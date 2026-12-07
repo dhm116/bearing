@@ -240,6 +240,11 @@ type Relation struct {
 	ValidTo *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=valid_to,json=validTo,proto3" json:"valid_to,omitempty"`
 	// In [1, 1000000]. Absent: 1000000.
 	ConfidencePpm *uint32 `protobuf:"varint,8,opt,name=confidence_ppm,json=confidencePpm,proto3,oneof" json:"confidence_ppm,omitempty"`
+	// The adapter inferred the relation rather than read it (a reference
+	// guessed from a field's name). It is stored proposed: it never answers
+	// ownership or dependency questions, and it and an asserted relation of
+	// the same ends stay two facts (ADR 2).
+	Proposed      bool `protobuf:"varint,9,opt,name=proposed,proto3" json:"proposed,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -339,6 +344,13 @@ func (x *Relation) GetConfidencePpm() uint32 {
 		return *x.ConfidencePpm
 	}
 	return 0
+}
+
+func (x *Relation) GetProposed() bool {
+	if x != nil {
+		return x.Proposed
+	}
+	return false
 }
 
 type isRelation_End interface {
@@ -624,7 +636,7 @@ const file_bearing_model_v1alpha1_observation_proto_rawDesc = "" +
 	"\x13linked_ids_complete\x18\a \x01(\bR\x11linkedIdsComplete\x1aU\n" +
 	"\x0fAttributesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12,\n" +
-	"\x05value\x18\x02 \x01(\v2\x16.google.protobuf.ValueR\x05value:\x028\x01\"\xbf\x03\n" +
+	"\x05value\x18\x02 \x01(\v2\x16.google.protobuf.ValueR\x05value:\x028\x01\"\xdb\x03\n" +
 	"\bRelation\x12\x12\n" +
 	"\x04type\x18\x01 \x01(\tR\x04type\x12\x10\n" +
 	"\x02to\x18\x02 \x01(\tH\x00R\x02to\x12\x14\n" +
@@ -636,7 +648,8 @@ const file_bearing_model_v1alpha1_observation_proto_rawDesc = "" +
 	"\n" +
 	"valid_from\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\tvalidFrom\x125\n" +
 	"\bvalid_to\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\avalidTo\x12*\n" +
-	"\x0econfidence_ppm\x18\b \x01(\rH\x01R\rconfidencePpm\x88\x01\x01\x1aU\n" +
+	"\x0econfidence_ppm\x18\b \x01(\rH\x01R\rconfidencePpm\x88\x01\x01\x12\x1a\n" +
+	"\bproposed\x18\t \x01(\bR\bproposed\x1aU\n" +
 	"\x0fAttributesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12,\n" +
 	"\x05value\x18\x02 \x01(\v2\x16.google.protobuf.ValueR\x05value:\x028\x01B\x05\n" +
