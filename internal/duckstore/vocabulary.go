@@ -124,6 +124,15 @@ func syncPrefixes(ctx context.Context, tx *sql.Tx, pins vocab.Pins, modules []vo
 	return nil
 }
 
+// ownerLabel names a prefix owner for a message: "adapter github", or "the
+// operator module".
+func ownerLabel(owner string) string {
+	if isAdapterOwner(owner) {
+		return "adapter " + adapterName(owner)
+	}
+	return "the " + owner + " module"
+}
+
 // putPrefix writes m's prefix row for owner. Only one adapter's namespace may
 // pass to another adapter, and only after claimModule allowed it.
 func putPrefix(ctx context.Context, tx *sql.Tx, owner string, m vocab.Module) error {
@@ -133,7 +142,7 @@ func putPrefix(ctx context.Context, tx *sql.Tx, owner string, m vocab.Module) er
 	case err != nil:
 		return fmt.Errorf("prefix %s: %w", m.Namespace, err)
 	case held != owner && (!isAdapterOwner(held) || !isAdapterOwner(owner)):
-		return fmt.Errorf("prefix %s: %w: it belongs to the %s module, not the %s module", m.Namespace, store.ErrVocabularyChanged, held, owner)
+		return fmt.Errorf("prefix %s: %w: it belongs to %s, not %s", m.Namespace, store.ErrVocabularyChanged, ownerLabel(held), ownerLabel(owner))
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO prefix (namespace, owner, version, repo, path, commit_sha, sha256, verified_by)
 		VALUES (?, ?, ?, nullif(?, ''), nullif(?, ''), nullif(?, ''), nullif(?, ''), nullif(?, ''))

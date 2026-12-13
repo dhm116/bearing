@@ -54,6 +54,26 @@ func (s *Store) CheckModules(ctx context.Context, pins vocab.Pins, modules []voc
 	return errs
 }
 
+// AdapterNamespaces maps each namespace an adapter holds to that adapter's
+// settings name, from the prefix table: what an adapter absent at boot
+// published before.
+func (s *Store) AdapterNamespaces(ctx context.Context) (map[string]string, error) {
+	return read(ctx, s, func(db querier) (map[string]string, error) {
+		rows, err := db.QueryContext(ctx, `SELECT namespace, owner FROM prefix WHERE starts_with(owner, 'adapter/')`)
+		if err != nil {
+			return nil, fmt.Errorf("duckstore: adapter namespaces: %w", err)
+		}
+		out := map[string]string{}
+		_, err = collect(rows, func(sc scanner) (struct{}, error) {
+			var ns, owner string
+			err := sc.Scan(&ns, &owner)
+			out[ns] = adapterName(owner)
+			return struct{}{}, err
+		})
+		return out, wrapErr("adapter namespaces", err)
+	})
+}
+
 func isAdapterOwner(owner string) bool { return strings.HasPrefix(owner, "adapter/") }
 
 // adapterName is the adapter's name in its prefix owner, for a message.

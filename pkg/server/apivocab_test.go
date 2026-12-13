@@ -294,3 +294,54 @@ func TestAPIDecidesEachOfTwoOpenVersions(t *testing.T) {
 		t.Fatalf("after accepting 4 beside 3: got %v, want version 4 alone in force", got)
 	}
 }
+
+// A decision with no version ends the version in force, and accepts or
+// rejects the newest open one.
+func TestAPIDecisionWithoutAVersionEndsTheOneInForceAndDecidesTheNewestOtherwise(t *testing.T) {
+	t.Parallel()
+	w := newAPIWorld(t)
+	w.start()
+	decide := func(body string) {
+		t.Helper()
+		decisionLogged(t, w.decideMapping("admin", body))
+		waitFor(t, "the decision to be applied", func() bool { return w.drained(identityPartition) })
+	}
+	open := func() map[int]graph.Status {
+		t.Helper()
+		rows, err := w.mem.Mappings(t.Context(), graph.MappingFilter{ID: "catalog-slug"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := map[int]graph.Status{}
+		for _, r := range rows {
+			out[r.Version] = r.Status
+		}
+		return out
+	}
+	propose := func(v int) {
+		t.Helper()
+		w.clk.Advance(time.Minute)
+		if err := w.mem.PutMappings(t.Context(), []vocab.Mapping{{
+			ID: "catalog-slug", Version: v, Subject: "slug", Predicate: vocab.CloseMatch, Object: "name",
+			Author: "catalog-acme", Justification: "a slug is a short name", Proposed: true,
+		}}, w.clk.Now()); err != nil {
+			t.Fatal(err)
+		}
+		w.clk.Advance(time.Minute)
+	}
+	decide(`{"decision":"accept","mapping_id":"catalog-slug","reason":"yes"}`)
+	propose(2)
+	decide(`{"decision":"accept","mapping_id":"catalog-slug","reason":"the newest"}`)
+	if got := open(); got[2] != graph.Asserted || len(got) != 1 {
+		t.Fatalf("accept with no version: got %v, want version 2 in force", got)
+	}
+	propose(3)
+	decide(`{"decision":"end","mapping_id":"catalog-slug","reason":"retire it"}`)
+	if got := open(); got[3] != graph.Proposed || len(got) != 1 {
+		t.Fatalf("end with no version: got %v, want version 2 ended and the proposal 3 left", got)
+	}
+	decide(`{"decision":"reject","mapping_id":"catalog-slug","reason":"no"}`)
+	if got := open(); len(got) != 0 {
+		t.Fatalf("reject with no version: got %v, want nothing open", got)
+	}
+}

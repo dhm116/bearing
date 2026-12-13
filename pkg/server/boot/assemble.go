@@ -242,16 +242,19 @@ func Assemble(ctx context.Context, s *Settings, env Env) (r *Running, err error)
 	for a := range absent {
 		delete(decls, a)
 	}
-	// While a module is refused or absent, settings naming terms no loaded
-	// module holds wait for it: held with a warning, never refused or ended.
-	holding := len(refused)+len(absent) > 0
-	names, err := s.namesHolding(holding, namespacesOf(modules)...)
+	// While a module is refused or absent, settings naming its terms wait
+	// for it: held with a warning, never refused or ended.
+	waitNS, err := waitingNamespaces(ctx, st, pins, plans, described, refused, absent)
+	if err != nil {
+		return nil, err
+	}
+	names, err := s.namesHolding(waitNS, namespacesOf(modules)...)
 	if err != nil {
 		return nil, err
 	}
 	var wait func(string) bool
-	if holding {
-		wait = waiting(names, modules)
+	if len(waitNS) > 0 {
+		wait = s.waiting(names, modules, waitNS)
 	}
 	if err = validateDeclarations(s, reg, decls); err != nil {
 		return nil, err
@@ -350,6 +353,39 @@ func Assemble(ctx context.Context, s *Settings, env Env) (r *Running, err error)
 		return nil, err
 	}
 	return &Running{ActiveKinds: active, srv: srv, api: api, listen: l, st: st, procs: procs, remotes: remotes, sockets: sockets, cancel: cancel}, nil
+}
+
+// waitingNamespaces are the namespaces settings may name while their module
+// is missing this boot: those a refused adapter published, those an absent
+// adapter holds in the store, and the pinned ones. With no module refused or
+// absent, none wait.
+func waitingNamespaces(ctx context.Context, st store.Store, pins vocab.Pins, plans []sourcePlan, described []adapter.DescribeResult, refused map[string]error, absent map[string]bool) (map[string]bool, error) {
+	if len(refused)+len(absent) == 0 {
+		return nil, nil
+	}
+	out := map[string]bool{}
+	for ns := range pins {
+		out[ns] = true
+	}
+	for i, p := range plans {
+		if refused[p.decl.GetName()] != nil && described[i].Module != nil {
+			out[described[i].Module.GetNamespace()] = true
+		}
+	}
+	if h, ok := st.(interface {
+		AdapterNamespaces(context.Context) (map[string]string, error)
+	}); ok && len(absent) > 0 {
+		held, err := h.AdapterNamespaces(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("boot: %w", err)
+		}
+		for ns, a := range held {
+			if absent[a] {
+				out[ns] = true
+			}
+		}
+	}
+	return out, nil
 }
 
 // keepUsed closes the adapters no kept source uses, and returns the rest.
