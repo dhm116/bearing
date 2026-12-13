@@ -235,3 +235,62 @@ func TestAPIMappingsTakesALimitFromOneToAThousand(t *testing.T) {
 		}
 	}
 }
+
+// An id can have two open versions: one in force and a newer proposal beside
+// it. Each decision names its version, and is checked and applied against
+// that one, so neither blocks the other.
+func TestAPIDecidesEachOfTwoOpenVersions(t *testing.T) {
+	t.Parallel()
+	w := newAPIWorld(t)
+	w.start()
+	decide := func(body string) {
+		t.Helper()
+		decisionLogged(t, w.decideMapping("admin", body))
+		waitFor(t, "the decision to be applied", func() bool { return w.drained(identityPartition) })
+	}
+	open := func() map[int]graph.Status {
+		rows, err := w.mem.Mappings(t.Context(), graph.MappingFilter{ID: "catalog-slug"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := map[int]graph.Status{}
+		for _, r := range rows {
+			out[r.Version] = r.Status
+		}
+		return out
+	}
+	propose := func(v int) {
+		t.Helper()
+		w.clk.Advance(time.Minute)
+		if err := w.mem.PutMappings(t.Context(), []vocab.Mapping{{
+			ID: "catalog-slug", Version: v, Subject: "slug", Predicate: vocab.CloseMatch, Object: "name",
+			Author: "catalog-acme", Justification: "a slug is a short name", Proposed: true,
+		}}, w.clk.Now()); err != nil {
+			t.Fatal(err)
+		}
+		w.clk.Advance(time.Minute)
+	}
+	decide(`{"decision":"accept","mapping_id":"catalog-slug","version":1,"reason":"yes"}`)
+	propose(2)
+	if got := open(); got[1] != graph.Asserted || got[2] != graph.Proposed || len(got) != 2 {
+		t.Fatalf("got %v, want version 1 in force and 2 proposed", got)
+	}
+	decide(`{"decision":"reject","mapping_id":"catalog-slug","version":2,"reason":"not yet"}`)
+	if got := open(); got[1] != graph.Asserted || len(got) != 1 {
+		t.Fatalf("after rejecting 2: got %v, want version 1 still in force", got)
+	}
+	propose(3)
+	decide(`{"decision":"end","mapping_id":"catalog-slug","version":1,"reason":"retire it"}`)
+	if got := open(); got[3] != graph.Proposed || len(got) != 1 {
+		t.Fatalf("after ending 1: got %v, want only the proposal 3", got)
+	}
+	decide(`{"decision":"accept","mapping_id":"catalog-slug","version":3,"reason":"better"}`)
+	if got := open(); got[3] != graph.Asserted || len(got) != 1 {
+		t.Fatalf("after accepting 3: got %v, want version 3 in force", got)
+	}
+	propose(4)
+	decide(`{"decision":"accept","mapping_id":"catalog-slug","version":4,"reason":"newer"}`)
+	if got := open(); got[4] != graph.Asserted || len(got) != 1 {
+		t.Fatalf("after accepting 4 beside 3: got %v, want version 4 alone in force", got)
+	}
+}

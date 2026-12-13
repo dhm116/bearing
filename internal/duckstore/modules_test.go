@@ -68,7 +68,7 @@ func TestASecondAdapterClaimingANamespaceIsRefusedUnlessPinned(t *testing.T) {
 		t.Fatal(err)
 	}
 	ghes := adapterModule("ghes")
-	if errs := s.CheckModules(t.Context(), nil, []vocab.Module{ghes}); errs[0] == nil || !strings.Contains(errs[0].Error(), "adapter/github") || !strings.Contains(errs[0].Error(), "adapter ghes") {
+	if errs := s.CheckModules(t.Context(), nil, []vocab.Module{ghes}); errs[0] == nil || !strings.Contains(errs[0].Error(), "belongs to adapter github") || !strings.Contains(errs[0].Error(), "adapter ghes") || strings.Contains(errs[0].Error(), "adapter/") {
 		t.Errorf("unpinned: got %v, want a refusal naming both adapters", errs[0])
 	}
 	if _, err := s.SyncVocabulary(t.Context(), model.Core(), at(2), nil, ghes); !errors.Is(err, store.ErrVocabularyChanged) {
@@ -290,5 +290,21 @@ func TestCheckModulesReportsAStoreItCannotRead(t *testing.T) {
 	}
 	if errs := s.CheckModules(t.Context(), nil, []vocab.Module{adapterModule("github")}); errs[0] == nil || !strings.Contains(errs[0].Error(), "check modules") {
 		t.Errorf("got %v, want the closed store reported", errs[0])
+	}
+}
+
+// The operator module claims its namespace in the check, so an adapter module
+// in it is refused on a store with no prefix row for it yet.
+func TestCheckModulesOnAFreshStoreRefusesTheOperatorsNamespace(t *testing.T) {
+	t.Parallel()
+	s := ingestStore(t)
+	m := adapterModule("github")
+	m.Namespace = "com.acme"
+	errs := s.CheckModules(t.Context(), nil, []vocab.Module{{Namespace: "com.acme", Version: "1"}, m})
+	if errs[0] != nil || errs[1] == nil || !strings.Contains(errs[1].Error(), "belongs to the operator module") {
+		t.Errorf("got %v, want the operator taken and the adapter refused", errs)
+	}
+	if _, err := s.SyncVocabulary(t.Context(), model.Core(), at(1), nil, vocab.Module{Namespace: "com.acme", Version: "1"}, m); !errors.Is(err, store.ErrVocabularyChanged) {
+		t.Errorf("sync: got %v, want ErrVocabularyChanged", err)
 	}
 }

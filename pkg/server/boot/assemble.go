@@ -206,7 +206,10 @@ func Assemble(ctx context.Context, s *Settings, env Env) (r *Running, err error)
 	reg := cfgReg
 	var taken []published
 	if ok {
-		for i, e := range checker.CheckModules(ctx, pins, mods) {
+		// The operator module goes first, so it claims its namespace on a
+		// store that has no prefix row for it yet.
+		errs := checker.CheckModules(ctx, pins, append(slices.Clone(modules), mods...))[len(modules):]
+		for i, e := range errs {
 			p := pubs[i]
 			if e == nil {
 				var next *model.Registry

@@ -249,3 +249,29 @@ func TestPutSuggestionsLogsARefusalNamingTheAdapterAndGoesOn(t *testing.T) {
 		t.Errorf("got %+v, %v, want only the other adapter's suggestion", ms, err)
 	}
 }
+
+// On a fresh store an adapter module in the operator's namespace is refused
+// before anything is written, so Bearing boots without its source rather than
+// stop at the vocabulary sync.
+func TestAssembleOnAFreshStoreRefusesAnAdapterModuleInTheOperatorsNamespace(t *testing.T) {
+	installCapture()
+	w := newWorld(t, nil)
+	w.useOperator(t, k8sService)
+	w.env[moduleEnv] = "com.acme"
+	r, err := Assemble(t.Context(), w.settings, w.boot(nil))
+	if err != nil {
+		t.Fatalf("got %v, want Bearing to boot without the source", err)
+	}
+	defer r.Close()
+	if len(r.ActiveKinds["github-acme"]) != 0 {
+		t.Errorf("got %v active, want the source idle", r.ActiveKinds["github-acme"])
+	}
+	if got := logs.all(); !strings.Contains(got, "namespace com.acme belongs to the operator module") || !strings.Contains(got, "source github-acme") {
+		t.Errorf("the log does not name the source and the operator's namespace:\n%s", got)
+	}
+	// A pin of the operator's namespace is refused outright.
+	w.settings.Vocabulary.Namespaces = []NamespacePin{{Namespace: "com.acme", Adapter: "github"}}
+	if _, err := Assemble(t.Context(), w.settings, w.boot(nil)); err == nil || !strings.Contains(err.Error(), "operator module's namespace") {
+		t.Errorf("got %v, want a pin of the operator's namespace refused", err)
+	}
+}

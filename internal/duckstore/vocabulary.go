@@ -105,6 +105,11 @@ func syncPrefixes(ctx context.Context, tx *sql.Tx, pins vocab.Pins, modules []vo
 	}
 	claimed := map[string]string{}
 	for _, m := range modules {
+		if m.Adapter == "" {
+			claimed[m.Namespace] = ownerOperator
+		}
+	}
+	for _, m := range modules {
 		owner := ownerOperator
 		if m.Adapter != "" {
 			if err := claimModule(ctx, tx, pins, claimed, m); err != nil {

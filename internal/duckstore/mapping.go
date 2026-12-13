@@ -297,11 +297,12 @@ func (s *Store) Mappings(ctx context.Context, f graph.MappingFilter) ([]graph.Ma
 	return read(ctx, s, func(db querier) ([]graph.MappingRow, error) { return openMappings(ctx, db, f) })
 }
 
-// endMapping closes m's open row at at, taking a derives rule out of force:
+// endMapping closes m's open asserted row at at, taking a derives rule out of force:
 // the facts only its versions back close in the same transaction.
 func endMapping(ctx context.Context, tx *sql.Tx, m vocab.Mapping, at time.Time) error {
-	if err := closeMapping(ctx, tx, m.ID, at); err != nil {
-		return err
+	// Only what is in force ends: a proposal beside it still waits.
+	if _, err := tx.ExecContext(ctx, `UPDATE mapping SET valid_to = ? WHERE id = ? AND valid_to IS NULL AND status = 'asserted'`, at, m.ID); err != nil {
+		return fmt.Errorf("close: %w", err)
 	}
 	if m.Predicate != vocab.Derives || m.Proposed {
 		return nil
