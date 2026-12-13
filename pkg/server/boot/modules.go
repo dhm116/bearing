@@ -2,6 +2,7 @@ package boot
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	adapterv1alpha1 "bearing.example/gen/go/bearing/adapter/v1alpha1"
@@ -55,7 +56,7 @@ func adapterModules(s *Settings, plans []sourcePlan, described []adapter.Describ
 		}
 		have.sources = append(have.sources, p.name)
 		for _, t := range m.Terms {
-			if !hasTerm(have.module.Terms, t.Name) {
+			if !slices.ContainsFunc(have.module.Terms, func(h vocab.Term) bool { return h.Name == t.Name }) {
 				have.module.Terms = append(have.module.Terms, t)
 			}
 		}
@@ -67,15 +68,6 @@ func adapterModules(s *Settings, plans []sourcePlan, described []adapter.Describ
 		}
 	}
 	return out, refused
-}
-
-func hasTerm(ts []vocab.Term, name string) bool {
-	for _, t := range ts {
-		if t.Name == name {
-			return true
-		}
-	}
-	return false
 }
 
 // moduleOf is the module adapter sent, checked. Its Adapter is the settings

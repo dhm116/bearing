@@ -100,3 +100,36 @@ func TestPutMappingsThroughTheWrapperRefusesMappingsABackendCannotKeep(t *testin
 		t.Errorf("got %v, want a refusal", err)
 	}
 }
+
+// The wrapper passes adapter modules and suggestions to a backend that keeps
+// a vocabulary, and refuses them for one that does not, rather than drop them.
+func TestModulesAndSuggestionsThroughTheWrapper(t *testing.T) {
+	t.Parallel()
+	type modular interface {
+		CheckModules(context.Context, vocab.Pins, []vocab.Module) []error
+		PutSuggestions(context.Context, string, []vocab.Mapping, time.Time) error
+	}
+	m := []vocab.Module{{Namespace: "com.example", Version: "1", Adapter: "ex"}}
+	sg := []vocab.Mapping{{ID: "x", Version: 1, Subject: "Team", Predicate: vocab.CloseMatch, Object: "Person", Justification: "j"}}
+	for _, tt := range []struct {
+		url string
+		ok  bool
+	}{{"mem://", true}, {"novocab://", false}} {
+		s, err := store.Open(t.Context(), store.Config{URL: tt.url})
+		if err != nil {
+			t.Fatal(err)
+		}
+		w, ok := s.(modular)
+		if !ok {
+			t.Fatalf("%s: the opened store does not expose CheckModules and PutSuggestions", tt.url)
+		}
+		errs, err := w.CheckModules(t.Context(), nil, m), w.PutSuggestions(t.Context(), "ex", sg, time.Unix(1, 0))
+		if (errs[0] == nil) != tt.ok || (err == nil) != tt.ok {
+			t.Errorf("%s: got %v and %v, want taken %v", tt.url, errs, err, tt.ok)
+		}
+		if !tt.ok && w.PutSuggestions(t.Context(), "ex", nil, time.Unix(1, 0)) != nil {
+			t.Errorf("%s: got no suggestions refused, want nothing to do", tt.url)
+		}
+		_ = s.Close()
+	}
+}

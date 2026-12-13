@@ -276,3 +276,19 @@ func TestMappingsReturnsAtMostTheLimit(t *testing.T) {
 		t.Fatalf("got %v, %v, want a and b", got, err)
 	}
 }
+
+func TestCheckModulesReportsAStoreItCannotRead(t *testing.T) {
+	t.Parallel()
+	s := ingestStore(t)
+	execSQL(t, s, `DROP TABLE prefix`)
+	errs := s.CheckModules(t.Context(), nil, []vocab.Module{adapterModule("github")})
+	if errs[0] == nil || !strings.Contains(errs[0].Error(), "prefix") {
+		t.Errorf("got %v, want the failed read reported", errs[0])
+	}
+	if err := s.db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if errs := s.CheckModules(t.Context(), nil, []vocab.Module{adapterModule("github")}); errs[0] == nil || !strings.Contains(errs[0].Error(), "check modules") {
+		t.Errorf("got %v, want the closed store reported", errs[0])
+	}
+}
