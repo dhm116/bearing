@@ -254,9 +254,14 @@ func (q *Querier) teams(ctx context.Context, l *labeler, owners []Claim, at time
 			continue
 		}
 		seen[o.Cluster] = true
-		facts, err := q.Graph.Facts(ctx, graph.FactFilter{Predicate: "member_of", Object: graph.EntityID(o.Cluster), At: at})
+		facts, err := q.Graph.Facts(ctx, graph.FactFilter{Predicate: string(model.RelMemberOf), Object: graph.EntityID(o.Cluster), At: at})
 		if err != nil {
 			return nil, fmt.Errorf("members of %s: %w", o.Cluster, err)
+		}
+		// Each fact is member_of or an exact_match of it (ADR 13): two
+		// adapters saying one person is on the team make one membership.
+		for i := range facts {
+			facts[i].Predicate = string(model.RelMemberOf)
 		}
 		// Teams in teams are not people; skip them.
 		people := []Member{}

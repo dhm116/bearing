@@ -161,7 +161,7 @@ func TestAdapterModulesTakeEveryTermAnAdaptersSourcesPublishAndOneNamespace(t *t
 	}
 }
 
-func TestWithModuleAddsKindsWithoutParentsAndPredicatesWithTheirShapes(t *testing.T) {
+func TestWithModuleAddsAdapterKindsWithoutParentsAndPredicatesWithTheirShapes(t *testing.T) {
 	t.Parallel()
 	m := vocab.Module{Namespace: "io.k8s", Version: "1", Terms: []vocab.Term{
 		{
@@ -170,7 +170,7 @@ func TestWithModuleAddsKindsWithoutParentsAndPredicatesWithTheirShapes(t *testin
 		},
 		{Name: "Deployment", Type: modelv1alpha1.TermType_TERM_TYPE_KIND},
 	}}
-	reg, err := withModule(model.Core(), m)
+	reg, err := model.Core().WithModule(m)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -179,7 +179,7 @@ func TestWithModuleAddsKindsWithoutParentsAndPredicatesWithTheirShapes(t *testin
 		t.Errorf("got kind %v (parent %q) and %+v, want the kind with no parent and the relation's shape", reg.Valid("io.k8s:Deployment"), reg.Parent("io.k8s:Deployment"), p)
 	}
 	m.Terms[0].Range = []string{"io.k8s:Nothing"}
-	if _, err := withModule(model.Core(), m); err == nil {
+	if _, err := model.Core().WithModule(m); err == nil {
 		t.Error("got a range naming no kind taken, want it refused")
 	}
 }
@@ -187,7 +187,7 @@ func TestWithModuleAddsKindsWithoutParentsAndPredicatesWithTheirShapes(t *testin
 func TestSuggestionsAreCheckedAsSettingsMappingsAreAndStartAtTheModule(t *testing.T) {
 	t.Parallel()
 	m := vocab.Module{Namespace: "io.k8s", Version: "1", Adapter: "kube", Terms: []vocab.Term{{Name: "Deployment", Type: modelv1alpha1.TermType_TERM_TYPE_KIND}}}
-	reg, err := withModule(model.Core(), m)
+	reg, err := model.Core().WithModule(m)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -238,7 +238,7 @@ func TestPutSuggestionsLogsARefusalNamingTheAdapterAndGoesOn(t *testing.T) {
 	m := vocab.Module{Namespace: "io.k8s", Version: "1", Adapter: "kube-refused", Terms: []vocab.Term{{Name: "Deployment", Type: modelv1alpha1.TermType_TERM_TYPE_KIND}}}
 	good := m
 	good.Adapter = "kube-taken"
-	reg, err := withModule(model.Core(), m)
+	reg, err := model.Core().WithModule(m)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -5,14 +5,14 @@
       "fact": {
         "confidence": 1,
         "object": {
-          "cluster_kind": "Team",
+          "cluster_kind": "com.github:Team",
           "key": "github:team/acme/platform",
           "keys": [
             "github:team/acme/platform"
           ],
           "name": "platform"
         },
-        "predicate": "approves_changes",
+        "predicate": "com.github:approves_changes",
         "qualifiers": {
           "file": ".github/CODEOWNERS",
           "line": 2,
@@ -43,7 +43,7 @@
             "github:repo/acme/payments-api",
             "github:repo_node/R_kgDOH1a2bw"
           ],
-          "kind": "Repository",
+          "kind": "com.github:Repository",
           "name": "payments"
         },
         "valid_from": "2026-10-02T08:30:00Z"
@@ -59,14 +59,14 @@
           "fact": {
             "confidence": 1,
             "object": {
-              "cluster_kind": "Team",
+              "cluster_kind": "com.github:Team",
               "key": "github:team/acme/payments",
               "keys": [
                 "github:team/acme/payments"
               ],
               "name": "payments"
             },
-            "predicate": "approves_changes",
+            "predicate": "com.github:approves_changes",
             "qualifiers": {
               "file": ".github/CODEOWNERS",
               "line": 2,
@@ -97,7 +97,7 @@
                 "github:repo/acme/payments-api",
                 "github:repo_node/R_kgDOH1a2bw"
               ],
-              "kind": "Repository",
+              "kind": "com.github:Repository",
               "name": "payments"
             },
             "valid_from": "2026-09-28T01:30:00Z",
@@ -109,14 +109,14 @@
       "fact": {
         "confidence": 1,
         "object": {
-          "cluster_kind": "Team",
+          "cluster_kind": "com.github:Team",
           "key": "github:team/acme/payments",
           "keys": [
             "github:team/acme/payments"
           ],
           "name": "payments"
         },
-        "predicate": "approves_changes",
+        "predicate": "com.github:approves_changes",
         "qualifiers": {
           "file": ".github/CODEOWNERS",
           "line": 2,
@@ -147,7 +147,7 @@
             "github:repo/acme/payments-api",
             "github:repo_node/R_kgDOH1a2bw"
           ],
-          "kind": "Repository",
+          "kind": "com.github:Repository",
           "name": "payments"
         },
         "valid_from": "2026-09-28T01:30:00Z",
@@ -163,12 +163,12 @@
               "github:repo/acme/payments-api",
               "github:repo_node/R_kgDOH1a2bw"
             ],
-            "kind": "Repository",
+            "kind": "com.github:Repository",
             "name": "payments"
           },
-          "predicate": "approves_changes",
+          "predicate": "com.github:approves_changes",
           "to": {
-            "cluster_kind": "Team",
+            "cluster_kind": "com.github:Team",
             "key": "github:team/acme/payments",
             "keys": [
               "github:team/acme/payments"
@@ -185,7 +185,7 @@
           "github:repo/acme/payments-api",
           "github:repo_node/R_kgDOH1a2bw"
         ],
-        "kind": "Repository",
+        "kind": "com.github:Repository",
         "match": "key",
         "name": "payments",
         "score": 1
@@ -201,7 +201,7 @@
         "github:repo/acme/payments-api",
         "github:repo_node/R_kgDOH1a2bw"
       ],
-      "kind": "Repository",
+      "kind": "com.github:Repository",
       "match": "key",
       "name": "payments",
       "score": 1
@@ -212,7 +212,7 @@
       "members": [
         {
           "key": "authentik:user/7f3c2a9e-1b4d-4c8e-9a0f-2d6e8b1c5a74",
-          "kind": "Person",
+          "kind": "com.github:User",
           "name": "Jane Doe",
           "role": "maintainer",
           "since": "2026-03-01T00:00:00Z",
@@ -242,7 +242,7 @@
         },
         {
           "key": "authentik:user/0d1e2f3a-4b5c-4d6e-8f70-8192a3b4c5d6",
-          "kind": "Person",
+          "kind": "com.github:User",
           "name": "Raj Patel",
           "role": "member",
           "since": "2025-06-01T00:00:00Z",
@@ -272,7 +272,7 @@
         }
       ],
       "team": {
-        "cluster_kind": "Team",
+        "cluster_kind": "com.github:Team",
         "key": "github:team/acme/payments",
         "keys": [
           "github:team/acme/payments"

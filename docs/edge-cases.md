@@ -43,6 +43,18 @@ Each entry:
 - **Proposed fix:** record the highest version, once versions are compared
   as versions rather than text.
 
+## A record's name reads the mappings in force when it is observed
+
+- **Found in:** stream A, GitHub and authentik on their own terms (`internal/duckstore/ingest.go`)
+- **Area:** vocabulary, identity
+- **Example:** an adapter's `com.example:name` becomes an `exact_match` of
+  `name` by a decision after its records were stored.
+- **Impact:** those records keep the last segment of their key as their name,
+  and `com.example:name` stays a fact, until each is observed again. The demo
+  asserts its mappings at the first start, so it never sees this.
+- **Proposed fix:** when an `exact_match` onto `name` is accepted, rename the
+  records of the subject's facts in the same transaction.
+
 ## An edited settings mapping waits while its module is absent
 
 - **Found in:** PR 353 review, round 2 (`pkg/server/boot/settings.go`)

@@ -7,6 +7,7 @@ import (
 	"google.golang.org/protobuf/types/known/structpb"
 
 	modelv1alpha1 "bearing.example/gen/go/bearing/model/v1alpha1"
+	"bearing.example/pkg/vocab"
 )
 
 func TestValidPredicateNameTakesCoreAndModuleNamesOnly(t *testing.T) {
@@ -70,4 +71,59 @@ func TestNamespacedPredicateNamesValidateOnTheHost(t *testing.T) {
 	}
 	d.Kinds[0].Fields = append(d.Kinds[0].Fields, &modelv1alpha1.FieldDeclaration{Predicate: "com.acme.core:url", Type: tString, Cardinality: one})
 	wantCode(t, ValidateDeclaration(reg, d), codeMalformed)
+}
+
+// Two adapters' kinds under one core term are one line of descent, so a
+// GitHub user and an authentik user can be one person; under different terms,
+// or with no broader in force, they are not.
+func TestAdapterKindsUnderOneTermLieOnOneLine(t *testing.T) {
+	t.Parallel()
+	mod := func(ns string, kinds ...string) vocab.Module {
+		m := vocab.Module{Namespace: ns, Version: "1"}
+		for _, k := range kinds {
+			m.Terms = append(m.Terms, vocab.Term{Name: k, Type: modelv1alpha1.TermType_TERM_TYPE_KIND})
+		}
+		return m
+	}
+	reg, err := Core().Extend([]KindDef{{Name: "com.acme:Squad", Parent: KindTeam}}, nil)
+	if err == nil {
+		reg, err = reg.WithModule(mod("com.github", "User", "Team"))
+	}
+	if err == nil {
+		reg, err = reg.WithModule(mod("io.goauthentik", "User", "Group"))
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	unmapped := reg
+	reg = reg.WithMappings(map[Kind]Kind{
+		"com.github:User": KindPerson, "io.goauthentik:User": KindPerson,
+		"com.github:Team": KindTeam, "io.goauthentik:Group": KindTeam,
+	}, nil)
+	for _, tt := range []struct {
+		a, b Kind
+		want bool
+	}{
+		{"com.github:User", "io.goauthentik:User", true},
+		{"com.github:Team", "io.goauthentik:Group", true},
+		{"com.github:Team", KindTeam, true},
+		{"com.github:Team", "com.acme:Squad", true},
+		{"com.github:User", "io.goauthentik:Group", false},
+		{"com.github:User", KindTeam, false},
+	} {
+		if got := reg.OneLine(tt.a, tt.b); got != tt.want {
+			t.Errorf("OneLine(%s, %s) = %v, want %v", tt.a, tt.b, got, tt.want)
+		}
+	}
+	if unmapped.OneLine("com.github:User", "io.goauthentik:User") {
+		t.Error("with no broader in force, got two adapters' kinds on one line")
+	}
+	// Two operator kinds under one term are kinds of their own, not views.
+	ops, err := Core().Extend([]KindDef{{Name: "com.acme:Squad", Parent: KindTeam}, {Name: "com.acme:Guild", Parent: KindTeam}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ops.OneLine("com.acme:Squad", "com.acme:Guild") {
+		t.Error("got two operator kinds under Team on one line")
+	}
 }

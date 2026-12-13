@@ -147,6 +147,18 @@ type RuleSettings struct {
 // settingsAuthor is the author of the mappings the settings file holds.
 const settingsAuthor = vocab.SettingsAuthor
 
+// StoredMappings is the settings' mappings and rules, checked against reg, with
+// the stored names the loaded modules give them: what boot asserts. modules
+// are the operator's and the adapters' modules behind reg.
+func (s *Settings) StoredMappings(reg *model.Registry, modules ...vocab.Module) ([]vocab.Mapping, error) {
+	names, err := s.names(namespacesOf(modules)...)
+	if err != nil {
+		return nil, err
+	}
+	ms, _, err := s.mappings(reg, names, nil)
+	return ms, err
+}
+
 // mappings checks the settings' mappings and rules against reg, the booted
 // vocabulary, and returns them with stored names. An entry naming a term
 // wait says is in a refused or absent module is held: logged, left out, and

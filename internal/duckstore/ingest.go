@@ -168,8 +168,8 @@ func (g *ingest) observation(ctx context.Context, o *eventv1alpha1.Observation) 
 		}
 	}
 	for name, v := range e.GetAttributes() {
-		if name == "name" {
-			continue
+		if g.isName(name) {
+			continue // the record's name, not a fact
 		}
 		if err := g.attribute(ctx, name, v, nil, nil, 1, false); err != nil {
 			return fmt.Errorf("attribute %s: %w", name, err)
@@ -224,6 +224,12 @@ func nullIfEmpty(s string) any {
 // record still lists that alias), and
 // each linked ID one to the record its key names (linked_ids), asserted when
 // the source vouches for that key type.
+// isName reports whether attr names its record: the core's name, or an
+// adapter's attribute an exact_match in force maps onto it (ADR 13).
+func (g *ingest) isName(attr string) bool {
+	return slices.Contains(g.s.registry().Matching("name"), attr)
+}
+
 func (g *ingest) resolve(ctx context.Context, e *modelv1alpha1.Entity) (string, error) {
 	keys := []string{e.GetKey()}
 	for _, k := range e.GetAliases() {
@@ -261,8 +267,8 @@ func (g *ingest) resolve(ctx context.Context, e *modelv1alpha1.Entity) (string, 
 
 	name := tail(e.GetKey())
 	nameGiven := false
-	if v, ok := e.GetAttributes()["name"]; ok {
-		if s, ok := v.GetKind().(*structpb.Value_StringValue); ok {
+	for attr, v := range e.GetAttributes() {
+		if s, ok := v.GetKind().(*structpb.Value_StringValue); ok && g.isName(attr) {
 			name, nameGiven = s.StringValue, true
 		}
 	}

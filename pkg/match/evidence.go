@@ -1,10 +1,12 @@
 package match
 
 import (
+	"slices"
 	"strings"
 	"time"
 
 	"bearing.example/pkg/graph"
+	"bearing.example/pkg/model"
 )
 
 // Evidence is what the facts say about each cluster, for matchers to read.
@@ -19,22 +21,27 @@ type Evidence struct {
 	MembersSeen, EmailsSeen map[graph.EntityID]time.Time
 }
 
-func gather(facts []graph.Fact) Evidence {
+// gather reads the evidence in facts. A predicate counts for member_of,
+// email or verified_email when reg maps it onto one with exact_match (ADR
+// 13), as an adapter's own member_of is.
+func gather(reg *model.Registry, facts []graph.Fact) Evidence {
 	ev := Evidence{
 		Members:     map[graph.EntityID]map[graph.EntityID]bool{},
 		Emails:      map[graph.EntityID]map[string]bool{},
 		MembersSeen: map[graph.EntityID]time.Time{},
 		EmailsSeen:  map[graph.EntityID]time.Time{},
 	}
+	members := reg.Matching(string(model.RelMemberOf))
+	emails := slices.Concat(reg.Matching("email"), reg.Matching("verified_email"))
 	for _, f := range facts {
 		switch {
-		case f.Predicate == "member_of" && f.Object != "":
+		case slices.Contains(members, f.Predicate) && f.Object != "":
 			if ev.Members[f.Object] == nil {
 				ev.Members[f.Object] = map[graph.EntityID]bool{}
 			}
 			ev.Members[f.Object][f.Subject] = true
 			ev.MembersSeen[f.Object] = laterOf(ev.MembersSeen[f.Object], lastObserved(f))
-		case f.Predicate == "email" || f.Predicate == "verified_email":
+		case slices.Contains(emails, f.Predicate):
 			if s, ok := f.Value.(string); ok && s != "" {
 				if ev.Emails[f.Subject] == nil {
 					ev.Emails[f.Subject] = map[string]bool{}

@@ -4,7 +4,7 @@
       "at": "2026-10-03T10:00:00Z",
       "fact": {
         "confidence": 1,
-        "predicate": "slug",
+        "predicate": "com.github:slug",
         "source_count": 3,
         "sources": [
           {
@@ -29,7 +29,7 @@
             "github:team/acme/reliability",
             "github:team_node/T_kwDOBNeKh84AHUwE"
           ],
-          "kind": "Team",
+          "kind": "com.github:Team",
           "name": "Reliability"
         },
         "valid_from": "2026-09-28T01:30:00Z",
@@ -42,7 +42,7 @@
       "at": "2026-10-03T10:00:00Z",
       "fact": {
         "confidence": 1,
-        "predicate": "slug",
+        "predicate": "com.github:slug",
         "source_count": 2,
         "sources": [
           {
@@ -67,7 +67,7 @@
             "github:team/acme/reliability",
             "github:team_node/T_kwDOBNeKh84AHUwE"
           ],
-          "kind": "Team",
+          "kind": "com.github:Team",
           "name": "Reliability"
         },
         "valid_from": "2026-10-03T10:00:00Z",
@@ -80,14 +80,14 @@
       "fact": {
         "confidence": 1,
         "object": {
-          "cluster_kind": "Team",
+          "cluster_kind": "com.github:Team",
           "key": "github:team/acme/payments",
           "keys": [
             "github:team/acme/payments"
           ],
           "name": "payments"
         },
-        "predicate": "approves_changes",
+        "predicate": "com.github:approves_changes",
         "qualifiers": {
           "file": ".github/CODEOWNERS",
           "line": 2,
@@ -118,7 +118,7 @@
             "github:repo/acme/payments-api",
             "github:repo_node/R_kgDOH1a2bw"
           ],
-          "kind": "Repository",
+          "kind": "com.github:Repository",
           "name": "payments"
         },
         "valid_from": "2026-09-28T01:30:00Z",
@@ -131,14 +131,14 @@
       "fact": {
         "confidence": 1,
         "object": {
-          "cluster_kind": "Team",
+          "cluster_kind": "com.github:Team",
           "key": "github:team/acme/platform",
           "keys": [
             "github:team/acme/platform"
           ],
           "name": "platform"
         },
-        "predicate": "approves_changes",
+        "predicate": "com.github:approves_changes",
         "qualifiers": {
           "file": ".github/CODEOWNERS",
           "line": 2,
@@ -169,7 +169,7 @@
             "github:repo/acme/payments-api",
             "github:repo_node/R_kgDOH1a2bw"
           ],
-          "kind": "Repository",
+          "kind": "com.github:Repository",
           "name": "payments"
         },
         "valid_from": "2026-10-02T08:30:00Z"
@@ -186,10 +186,10 @@
             "authentik:group/2a7d9c10-4e3b-4f6a-9b21-0c5d8e7f6a13",
             "authentik:group_name/engineering"
           ],
-          "kind": "Team",
+          "kind": "io.goauthentik:Group",
           "name": "engineering"
         },
-        "predicate": "member_of",
+        "predicate": "io.goauthentik:member_of",
         "source_count": 1,
         "sources": [
           {
@@ -207,7 +207,7 @@
             "authentik:group/5b0e2c1d-3f4a-4b5c-8d6e-7f8091a2b3c4",
             "authentik:group_name/payments"
           ],
-          "kind": "Team",
+          "kind": "io.goauthentik:Group",
           "name": "payments"
         },
         "valid_from": "2026-10-02T06:00:00Z"
@@ -224,10 +224,10 @@
             "authentik:group/2a7d9c10-4e3b-4f6a-9b21-0c5d8e7f6a13",
             "authentik:group_name/engineering"
           ],
-          "kind": "Team",
+          "kind": "io.goauthentik:Group",
           "name": "engineering"
         },
-        "predicate": "member_of",
+        "predicate": "io.goauthentik:member_of",
         "source_count": 1,
         "sources": [
           {
@@ -245,7 +245,7 @@
             "authentik:group/9c4e1f2a-6b7d-4e8f-a019-3b2c4d5e6f70",
             "authentik:group_name/platform"
           ],
-          "kind": "Team",
+          "kind": "io.goauthentik:Group",
           "name": "platform"
         },
         "valid_from": "2026-10-02T06:00:00Z"
@@ -256,7 +256,7 @@
       "at": "2026-10-02T06:00:00Z",
       "fact": {
         "confidence": 1,
-        "predicate": "email",
+        "predicate": "io.goauthentik:email",
         "source_count": 1,
         "sources": [
           {
@@ -274,7 +274,7 @@
             "authentik:user/0d1e2f3a-4b5c-4d6e-8f70-8192a3b4c5d6",
             "authentik:username/rpatel"
           ],
-          "kind": "Person",
+          "kind": "io.goauthentik:User",
           "name": "Raj Patel"
         },
         "valid_from": "2026-10-02T06:00:00Z",
@@ -286,7 +286,7 @@
       "at": "2026-10-02T06:00:00Z",
       "fact": {
         "confidence": 1,
-        "predicate": "email",
+        "predicate": "io.goauthentik:email",
         "source_count": 1,
         "sources": [
           {
@@ -304,7 +304,7 @@
             "authentik:user/3a4b5c6d-7e8f-4a0b-9c1d-2e3f4a5b6c7d",
             "authentik:username/mchen"
           ],
-          "kind": "Person",
+          "kind": "io.goauthentik:User",
           "name": "Mei Chen"
         },
         "valid_from": "2026-10-02T06:00:00Z",
@@ -316,7 +316,7 @@
       "at": "2026-10-02T06:00:00Z",
       "fact": {
         "confidence": 1,
-        "predicate": "email",
+        "predicate": "io.goauthentik:email",
         "source_count": 1,
         "sources": [
           {
@@ -334,7 +334,7 @@
             "authentik:user/6c7d8e9f-0a1b-4c2d-8e3f-4a5b6c7d8e9f",
             "authentik:username/tbecker"
           ],
-          "kind": "Person",
+          "kind": "io.goauthentik:User",
           "name": "Tom Becker"
         },
         "valid_from": "2026-10-02T06:00:00Z",
@@ -346,7 +346,7 @@
       "at": "2026-10-02T06:00:00Z",
       "fact": {
         "confidence": 1,
-        "predicate": "email",
+        "predicate": "io.goauthentik:email",
         "source_count": 1,
         "sources": [
           {
@@ -364,7 +364,7 @@
             "authentik:user/7f3c2a9e-1b4d-4c8e-9a0f-2d6e8b1c5a74",
             "authentik:username/jdoe"
           ],
-          "kind": "Person",
+          "kind": "io.goauthentik:User",
           "name": "Jane Doe"
         },
         "valid_from": "2026-10-02T06:00:00Z",
@@ -376,7 +376,7 @@
       "at": "2026-10-02T06:00:00Z",
       "fact": {
         "confidence": 1,
-        "predicate": "email",
+        "predicate": "io.goauthentik:email",
         "source_count": 1,
         "sources": [
           {
@@ -394,7 +394,7 @@
             "authentik:user/9e8d7c6b-5a49-4382-b716-05f4e3d2c1b0",
             "authentik:username/lfischer"
           ],
-          "kind": "Person",
+          "kind": "io.goauthentik:User",
           "name": "Lena Fischer"
         },
         "valid_from": "2026-10-02T06:00:00Z",
@@ -406,7 +406,7 @@
       "at": "2026-10-01T12:00:00Z",
       "fact": {
         "confidence": 1,
-        "predicate": "full_name",
+        "predicate": "com.github:full_name",
         "source_count": 1,
         "sources": [
           {
@@ -425,7 +425,7 @@
             "github:repo/acme/payments-api",
             "github:repo_node/R_kgDOH1a2bw"
           ],
-          "kind": "Repository",
+          "kind": "com.github:Repository",
           "name": "payments"
         },
         "valid_from": "2026-09-28T01:30:00Z",
@@ -438,7 +438,7 @@
       "at": "2026-10-01T12:00:00Z",
       "fact": {
         "confidence": 1,
-        "predicate": "url",
+        "predicate": "com.github:url",
         "source_count": 1,
         "sources": [
           {
@@ -457,7 +457,7 @@
             "github:repo/acme/payments-api",
             "github:repo_node/R_kgDOH1a2bw"
           ],
-          "kind": "Repository",
+          "kind": "com.github:Repository",
           "name": "payments"
         },
         "valid_from": "2026-09-28T01:30:00Z",
@@ -470,7 +470,7 @@
       "at": "2026-10-01T12:00:00Z",
       "fact": {
         "confidence": 1,
-        "predicate": "full_name",
+        "predicate": "com.github:full_name",
         "source_count": 4,
         "sources": [
           {
@@ -496,7 +496,7 @@
             "github:repo/acme/payments-api",
             "github:repo_node/R_kgDOH1a2bw"
           ],
-          "kind": "Repository",
+          "kind": "com.github:Repository",
           "name": "payments"
         },
         "valid_from": "2026-10-01T12:00:00Z",
@@ -508,7 +508,7 @@
       "at": "2026-10-01T12:00:00Z",
       "fact": {
         "confidence": 1,
-        "predicate": "url",
+        "predicate": "com.github:url",
         "source_count": 4,
         "sources": [
           {
@@ -534,7 +534,7 @@
             "github:repo/acme/payments-api",
             "github:repo_node/R_kgDOH1a2bw"
           ],
-          "kind": "Repository",
+          "kind": "com.github:Repository",
           "name": "payments"
         },
         "valid_from": "2026-10-01T12:00:00Z",
@@ -547,7 +547,7 @@
     {
       "a": {
         "key": "github:user/meichen",
-        "kind": "Person",
+        "kind": "com.github:User",
         "name": "Mei Chen",
         "sources": [
           "github-acme"
@@ -556,7 +556,7 @@
       "at": "2026-10-02T06:00:00Z",
       "b": {
         "key": "authentik:user/3a4b5c6d-7e8f-4a0b-9c1d-2e3f4a5b6c7d",
-        "kind": "Person",
+        "kind": "io.goauthentik:User",
         "name": "Mei Chen",
         "sources": [
           "directory"
@@ -578,7 +578,7 @@
     {
       "a": {
         "key": "github:user/rpatel",
-        "kind": "Person",
+        "kind": "com.github:User",
         "name": "Raj Patel",
         "sources": [
           "github-acme"
@@ -587,7 +587,7 @@
       "at": "2026-10-02T06:00:00Z",
       "b": {
         "key": "authentik:user/0d1e2f3a-4b5c-4d6e-8f70-8192a3b4c5d6",
-        "kind": "Person",
+        "kind": "io.goauthentik:User",
         "name": "Raj Patel",
         "sources": [
           "directory"
@@ -609,7 +609,7 @@
     {
       "a": {
         "key": "github:user_node/U_kgDOA1b2cw",
-        "kind": "Person",
+        "kind": "com.github:User",
         "name": "Jane Doe",
         "sources": [
           "github-acme"
@@ -618,7 +618,7 @@
       "at": "2026-10-02T06:00:00Z",
       "b": {
         "key": "authentik:user/7f3c2a9e-1b4d-4c8e-9a0f-2d6e8b1c5a74",
-        "kind": "Person",
+        "kind": "io.goauthentik:User",
         "name": "Jane Doe",
         "sources": [
           "directory"

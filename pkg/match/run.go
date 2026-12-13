@@ -127,6 +127,12 @@ func Run(ctx context.Context, g IdentityGraph, cfg Config) (Result, error) {
 	}
 	cfg = cfg.withDefaults()
 	reg := cfg.Registry
+	// A store's vocabulary has today's mappings (ADR 13), which put each
+	// adapter's kinds under the terms they mean.
+	if v, ok := g.(interface{ Vocabulary() *model.Registry }); ok {
+		reg = v.Vocabulary()
+		cfg.Registry = reg // so half-lives follow the kinds' terms too
+	}
 	now := cfg.Now()
 	recs, err := g.Records(ctx, "")
 	if err != nil {
@@ -188,7 +194,7 @@ func Run(ctx context.Context, g IdentityGraph, cfg Config) (Result, error) {
 	}
 	res.Asserted = len(ps)
 
-	ev := gather(facts)
+	ev := gather(reg, facts)
 	cands := Candidates(reg, recs, ev.Members, func(a, b graph.EntityID) bool { return skip(a, b) || seen[pairOf(a, b)] })
 	for _, m := range cfg.Matchers {
 		js, err := m.Match(ctx, cands, ev)

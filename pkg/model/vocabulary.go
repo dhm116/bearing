@@ -39,6 +39,10 @@ var configuredKind = regexp.MustCompile(`^([^:]+):[A-Z][A-Za-z0-9]*$`)
 type KindDef struct {
 	Name   Kind
 	Parent Kind // empty: no parent
+	// Adapter marks an adapter module's kind: the adapter's view of the term
+	// it is broader than (ADR 13), so two adapters' kinds under one term lie
+	// on one line of descent.
+	Adapter bool
 	// Retired is when the config dropped the kind; zero means active. Only
 	// WithRetired sets it. A retired kind is still valid and still resolves
 	// its parent, so facts stored under it keep answering.
@@ -337,8 +341,59 @@ func (r *Registry) Deeper(a, b Kind) Kind {
 	return a
 }
 
-// OneLine reports whether a and b lie on one line of descent.
-func (r *Registry) OneLine(a, b Kind) bool { return r.IsA(a, b) || r.IsA(b, a) }
+// OneLine reports whether a and b lie on one line of descent, reading an
+// adapter's kind as the term it is broader than: GitHub's and authentik's
+// users, both broader than Person, can be one person.
+func (r *Registry) OneLine(a, b Kind) bool {
+	r = r.self()
+	a, b = r.anchor(a), r.anchor(b)
+	return r.IsA(a, b) || r.IsA(b, a)
+}
+
+// anchor is k, or for an adapter's kind with a broader term, that term,
+// up to the first kind that is not an adapter's.
+func (r *Registry) anchor(k Kind) Kind {
+	for d := r.kinds[k]; d.Adapter && d.Parent != ""; d = r.kinds[k] {
+		k = d.Parent
+	}
+	return k
+}
+
+// WithModule returns a registry with an adapter module's terms added; r is
+// unchanged. Its kinds have no parent, since a kind's place is a broader
+// mapping, and its predicates take the shapes the module gives them; an empty
+// domain or range is any kind.
+func (r *Registry) WithModule(m vocab.Module) (*Registry, error) {
+	var kinds []KindDef
+	var preds []Predicate
+	for _, t := range m.Terms {
+		full := vocab.Full(m.Namespace, t.Name)
+		if t.Type == modelv1alpha1.TermType_TERM_TYPE_KIND {
+			kinds = append(kinds, KindDef{Name: Kind(full), Adapter: true})
+			continue
+		}
+		p := Predicate{
+			Name: full, Relation: t.Type == modelv1alpha1.TermType_TERM_TYPE_RELATION,
+			Type: t.ValueType, Cardinality: t.Cardinality, Conflict: t.Conflict,
+		}
+		if len(t.Domain) > 0 {
+			p.Domain = kindsOf(t.Domain)
+		}
+		if len(t.Range) > 0 {
+			p.Range = kindsOf(t.Range)
+		}
+		preds = append(preds, p)
+	}
+	// Kinds first, so a domain or range may name a kind defined later.
+	out, err := r.Extend(kinds, nil)
+	if err != nil {
+		return nil, fmt.Errorf("module %s: %w", m.Namespace, err)
+	}
+	if out, err = out.Extend(nil, preds); err != nil {
+		return nil, fmt.Errorf("module %s: %w", m.Namespace, err)
+	}
+	return out, nil
+}
 
 // Predicate returns a registered predicate. same_as and distinct_from are not
 // in the registry; unregistered attributes are adapter-declared.

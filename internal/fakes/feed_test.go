@@ -67,7 +67,7 @@ func readFeed(t *testing.T) []*eventv1alpha1.Observation {
 	var obs []*eventv1alpha1.Observation
 	sc := bufio.NewScanner(bytes.NewReader(b))
 	for n := 1; sc.Scan(); n++ {
-		o, err := model.DecodeObservation(model.Core(), sc.Bytes())
+		o, err := model.DecodeObservation(authentikRegistry(t), sc.Bytes())
 		if err != nil {
 			t.Fatalf("%s:%d: %v", feedPath, n, err)
 		}
@@ -115,7 +115,7 @@ func TestDirectoryFeedFollowsTheAuthentikDeclaration(t *testing.T) {
 		t.Fatal(err)
 	}
 	kinds := map[string]*modelv1alpha1.KindDeclaration{}
-	keyKind := map[string]string{} // "authentik:user" -> "Person"
+	keyKind := map[string]string{} // "authentik:user" -> "io.goauthentik:User"
 	for _, k := range decl.GetKinds() {
 		kinds[k.GetKind()] = k
 		for _, kt := range k.GetKeys() {
@@ -197,7 +197,7 @@ func TestDirectoryFeedLinksMatchGitHub(t *testing.T) {
 	var lfischerEnd *timestamppb.Timestamp
 	for _, ob := range readFeed(t) {
 		e := ob.GetData().GetEntity()
-		if e.GetKind() == string(model.KindPerson) {
+		if e.GetKind() == authentik.Namespace+":User" {
 			username := strings.TrimPrefix(e.GetAliases()[0], "authentik:username/")
 			p, ok := o.Person(username)
 			if !ok || p.Directory == nil || e.GetKey() != "authentik:user/"+p.Directory.UUID {
@@ -227,4 +227,19 @@ func TestDirectoryFeedLinksMatchGitHub(t *testing.T) {
 	if lfischerEnd == nil || !lfischerEnd.AsTime().Equal(MembershipEndsAt) {
 		t.Fatalf("lfischer's engineering membership ends at %v, want %v", lfischerEnd, MembershipEndsAt)
 	}
+}
+
+// authentikRegistry is the core with the authentik adapter's module, as boot
+// builds it.
+func authentikRegistry(t *testing.T) *model.Registry {
+	t.Helper()
+	m, err := adapter.ModuleOf("authentik", authentik.Module())
+	if err != nil {
+		t.Fatal(err)
+	}
+	reg, err := model.Core().WithModule(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return reg
 }

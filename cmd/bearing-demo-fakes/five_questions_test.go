@@ -166,7 +166,7 @@ func runFiveQuestions(ctx context.Context, t *testing.T, c *apiclient.Client, sy
 	syncAll()
 	// 1. Which team owns payments-api?
 	eventuallyEqual(t, "payments-api's owner", owner,
-		"github-acme: github:repo/acme/payments-api approves_changes github:team/acme/payments (payments) 0h")
+		"github-acme: github:repo/acme/payments-api com.github:approves_changes github:team/acme/payments (payments) 0h")
 	// 2. Which services use Go below 1.22?
 	eventually(t, "payments-api among the services on Go below 1.22", func() error {
 		rt, err := c.Runtimes(ctx, query.RuntimesRequest{Language: "go", Below: "1.22"})
@@ -191,7 +191,7 @@ func runFiveQuestions(ctx context.Context, t *testing.T, c *apiclient.Client, sy
 	// 1 again. The move also renamed the repository, and a record is named
 	// by its first key, sorted.
 	eventuallyEqual(t, "payments-api's owner after the move", owner,
-		"github-acme: github:repo/acme/payments approves_changes github:team/acme/platform (platform) 0h")
+		"github-acme: github:repo/acme/payments com.github:approves_changes github:team/acme/platform (platform) 0h")
 	// 3. What changed since then?
 	eventually(t, "payments-api's ownership change", func() error {
 		ch, err := c.Changes(ctx, payments, before, time.Time{}, 0)
@@ -200,7 +200,7 @@ func runFiveQuestions(ctx context.Context, t *testing.T, c *apiclient.Client, sy
 		}
 		var kinds []string
 		for _, x := range ch.Changes {
-			if x.Fact.Predicate == "approves_changes" {
+			if x.Fact.Predicate == "com.github:approves_changes" { // the stored name GitHub emits
 				kinds = append(kinds, x.Kind+" "+x.Fact.Object.Key)
 			}
 		}
