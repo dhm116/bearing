@@ -19,6 +19,7 @@ func TestFetchRefusesAURLWithUserinfoOrAQueryStringWithoutEchoingIt(t *testing.T
 		"https://example.test/spec.json#hunter2-canary",
 		"http://example.test/spec.json", // not loopback
 		"ftp://example.test/spec.json",
+		"ftp://user:hunter2-canary@example.test/spec.json",
 		"HTTPS://user:hunter2-canary@example.test/spec.json",
 		"Http://example.test/spec.json?token=hunter2-canary",
 	} {

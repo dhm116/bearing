@@ -217,9 +217,9 @@ func TestCheckFailsASpecWhoseSumDiffersFromItsLockNamingBoth(t *testing.T) {
 	}
 }
 
-// Check reads the directory and nothing else: it takes no HTTP client at all,
-// and the lock's source here is a host that does not exist.
-func TestCheckNeedsNoNetwork(t *testing.T) {
+// The lock's source is a host that does not exist, and check still passes: it
+// reads the directory and does not fetch the spec again.
+func TestCheckPassesWhenTheLocksSourceIsUnreachable(t *testing.T) {
 	t.Parallel()
 	dir := initDir(t, "github", nil)
 	if err := os.WriteFile(filepath.Join(dir, spec.LockFile), []byte("source: https://unreachable.invalid/spec.json\nsha256: "+sha([]byte(fixtureSpecTrimmed(t, dir)))+"\n"), 0o600); err != nil {

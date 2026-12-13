@@ -121,8 +121,13 @@ func adapterInit(ctx context.Context, env authorEnv, args []string, stdout io.Wr
 		}
 	}
 	p := &printer{w: stdout}
-	_, statErr := os.Stat(*dir)
-	existed := statErr == nil
+	// Remember which directories exist, so a failed run removes only its own.
+	var created []string
+	for _, d := range []string{filepath.Join(*dir, "fixtures"), filepath.Join(*dir, "testdata"), *dir} {
+		if _, err := os.Lstat(d); err != nil {
+			created = append(created, d)
+		}
+	}
 	var made []string
 	for _, f := range files {
 		path := filepath.Join(*dir, f.name)
@@ -135,10 +140,8 @@ func adapterInit(ctx context.Context, env authorEnv, args []string, stdout io.Wr
 			for _, m := range made {
 				_ = os.Remove(m)
 			}
-			for _, d := range []string{"fixtures", "testdata", ""} {
-				if d != "" || !existed {
-					_ = os.Remove(filepath.Join(*dir, d)) // only if empty
-				}
+			for _, d := range created {
+				_ = os.Remove(d) // only if empty
 			}
 			return fmt.Errorf("adapter init: write %s: %w", path, err)
 		}

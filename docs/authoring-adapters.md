@@ -149,6 +149,14 @@ dropped, not listed in the mapping (schema path, times):
 Each dropped field is named by its path in the pinned spec, with map keys as
 `*`, or `other` when the spec doesn't describe it.
 
+## 4. Middleware
+
+If a mapping can't say it (a relation read from a URL inside an env var),
+`init --middleware` writes `middleware.go`. It embeds the three runtime files
+by name, and you register Go functions with `a.Use("Kind", handler)`. A
+small `main` serves it with `adapter.Main`. Whatever a handler adds is
+checked against the mapping again before it leaves.
+
 ## 5. Run it
 
 `sync` is the only step that needs credentials (`init` needs one only for a
@@ -169,6 +177,10 @@ spec behind a login). Until now you have used the files alone.
               "settings": {"base_url": "https://payments.example.com", "token_env": "PAYMENTS_TOKEN",
                            "params": {"org": "acme"}}}}]
    ```
+
+   The `declaration` file lists the kinds the adapter may emit and the access it
+   needs, for the server to check at boot (see "Point a source at an adapter
+   directory" and the declaration section in [`demo.md`](demo.md)).
 
    `base_url` is where the token goes, and only there. `params` holds the
    values your mapping's `config:` parameters and key parts read.
@@ -208,14 +220,6 @@ func main() {
 
 Build it with `go build -o bin/bearing-adapter-payments ./cmd/bearing-adapter-payments`
 and put that path in the settings' `adapters[].command`.
-
-## Middleware
-
-If a mapping can't say it (a relation read from a URL inside an env var),
-`init --middleware` writes `middleware.go`. It embeds the three runtime files
-by name, and you register Go functions with `a.Use("Kind", handler)`. A
-small `main` serves it with `adapter.Main`. Whatever a handler adds is
-checked against the mapping again before it leaves.
 
 ## Limits
 

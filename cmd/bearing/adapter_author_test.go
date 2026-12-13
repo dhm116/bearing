@@ -512,4 +512,7 @@ func TestAdapterInitRefusesAGoKeywordPackageAndLeavesNothingBehindOnAWriteError(
 			t.Errorf("a failed init left %s behind", name)
 		}
 	}
+	if fi, err := os.Stat(filepath.Join(dir, "testdata")); err != nil || !fi.Mode().IsRegular() {
+		t.Errorf("the author's own testdata file did not survive the failed init: %v", err)
+	}
 }

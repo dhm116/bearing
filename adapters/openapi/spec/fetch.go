@@ -28,7 +28,13 @@ func NewHTTPClient() *http.Client {
 // by checkSourceURL, and never taken for a path that an error would echo.
 func isURL(source string) bool {
 	l := strings.ToLower(source)
-	return strings.HasPrefix(l, "http://") || strings.HasPrefix(l, "https://")
+	if strings.HasPrefix(l, "http://") || strings.HasPrefix(l, "https://") {
+		return true
+	}
+	// Any other scheme with a host (ftp://user:pw@host/x) is a URL too, so
+	// checkSourceURL refuses it and no error echoes it as a path.
+	u, err := url.Parse(source)
+	return err == nil && u.Scheme != "" && u.Host != ""
 }
 
 // checkSourceURL refuses a spec URL that could carry a credential: userinfo
