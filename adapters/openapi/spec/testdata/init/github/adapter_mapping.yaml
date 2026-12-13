@@ -1,0 +1,122 @@
+# yaml-language-server: $schema=https://example.test/schema.json
+# Written by `bearing adapter init`. Edit it, then run `bearing adapter check` and `bearing adapter test`.
+# Nothing is sent unless it is listed under fields. TODO marks what init could not guess;
+# `check` fails until each is replaced.
+apiVersion: bearing/v1alpha1
+kind: AdapterMapping
+metadata:
+  name: "github"
+spec:
+  # Guessed from the spec's server; use a domain you own. This namespace and key_namespace name your terms and keys.
+  namespace: com.github
+  version: 0.1.0
+  key_namespace: github
+  kinds:
+    - name: Repository
+      routes:
+        - path: "/orgs/{org}/repos"
+          params:
+            - name: "org"
+              config: "org"  # set params.org in the Source's settings
+          paging:
+            style: link_header
+            size_param: "per_page"
+            size: 100
+      key:
+        key_type: repository
+        parts:
+          - config: "org"
+          - field: "id"
+      fields:
+        - path: "full_name"
+          name: full_name
+        - path: "id"
+          name: id
+          type: float
+        - path: "name"
+          name: name
+      # Unticked: uncomment a field to send it. Only ticked fields leave the process.
+      # A map is listed one key at a time, as in metadata.labels.team.
+      # - path: "archived"
+      #   type: bool
+      # - path: "custom_properties.KEY"  # a map: replace KEY with a key to send
+      # - path: "language"
+      # - path: "owner.id"
+      #   type: float
+      # - path: "owner.login"
+      # - path: "owner.site_admin"
+      #   type: bool
+      # - path: "owner.type"
+      # - path: "permissions.admin"
+      #   type: bool
+      # - path: "permissions.pull"
+      #   type: bool
+      # - path: "private"
+      #   type: bool
+      # - path: "pushed_at"
+      #   type: time
+      # - path: "topics[]"
+      # SECRET-LOOKING, sending it needs a reason you write:
+      # - path: "webhookSecret"
+      # SECRET-LOOKING, sending it needs a reason you write:
+      # - path: "x-api-key"
+      references:
+        - name: owner
+          field: "owner"
+          target_kind: User
+    - name: Team
+      routes:
+        - path: "/orgs/{org}/teams"
+          params:
+            - name: "org"
+              config: "org"  # set params.org in the Source's settings
+          paging:
+            style: link_header
+            size_param: "per_page"
+            size: 100
+      key:
+        key_type: team
+        parts:
+          - config: "org"
+          - field: "id"
+      fields:
+        - path: "id"
+          name: id
+          type: float
+        - path: "name"
+          name: name
+        - path: "slug"
+          name: slug
+      # Unticked: uncomment a field to send it. Only ticked fields leave the process.
+      # A map is listed one key at a time, as in metadata.labels.team.
+      # - path: "description"
+      # - path: "privacy"
+    - name: User
+      routes:
+        - path: "/users"
+          paging:
+            style: link_header
+            size_param: "per_page"
+            size: 100
+      key:
+        key_type: user
+        parts:
+          - field: "id"
+      fields:
+        - path: "id"
+          name: id
+          type: float
+        - path: "login"
+          name: login
+      # Unticked: uncomment a field to send it. Only ticked fields leave the process.
+      # A map is listed one key at a time, as in metadata.labels.team.
+      # - path: "site_admin"
+      #   type: bool
+      # - path: "type"
+  suggestions:
+    - term: Repository
+      predicate: broader
+      object: Repository
+    - term: Team
+      predicate: broader
+      object: Team
