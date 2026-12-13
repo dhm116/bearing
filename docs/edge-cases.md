@@ -25,8 +25,8 @@ Each entry:
   loaded.
 - **Impact:** its sources stay idle, with a warning, until Bearing restarts;
   settings naming its terms are held. Before modules, the first sync retried
-  the `Describe`. A source with no declaration for it is dropped the same way,
-  silently.
+  the `Describe`. While it is absent, its kinds are retired: their facts stay
+  open, and answers show them `as_of` the start that found it missing.
 - **Proposed fix:** load the stored terms of the adapter's namespace (the
   term table keeps them) when its `Describe` fails, and take the module on the
   first sync that reaches it.
@@ -42,6 +42,17 @@ Each entry:
   version at ingest. Rare: it needs two builds of one adapter at once.
 - **Proposed fix:** record the highest version, once versions are compared
   as versions rather than text.
+
+## An edited settings mapping waits while its module is absent
+
+- **Found in:** PR 353 review, round 2 (`pkg/server/boot/settings.go`)
+- **Area:** vocabulary
+- **Example:** an operator raises `github-team` to version 2 while the GitHub
+  adapter is down at start.
+- **Impact:** a held mapping is left as stored, so version 1 stays in force
+  until a start finds the module again and asserts version 2.
+- **Proposed fix:** none needed unless it confuses someone; the warning names
+  the held mapping.
 
 ## Adapters start before boot knows they run
 

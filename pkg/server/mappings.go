@@ -36,6 +36,10 @@ type MappingDecision struct {
 // identity decisions, since a broader mapping changes clusters, naming the
 // version it checked, and returns once it is there (ADR 13). It fails as DecideLink does, and with
 // graph.ErrNotFound for a mapping with no open version.
+//
+// An id may have two open versions: one in force and a newer proposal beside
+// it. A decision that names a version decides that one. One that names none
+// decides, for end, the version in force, and otherwise the newest open one.
 func (s *Server) DecideMapping(ctx context.Context, d MappingDecision, actor *eventv1alpha1.Actor) (Logged, error) {
 	if s.cfg.Links == nil {
 		return Logged{}, ErrNoLinkDecider

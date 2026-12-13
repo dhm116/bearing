@@ -308,3 +308,17 @@ func TestCheckModulesOnAFreshStoreRefusesTheOperatorsNamespace(t *testing.T) {
 		t.Errorf("sync: got %v, want ErrVocabularyChanged", err)
 	}
 }
+
+// The operator module cannot take a namespace an adapter holds, and the
+// refusal names the adapter, not its stored owner.
+func TestTheOperatorModuleCannotTakeAnAdaptersNamespace(t *testing.T) {
+	t.Parallel()
+	s := ingestStore(t)
+	if _, err := s.SyncVocabulary(t.Context(), model.Core(), at(1), nil, adapterModule("github")); err != nil {
+		t.Fatal(err)
+	}
+	_, err := s.SyncVocabulary(t.Context(), model.Core(), at(2), nil, vocab.Module{Namespace: exampleNS, Version: "1"})
+	if !errors.Is(err, store.ErrVocabularyChanged) || !strings.Contains(err.Error(), "belongs to adapter github, not the operator module") || strings.Contains(err.Error(), "adapter/") {
+		t.Errorf("got %v, want a refusal naming adapter github", err)
+	}
+}

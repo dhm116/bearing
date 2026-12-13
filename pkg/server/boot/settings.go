@@ -206,23 +206,36 @@ func (s *Settings) mappings(reg *model.Registry, names *vocab.Names, wait func(s
 	return out, held, nil
 }
 
-// waiting says whether a name, as written, is in a namespace none of the
-// loaded modules holds: an alias left out, a pinned namespace nobody loaded,
-// or one nobody knows. Core names never wait.
-func waiting(names *vocab.Names, modules []vocab.Module) func(string) bool {
+// waiting says whether a name, as written, is in a namespace that waits: one
+// a refused or absent adapter holds, or a pinned one, while no loaded module
+// holds it. Its namespace is read through the settings' aliases and short
+// names; any other unknown namespace does not wait, so a typo is still
+// refused. Core names never wait.
+func (s *Settings) waiting(names *vocab.Names, modules []vocab.Module, waitNS map[string]bool) func(string) bool {
 	loaded := map[string]bool{vocab.CoreNamespace: true}
 	for _, m := range modules {
 		loaded[m.Namespace] = true
 	}
 	return func(written string) bool {
-		if !strings.Contains(written, ":") {
+		w, _, ok := strings.Cut(written, ":")
+		if !ok {
 			return false
 		}
-		stored, err := names.Resolve(written)
-		if err != nil {
-			return errors.Is(err, vocab.ErrUnknownNamespace)
+		if stored, err := names.Resolve(written); err == nil {
+			ns := namespaceOf(stored)
+			return !loaded[ns] && waitNS[ns]
+		} else if !errors.Is(err, vocab.ErrUnknownNamespace) {
+			return false
 		}
-		return !loaded[namespaceOf(stored)]
+		if ns, ok := s.Vocabulary.Aliases[w]; ok {
+			return waitNS[ns]
+		}
+		for ns := range waitNS {
+			if ns == w || strings.HasSuffix(ns, "."+w) {
+				return true
+			}
+		}
+		return false
 	}
 }
 
@@ -646,23 +659,20 @@ func (s *Settings) names(loaded ...string) (*vocab.Names, error) {
 	return s.namesWith(s.Vocabulary.Aliases, loaded)
 }
 
-// namesHolding is names, except that while holding (a module is refused or
-// absent) an alias of a namespace no loaded or pinned module holds is left
-// out with a warning instead of refused: it may be the missing module's.
-func (s *Settings) namesHolding(holding bool, loaded ...string) (*vocab.Names, error) {
-	if !holding {
-		return s.names(loaded...)
-	}
-	n, err := s.namesBeforeAdapters(loaded...)
-	if err == nil {
-		pins, _ := s.pins() // namesBeforeAdapters checked them
-		for a, ns := range s.Vocabulary.Aliases {
-			if !slices.Contains(loaded, ns) && pins[ns] == "" {
-				telemetry.Logger(pkgName).Warn("an alias names a namespace no loaded module holds, so it waits for that module", "bearing.alias", model.Clip(a))
-			}
+// namesHolding is names, except that an alias of a namespace in waitNS (a
+// refused or absent adapter's) that no loaded module holds is left out with a
+// warning instead of refused. An alias of any other unknown namespace is
+// still refused.
+func (s *Settings) namesHolding(waitNS map[string]bool, loaded ...string) (*vocab.Names, error) {
+	aliases := map[string]string{}
+	for a, ns := range s.Vocabulary.Aliases {
+		if waitNS[ns] && !slices.Contains(loaded, ns) {
+			telemetry.Logger(pkgName).Warn("an alias names a module that is refused or absent, so it waits for that module", "bearing.alias", model.Clip(a))
+			continue
 		}
+		aliases[a] = ns
 	}
-	return n, err
+	return s.namesWith(aliases, loaded)
 }
 
 // namesBeforeAdapters is names before the adapters have described

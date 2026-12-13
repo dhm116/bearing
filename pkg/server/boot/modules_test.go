@@ -342,3 +342,22 @@ func TestSettingsNamingAnAbsentModuleAreHeldNotEnded(t *testing.T) {
 		t.Errorf("with the module back: got %d rows in force, want 1", n)
 	}
 }
+
+// While a module is absent, only names in a namespace a refused or absent
+// adapter holds, or a pinned one, wait: a typo still stops the start.
+func TestADegradedBootStillRefusesANamespaceNobodyHolds(t *testing.T) {
+	w := newWorld(t, func(s *Settings) {
+		s.Mappings = []MappingSettings{{ID: "typo", Version: 1, Subject: "io.goauthentk:User", Predicate: "broader", Object: "Person", Justification: "a typo"}}
+	})
+	w.env[downEnv] = "1"
+	if _, err := Assemble(t.Context(), w.settings, Env{Getenv: w.getenv}); err == nil || !strings.Contains(err.Error(), "io.goauthentk") {
+		t.Errorf("got %v, want the typo refused, naming it", err)
+	}
+	// Pinned, the namespace is one an absent adapter may publish: it waits.
+	w.settings.Vocabulary.Namespaces = []NamespacePin{{Namespace: "io.goauthentk", Adapter: "github"}}
+	r, err := Assemble(t.Context(), w.settings, Env{Getenv: w.getenv})
+	if err != nil {
+		t.Fatalf("pinned: got %v, want the mapping held", err)
+	}
+	r.Close()
+}

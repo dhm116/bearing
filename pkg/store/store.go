@@ -160,6 +160,17 @@ func (i *instrumented) CheckModules(ctx context.Context, pins vocab.Pins, module
 	return errs
 }
 
+// AdapterNamespaces maps each namespace an adapter holds to its name, for a
+// backend that keeps a vocabulary (internal/duckstore); others hold none.
+func (i *instrumented) AdapterNamespaces(ctx context.Context) (map[string]string, error) {
+	if s, ok := i.Store.(interface {
+		AdapterNamespaces(context.Context) (map[string]string, error)
+	}); ok {
+		return s.AdapterNamespaces(ctx)
+	}
+	return nil, nil
+}
+
 // PutSuggestions stores an adapter's suggestions, proposed, in a backend that
 // keeps mappings (internal/duckstore); others have nowhere to put them.
 func (i *instrumented) PutSuggestions(ctx context.Context, adapter string, ms []vocab.Mapping, now time.Time) error {
