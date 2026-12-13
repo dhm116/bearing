@@ -7,6 +7,7 @@ import (
 	"google.golang.org/protobuf/reflect/protoreflect"
 
 	modelv1alpha1 "bearing.example/gen/go/bearing/model/v1alpha1"
+	"bearing.example/pkg/vocab"
 )
 
 // Kind is a subject kind. Kinds are strings on the wire and come only from
@@ -91,8 +92,19 @@ func IsCorePredicate(name string) bool {
 var attributeName = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
 
 // ValidAttributeName reports whether name is a bare predicate or attribute
-// name, as adapters send them (the core adds the namespace).
+// name: a core term's, or a module term's name within its namespace.
 func ValidAttributeName(name string) bool { return attributeName.MatchString(name) }
+
+// ValidPredicateName reports whether name is a predicate's stored name: a
+// core term's bare name (owned_by), or a module's, namespace:name, whose
+// namespace is a reverse domain that does not end in core (ADR 13).
+func ValidPredicateName(name string) bool {
+	ns, bare, ok := strings.Cut(name, ":")
+	if !ok {
+		return ValidAttributeName(name)
+	}
+	return vocab.ValidNamespace(ns) && ns != vocab.CoreNamespace && !vocab.CoreLast(ns) && ValidAttributeName(bare)
+}
 
 // ShortName returns an enum value in the spec's short form: its name without
 // the enum's prefix, lowercased (FACT_STATUS_ASSERTED becomes "asserted").

@@ -28,10 +28,10 @@ func init() {
 	store.Register("novocab", func(context.Context, *url.URL) (store.Store, error) { return bareStore{}, nil })
 }
 
-func syncer(t *testing.T, s store.Store) func(context.Context, *model.Registry, time.Time, ...vocab.Module) (*model.Registry, error) {
+func syncer(t *testing.T, s store.Store) func(context.Context, *model.Registry, time.Time, vocab.Pins, ...vocab.Module) (*model.Registry, error) {
 	t.Helper()
 	v, ok := s.(interface {
-		SyncVocabulary(context.Context, *model.Registry, time.Time, ...vocab.Module) (*model.Registry, error)
+		SyncVocabulary(context.Context, *model.Registry, time.Time, vocab.Pins, ...vocab.Module) (*model.Registry, error)
 	})
 	if !ok {
 		t.Fatal("the opened store does not expose SyncVocabulary")
@@ -46,7 +46,7 @@ func TestSyncVocabularyThroughTheWrapperReturnsRegUnchangedWithoutABackendMethod
 		t.Fatal(err)
 	}
 	reg := model.Core()
-	got, err := syncer(t, s)(t.Context(), reg, time.Unix(1, 0))
+	got, err := syncer(t, s)(t.Context(), reg, time.Unix(1, 0), nil)
 	if err != nil || got != reg {
 		t.Fatalf("got %p, %v, want the same registry %p", got, err, reg)
 	}
@@ -73,10 +73,10 @@ func TestSyncVocabularyThroughTheWrapperKeepsErrVocabularyChanged(t *testing.T) 
 		t.Fatal(err)
 	}
 	sync := syncer(t, s)
-	if _, err := sync(t.Context(), first, time.Unix(1, 0), vocab.Module{Namespace: "com.acme", Version: "1"}); err != nil {
+	if _, err := sync(t.Context(), first, time.Unix(1, 0), nil, vocab.Module{Namespace: "com.acme", Version: "1"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := sync(t.Context(), second, time.Unix(2, 0), vocab.Module{Namespace: "com.acme", Version: "1"}); !errors.Is(err, store.ErrVocabularyChanged) {
+	if _, err := sync(t.Context(), second, time.Unix(2, 0), nil, vocab.Module{Namespace: "com.acme", Version: "1"}); !errors.Is(err, store.ErrVocabularyChanged) {
 		t.Fatalf("got %v, want ErrVocabularyChanged", err)
 	}
 }

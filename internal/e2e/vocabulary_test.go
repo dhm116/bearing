@@ -125,7 +125,7 @@ func (v *vocabRun) bootModule(yaml string) {
 	if err != nil {
 		v.t.Fatal(err)
 	}
-	read, err := v.store.SyncVocabulary(v.t.Context(), reg, v.clock.Now(), modules...)
+	read, err := v.store.SyncVocabulary(v.t.Context(), reg, v.clock.Now(), nil, modules...)
 	if err != nil {
 		v.t.Fatal(err)
 	}

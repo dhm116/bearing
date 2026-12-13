@@ -16,6 +16,32 @@ Each entry:
 - **Proposed fix:** the approach, and anything already known about it
 ```
 
+## An adapter that is down at start publishes no module
+
+- **Found in:** stream A, adapter modules (`pkg/server/boot/assemble.go`)
+- **Area:** vocabulary, remote adapters
+- **Example:** a remote GitHub adapter is restarting when Bearing starts. Its
+  `Describe` fails, so `com.github` is not loaded, and the declaration that
+  names `com.github:Team` refuses the start.
+- **Impact:** a start that used to wait for the first sync now fails until
+  the adapter answers. Local adapters are started by the `Describe`, so this
+  needs a remote one that is down.
+- **Proposed fix:** load the stored terms of the adapter's namespace (the
+  term table keeps them) when its `Describe` fails, and check the module on
+  the first sync that reaches it.
+
+## Sources of one adapter on different module versions
+
+- **Found in:** stream A, adapter modules (`pkg/server/boot/modules.go`)
+- **Area:** vocabulary
+- **Example:** two remote GitHub adapters, one at module 0.3.0 and one at
+  0.4.0, serve two sources.
+- **Impact:** the start takes every term either publishes, and the prefix row
+  records the first source's version. Each source is still held to its own
+  version at ingest. Rare: it needs two builds of one adapter at once.
+- **Proposed fix:** record the highest version, once versions are compared
+  as versions rather than text.
+
 ## Keys of different kinds in one observation
 
 - **Found in:** step 2 ingest (`internal/duckstore/ingest.go`)

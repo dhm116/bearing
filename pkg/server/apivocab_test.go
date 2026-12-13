@@ -206,3 +206,32 @@ func TestMappingAcceptsThatRaceApplyTheFirstAndDropTheSecond(t *testing.T) {
 		t.Errorf("got %+v, %v, want the mapping in force", rows, err)
 	}
 }
+
+func TestAPIMappingsTakesALimitFromOneToAThousand(t *testing.T) {
+	t.Parallel()
+	w := newAPIWorld(t)
+	if err := w.mem.PutMappings(t.Context(), []vocab.Mapping{{
+		ID: "catalog-title", Version: 1, Subject: "title", Predicate: vocab.CloseMatch, Object: "name",
+		Author: "catalog-acme", Justification: "a title names a thing", Proposed: true,
+	}}, w.clk.Now()); err != nil {
+		t.Fatal(err)
+	}
+	count := func(target string) int {
+		rec := w.do("reader", http.MethodGet, target)
+		var listed struct {
+			Mappings []query.Mapping `json:"mappings"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &listed); err != nil || rec.Code != http.StatusOK {
+			t.Fatalf("%s: got %d %s", target, rec.Code, rec.Body.String())
+		}
+		return len(listed.Mappings)
+	}
+	if n, one := count("/v1/vocab/mappings"), count("/v1/vocab/mappings?limit=1"); n != 2 || one != 1 {
+		t.Errorf("got %d without a limit and %d with limit=1, want 2 and 1", n, one)
+	}
+	for _, target := range []string{"/v1/vocab/mappings?limit=0", "/v1/vocab/mappings?limit=1001", "/v1/vocab/mappings?limit=x"} {
+		if rec := w.do("reader", http.MethodGet, target); rec.Code != http.StatusBadRequest {
+			t.Errorf("%s: got %d, want 400", target, rec.Code)
+		}
+	}
+}

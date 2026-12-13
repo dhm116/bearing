@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"bearing.example/internal/testkit"
+	"bearing.example/pkg/model"
 	"bearing.example/pkg/store"
 	"bearing.example/pkg/vocab"
 )
@@ -33,7 +34,7 @@ func TestSettingsMappingsResolveNamesAndMarkTheSettingsAsAuthor(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := s.mappings(reg)
+	got, err := mappingsOf(s, reg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,7 +100,7 @@ func TestSettingsMappingsRefuseWhatNoTermBacks(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := s.mappings(reg); err == nil || !strings.Contains(err.Error(), tt.want) {
+			if _, err := mappingsOf(s, reg); err == nil || !strings.Contains(err.Error(), tt.want) {
 				t.Errorf("got %v, want an error containing %q", err, tt.want)
 			}
 		})
@@ -202,4 +203,30 @@ func TestAssembleStopsOnABadTemplateOrAnEditedRuleNamingTheRule(t *testing.T) {
 	if !errors.Is(err, store.ErrVocabularyChanged) || !strings.Contains(err.Error(), "team-topic@1") {
 		t.Errorf("got %v, want store.ErrVocabularyChanged naming team-topic@1", err)
 	}
+}
+
+// regNamespaces are the namespaces of reg's terms, as the modules behind reg
+// would name them.
+func regNamespaces(reg *model.Registry) []string {
+	var out []string
+	for _, k := range reg.Kinds() {
+		if ns, _, ok := strings.Cut(string(k), ":"); ok {
+			out = append(out, ns)
+		}
+	}
+	for _, p := range reg.Predicates() {
+		if ns, _, ok := strings.Cut(p.Name, ":"); ok {
+			out = append(out, ns)
+		}
+	}
+	return out
+}
+
+// mappingsOf is s.mappings with the names of reg's namespaces loaded.
+func mappingsOf(s *Settings, reg *model.Registry) ([]vocab.Mapping, error) {
+	names, err := s.names(regNamespaces(reg)...)
+	if err != nil {
+		return nil, err
+	}
+	return s.mappings(reg, names)
 }

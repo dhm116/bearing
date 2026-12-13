@@ -19,7 +19,6 @@ import (
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
 
-	configv1alpha1 "bearing.example/gen/go/bearing/config/v1alpha1"
 	modelv1alpha1 "bearing.example/gen/go/bearing/model/v1alpha1"
 	"bearing.example/pkg/adapter"
 	"bearing.example/pkg/clock"
@@ -114,53 +113,30 @@ func Assemble(ctx context.Context, s *Settings, env Env) (r *Running, err error)
 	if err != nil {
 		return nil, err
 	}
-	names, err := s.names(loadedNamespaces(cfgReg)...)
+	pins, err := s.pins()
 	if err != nil {
 		return nil, err
 	}
-	c, err := s.check(cfgReg, names)
+	var modules []vocab.Module // the operator's, then the adapters' the store takes
+	if mod != nil {
+		modules = append(modules, *mod)
+	}
+	// No names yet: an alias may name an adapter's namespace, which only its
+	// Describe loads. serverConfig checks the matching block with them.
+	c, err := s.check(cfgReg, nil)
 	if err != nil {
 		return nil, err
 	}
-	decls, err := loadDeclarations(s, cfgReg)
+	decls, err := readDeclarations(s)
 	if err != nil {
 		return nil, err
 	}
-	reg, err := extendDeclared(cfgReg, s, decls)
-	if err != nil {
-		return nil, err
-	}
-	mappings, err := s.mappings(reg)
-	if err != nil {
-		return nil, err
-	}
-	active := activeKinds(log, reg, c, decls)
 	if err := checkCommands(s, os.Stat); err != nil {
 		return nil, err
 	}
-	c.sources = slices.DeleteFunc(c.sources, func(src *configv1alpha1.Source) bool {
-		return len(active[src.GetMetadata().GetName()]) == 0 // neither synced nor sent webhooks
-	})
 	plans, err := planSources(s, c, decls, env.Getenv, env.CheckOwner)
 	if err != nil {
 		return nil, err
-	}
-
-	var webhooks []server.WebhookSource
-	for _, p := range plans {
-		if len(p.webhookSecret) > 0 {
-			if p.decl.GetWebhook() == nil {
-				log.Warn("a source has a webhook_secret but its adapter declares no webhook, so it gets no route", "bearing.source", p.name)
-				continue
-			}
-			webhooks = append(webhooks, server.WebhookSource{Name: p.name, Signature: p.decl.GetWebhook(), Secret: p.webhookSecret})
-			if p.every == 0 {
-				log.Warn("a webhook source has no schedule: GitHub does not resend a delivery the server refused, so only a manual sync recovers it", "bearing.source", p.name)
-			}
-		}
-	}
-	if len(webhooks) > 0 && s.Listen.Addr == "" {
-		return nil, errors.New("boot: settings: a source has a webhook_secret, and webhooks arrive on the TCP listener: set listen.addr")
 	}
 	l := listenConfig(s)
 	if s.Listen.Addr != "" {
@@ -178,21 +154,6 @@ func Assemble(ctx context.Context, s *Settings, env Env) (r *Running, err error)
 	st, err := store.Open(ctx, store.Config{URL: s.Store.URL})
 	if err != nil {
 		return nil, fmt.Errorf("boot: open the store: %w", err)
-	}
-	// reg is the booted vocabulary: it decides which kinds are active. read
-	// adds the kinds config dropped, so stored facts of them still resolve.
-	var modules []vocab.Module
-	if mod != nil {
-		modules = append(modules, *mod)
-	}
-	read, err := syncVocabulary(ctx, st, reg, mappings, env.Clock.Now(), modules...)
-	if err != nil {
-		_ = st.Close()
-		return nil, err
-	}
-	if err := giveRegistry(st, read); err != nil {
-		_ = st.Close()
-		return nil, err
 	}
 	procCtx, cancel := context.WithCancel(trace.ContextWithSpanContext(context.WithoutCancel(ctx), trace.SpanContext{})) // no span: adapters outlive server.start
 	var procs []*managed
@@ -225,10 +186,109 @@ func Assemble(ctx context.Context, s *Settings, env Env) (r *Running, err error)
 		}
 		sources = append(sources, server.Source{Name: p.name, Adapter: a, Config: p.config, Interval: p.every})
 	}
-	if err = checkProtocols(ctx, sources, plans); err != nil {
+	// The adapters' modules decide the vocabulary, so every source describes
+	// itself before anything is checked against it.
+	described, err := describeAll(ctx, sources, plans)
+	if err != nil {
 		return nil, err
 	}
-	scfg, err := serverConfig(s, read, active, st, plans, sources, env.Clock)
+	pubs, refused := adapterModules(s, plans, described)
+	var mods []vocab.Module
+	for _, p := range pubs {
+		mods = append(mods, p.module)
+	}
+	checker, ok := st.(interface {
+		CheckModules(context.Context, vocab.Pins, []vocab.Module) []error
+	})
+	if !ok && len(mods) > 0 {
+		return nil, errors.New("boot: the store cannot check adapter modules")
+	}
+	reg := cfgReg
+	var taken []published
+	if ok {
+		for i, e := range checker.CheckModules(ctx, pins, mods) {
+			p := pubs[i]
+			if e == nil {
+				var next *model.Registry
+				if next, e = withModule(reg, p.module); e == nil {
+					reg, taken, modules = next, append(taken, p), append(modules, p.module)
+					continue
+				}
+			}
+			refused[p.module.Adapter] = fmt.Errorf("source %s: %w", strings.Join(p.sources, ", "), e)
+		}
+	}
+	for _, a := range slices.Sorted(maps.Keys(refused)) {
+		log.Error("an adapter's vocabulary module was refused, so its sources do not run", "bearing.adapter", a, "error", refused[a].Error())
+		delete(decls, a)
+	}
+	names, err := s.names(namespacesOf(modules)...)
+	if err != nil {
+		return nil, err
+	}
+	if err = validateDeclarations(s, reg, decls); err != nil {
+		return nil, err
+	}
+	if reg, err = extendDeclared(reg, s, decls); err != nil {
+		return nil, err
+	}
+	mappings, err := s.mappings(reg, names)
+	if err != nil {
+		return nil, err
+	}
+	active := activeKinds(log, reg, c, decls)
+	// A source with no active kinds is neither synced nor sent webhooks.
+	var keptPlans []sourcePlan
+	var keptSources []server.Source
+	srcModules := map[string]vocab.Module{}
+	for i, p := range plans {
+		if len(active[p.name]) == 0 {
+			continue
+		}
+		if err = checkEmits(p.name, described[i].Emits, p.decl); err != nil {
+			return nil, err
+		}
+		for _, t := range taken {
+			if slices.Contains(t.sources, p.name) {
+				m := t.module
+				if v := described[i].Module.GetVersion(); v != "" {
+					m.Version = v // each source is held to the version it published
+				}
+				srcModules[p.name] = m
+			}
+		}
+		keptPlans, keptSources = append(keptPlans, p), append(keptSources, sources[i])
+	}
+	procs, remotes = keepUsed(procs, remotes, keptSources)
+	plans, sources = keptPlans, keptSources
+
+	var webhooks []server.WebhookSource
+	for _, p := range plans {
+		if len(p.webhookSecret) > 0 {
+			if p.decl.GetWebhook() == nil {
+				log.Warn("a source has a webhook_secret but its adapter declares no webhook, so it gets no route", "bearing.source", p.name)
+				continue
+			}
+			webhooks = append(webhooks, server.WebhookSource{Name: p.name, Signature: p.decl.GetWebhook(), Secret: p.webhookSecret})
+			if p.every == 0 {
+				log.Warn("a webhook source has no schedule: GitHub does not resend a delivery the server refused, so only a manual sync recovers it", "bearing.source", p.name)
+			}
+		}
+	}
+	if len(webhooks) > 0 && s.Listen.Addr == "" {
+		return nil, errors.New("boot: settings: a source has a webhook_secret, and webhooks arrive on the TCP listener: set listen.addr")
+	}
+	// reg is the booted vocabulary: it decides which kinds are active. read
+	// adds the kinds config dropped, so stored facts of them still resolve.
+	read, err := syncVocabulary(ctx, st, reg, mappings, env.Clock.Now(), pins, modules...)
+	if err != nil {
+		return nil, err
+	}
+	putSuggestions(ctx, log, st, names, reg, taken, env.Clock.Now())
+	if err = giveRegistry(st, read); err != nil {
+		return nil, err
+	}
+	scfg, err := serverConfig(s, read, names, active, srcModules, st, plans, sources, env.Clock)
 	if err != nil {
 		return nil, err
 	}
@@ -258,19 +318,46 @@ func Assemble(ctx context.Context, s *Settings, env Env) (r *Running, err error)
 	return &Running{ActiveKinds: active, srv: srv, api: api, listen: l, st: st, procs: procs, remotes: remotes, sockets: sockets, cancel: cancel}, nil
 }
 
-// protocolCheckTimeout bounds the Describe that checks an adapter's protocol
-// version at start. A local adapter is launched by that call (through the
+// keepUsed closes the adapters no kept source uses, and returns the rest.
+func keepUsed(procs []*managed, remotes []*adapter.Remote, kept []server.Source) ([]*managed, []*adapter.Remote) {
+	used := map[adapter.Adapter]bool{}
+	for _, src := range kept {
+		used[src.Adapter] = true
+	}
+	var outP []*managed
+	for _, m := range procs {
+		if used[m] {
+			outP = append(outP, m)
+		} else if err := m.Close(); err != nil {
+			logClose(fmt.Errorf("adapter for source %s did not exit cleanly: %w", m.source, err))
+		}
+	}
+	var outR []*adapter.Remote
+	for _, r := range remotes {
+		if used[r] {
+			outR = append(outR, r)
+		} else {
+			r.Close()
+		}
+	}
+	return outP, outR
+}
+
+// protocolCheckTimeout bounds the Describe each adapter answers at start,
+// which also checks its protocol version. A local adapter is launched by that call (through the
 // lazy managed get), so it is longer than adapter.Start's 10 s wait.
 const protocolCheckTimeout = 15 * time.Second
 
-// checkProtocols asks every adapter to Describe itself, in parallel, and
-// stops the start on one built for another protocol version, naming its
-// source (the first in source order if several). Any other failure (a remote
-// adapter not up yet) is left to the first sync, which describes again
-// before anything else and so refuses it then. Local adapters have already
-// answered a Describe when they started at boot, so this reaches the remote
-// ones in effect.
-func checkProtocols(ctx context.Context, sources []server.Source, plans []sourcePlan) error {
+// describeAll asks every adapter to Describe itself, in parallel, and
+// returns what each said, aligned with sources. It stops the start on one
+// built for another protocol version, or whose adapter mapping does not fit
+// it, naming its source (the first in source order if several). Any other
+// failure (a remote adapter not up yet) leaves that source's result empty, so
+// it publishes no module this boot, and is left to the first sync, which
+// describes again before anything else. A local adapter is launched by this
+// call.
+func describeAll(ctx context.Context, sources []server.Source, plans []sourcePlan) ([]adapter.DescribeResult, error) {
+	out := make([]adapter.DescribeResult, len(sources))
 	errs := make([]error, len(sources))
 	var wg sync.WaitGroup
 	for i, src := range sources {
@@ -283,19 +370,18 @@ func checkProtocols(ctx context.Context, sources []server.Source, plans []source
 			if errors.Is(err, adapter.ErrProtocolMismatch) {
 				errs[i] = fmt.Errorf("boot: source %s: %w", src.Name, err)
 			} else if err == nil {
-				if errs[i] = checkEmits(src.Name, d.Emits, plans[i].decl); errs[i] == nil {
-					errs[i] = checkTakesMapping(src.Name, plans[i], d)
-				}
+				out[i] = d
+				errs[i] = checkTakesMapping(src.Name, plans[i], d)
 			}
 		}()
 	}
 	wg.Wait()
 	for _, err := range errs {
 		if err != nil {
-			return err
+			return nil, err
 		}
 	}
-	return nil
+	return out, nil
 }
 
 // checkEmits refuses an adapter that says it emits a kind its declaration
@@ -328,12 +414,12 @@ func checkTakesMapping(source string, p sourcePlan, d adapter.DescribeResult) er
 	return nil
 }
 
-// syncVocabulary writes the booted vocabulary to the store's term table, and
-// the settings' mappings to its mapping table, in a span, and returns the
-// registry to read with. A store that keeps no term table returns reg. A
-// vocabulary or mapping the stored one forbids stops the start with the
-// store's message.
-func syncVocabulary(ctx context.Context, st store.Store, reg *model.Registry, mappings []vocab.Mapping, now time.Time, modules ...vocab.Module) (*model.Registry, error) {
+// syncVocabulary writes the booted vocabulary to the store's term and
+// prefix tables, and the settings' mappings to its mapping table, in a span,
+// and returns the registry to read with. A store that keeps no term table
+// returns reg. A vocabulary or mapping the stored one forbids stops the start
+// with the store's message.
+func syncVocabulary(ctx context.Context, st store.Store, reg *model.Registry, mappings []vocab.Mapping, now time.Time, pins vocab.Pins, modules ...vocab.Module) (*model.Registry, error) {
 	ctx, span := tracer.Start(ctx, "boot.sync_vocabulary")
 	defer span.End()
 	fail := func(err error) (*model.Registry, error) {
@@ -346,10 +432,10 @@ func syncVocabulary(ctx context.Context, st store.Store, reg *model.Registry, ma
 	}
 	read := reg
 	if v, ok := st.(interface {
-		SyncVocabulary(context.Context, *model.Registry, time.Time, ...vocab.Module) (*model.Registry, error)
+		SyncVocabulary(context.Context, *model.Registry, time.Time, vocab.Pins, ...vocab.Module) (*model.Registry, error)
 	}); ok {
 		var err error
-		if read, err = v.SyncVocabulary(ctx, reg, now, modules...); err != nil {
+		if read, err = v.SyncVocabulary(ctx, reg, now, pins, modules...); err != nil {
 			return fail(err)
 		}
 	}
@@ -363,6 +449,32 @@ func syncVocabulary(ctx context.Context, st store.Store, reg *model.Registry, ma
 		}
 	}
 	return read, nil
+}
+
+// putSuggestions stores what each adapter suggests, proposed (ADR 13). A
+// refusal costs only that adapter's suggestions: it is logged, naming the
+// adapter and its sources, and Bearing boots on.
+func putSuggestions(ctx context.Context, log *slog.Logger, st store.Store, names *vocab.Names, reg *model.Registry, pubs []published, now time.Time) {
+	put, ok := st.(interface {
+		PutSuggestions(context.Context, string, []vocab.Mapping, time.Time) error
+	})
+	for _, p := range pubs {
+		if len(p.suggestions) == 0 {
+			continue
+		}
+		ms, err := suggestionsOf(names, reg, p)
+		switch {
+		case err != nil:
+		case !ok:
+			err = errors.New("the store keeps no mappings")
+		default:
+			err = put.PutSuggestions(ctx, p.module.Adapter, ms, now)
+		}
+		if err != nil {
+			log.Error("an adapter's suggestions were refused; Bearing runs without them", "bearing.adapter", p.module.Adapter,
+				"bearing.source", strings.Join(p.sources, ", "), "error", err.Error())
+		}
+	}
 }
 
 // giveRegistry hands the vocabulary to the store. A store that cannot take
@@ -596,8 +708,9 @@ func sortedKeys(m map[string]string) []string {
 	return slices.Sorted(maps.Keys(m))
 }
 
-// loadDeclarations reads and validates each adapter's declaration.
-func loadDeclarations(s *Settings, reg *model.Registry) (map[string]*modelv1alpha1.AdapterDeclaration, error) {
+// readDeclarations reads each adapter's declaration; validateDeclarations
+// checks them once the adapters' modules are in the vocabulary.
+func readDeclarations(s *Settings) (map[string]*modelv1alpha1.AdapterDeclaration, error) {
 	decls := map[string]*modelv1alpha1.AdapterDeclaration{}
 	for i := range s.Adapters {
 		a := &s.Adapters[i]
@@ -609,15 +722,24 @@ func loadDeclarations(s *Settings, reg *model.Registry) (map[string]*modelv1alph
 		if err := model.DecodeJSON(b, d); err != nil {
 			return nil, fmt.Errorf("boot: settings: adapters[%d].declaration: %w", i, err)
 		}
-		if err := model.ValidateDeclaration(reg, d); err != nil {
-			return nil, fmt.Errorf("boot: settings: adapters[%d].declaration: %w", i, err)
-		}
 		if d.GetName() != a.Name {
 			return nil, fmt.Errorf("boot: settings: adapters[%d]: the declaration is for %q, not %q", i, d.GetName(), a.Name)
 		}
 		decls[a.Name] = d
 	}
 	return decls, nil
+}
+
+// validateDeclarations checks each declaration in decls against reg.
+func validateDeclarations(s *Settings, reg *model.Registry, decls map[string]*modelv1alpha1.AdapterDeclaration) error {
+	for i := range s.Adapters {
+		if d, ok := decls[s.Adapters[i].Name]; ok {
+			if err := model.ValidateDeclaration(reg, d); err != nil {
+				return fmt.Errorf("boot: settings: adapters[%d].declaration: %w", i, err)
+			}
+		}
+	}
+	return nil
 }
 
 // checkCommands refuses an adapter command that is not an installed
@@ -725,19 +847,16 @@ func loopbackAddr(addr string) bool {
 // serverConfig is the server's configuration from the settings: what each
 // source's declaration and the operator's authority overrides allow, and
 // matching, with the defaults when the settings have no matching block.
-func serverConfig(s *Settings, reg *model.Registry, active map[string][]model.Kind, st store.Store, plans []sourcePlan, sources []server.Source, clk clock.Clock) (server.Config, error) {
+func serverConfig(s *Settings, reg *model.Registry, names *vocab.Names, active map[string][]model.Kind, modules map[string]vocab.Module, st store.Store, plans []sourcePlan, sources []server.Source, clk clock.Clock) (server.Config, error) {
 	authorities := map[string]func(model.Key) bool{}
 	for _, p := range plans {
 		authorities[p.name] = authority(model.LinkAuthority(p.decl), s.Authority[p.name])
 	}
 	cfg := server.Config{
-		Log: st.Events(), Applier: server.StoreApplier{Store: st.Graph(), Registry: reg, Authority: authorities, Active: active},
+		Log:     st.Events(),
+		Applier: server.StoreApplier{Store: st.Graph(), Registry: reg, Authority: authorities, Active: active, Modules: modules},
 		Links:   st.Graph(),
 		Sources: sources, Clock: clk, Registry: reg, Active: active,
-	}
-	names, err := s.names(loadedNamespaces(reg)...)
-	if err != nil {
-		return cfg, err
 	}
 	matchCfg, err := s.Matching.config(reg, names)
 	if err != nil {

@@ -84,7 +84,11 @@ func (s *Store) decideMapping(ctx context.Context, tx *sql.Tx, d graph.MappingDe
 		}
 		fallthrough
 	case graph.MappingReject:
-		if err := endMapping(ctx, tx, m.Mapping, at); err != nil {
+		end := endMapping
+		if m.Proposed {
+			end = closeProposed // an accepted version beside it stays in force
+		}
+		if err := end(ctx, tx, m.Mapping, at); err != nil {
 			return err
 		}
 	default:

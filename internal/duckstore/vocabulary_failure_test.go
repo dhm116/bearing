@@ -53,7 +53,7 @@ func TestSyncVocabularyReportsAFailingStepAndReturnsNoRegistry(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			read, err := s.SyncVocabulary(t.Context(), nil, at(1))
+			read, err := s.SyncVocabulary(t.Context(), nil, at(1), nil)
 			if err == nil || read != nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("got %v, %v, want a nil registry and an error containing %q", read, err, tc.want)
 			}
@@ -65,7 +65,7 @@ func TestSyncVocabularyNilRegistryReadsAsCoreAndRetiresEveryDroppedKind(t *testi
 	t.Parallel()
 	s := newStore(t, Config{})
 	syncOK(t, s, withKinds(t, []model.KindDef{svc, api, unit}), 1)
-	read, err := s.SyncVocabulary(t.Context(), nil, at(2))
+	read, err := s.SyncVocabulary(t.Context(), nil, at(2), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

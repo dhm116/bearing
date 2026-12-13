@@ -116,10 +116,10 @@ func TestStoreApplierDropsAnObservationOfARetiredKind(t *testing.T) {
 		t.Fatal(err)
 	}
 	d := newDuck(t, time.Now)
-	if _, err := d.SyncVocabulary(t.Context(), booted, time.Now(), testkit.ModulesOf(booted)...); err != nil {
+	if _, err := d.SyncVocabulary(t.Context(), booted, time.Now(), nil, testkit.ModulesOf(booted)...); err != nil {
 		t.Fatal(err)
 	}
-	read, err := d.SyncVocabulary(t.Context(), model.Core(), time.Now(), testkit.ModulesOf(model.Core())...) // reboot without the kind
+	read, err := d.SyncVocabulary(t.Context(), model.Core(), time.Now(), nil, testkit.ModulesOf(model.Core())...) // reboot without the kind
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -154,10 +154,10 @@ func TestStoreApplierDropsAPageOfAnUnconfiguredSource(t *testing.T) {
 		t.Fatal(err)
 	}
 	d := newDuck(t, time.Now)
-	if _, err := d.SyncVocabulary(t.Context(), booted, time.Now(), testkit.ModulesOf(booted)...); err != nil {
+	if _, err := d.SyncVocabulary(t.Context(), booted, time.Now(), nil, testkit.ModulesOf(booted)...); err != nil {
 		t.Fatal(err)
 	}
-	read, err := d.SyncVocabulary(t.Context(), model.Core(), time.Now(), testkit.ModulesOf(model.Core())...)
+	read, err := d.SyncVocabulary(t.Context(), model.Core(), time.Now(), nil, testkit.ModulesOf(model.Core())...)
 	if err != nil {
 		t.Fatal(err)
 	}

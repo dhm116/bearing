@@ -2,9 +2,9 @@ package openapi
 
 import (
 	"slices"
+	"strings"
 
 	adapterv1alpha1 "bearing.example/gen/go/bearing/adapter/v1alpha1"
-	configv1alpha1 "bearing.example/gen/go/bearing/config/v1alpha1"
 	modelv1alpha1 "bearing.example/gen/go/bearing/model/v1alpha1"
 )
 
@@ -60,7 +60,37 @@ func (a *Adapter) Module() *adapterv1alpha1.VocabularyModule {
 }
 
 // Suggestions returns the ADR 13 mappings the adapter mapping proposes, which
-// reach the operator as proposed mappings.
-func (a *Adapter) Suggestions() []*configv1alpha1.Suggestion {
-	return slices.Clone(a.m.pb.GetSpec().GetSuggestions())
+// reach the operator as proposed mappings. Each is named for its term,
+// predicate and object at version 1, so changing one in the adapter mapping
+// proposes a new mapping rather than editing a stored version.
+func (a *Adapter) Suggestions() []*adapterv1alpha1.MappingSuggestion {
+	var out []*adapterv1alpha1.MappingSuggestion
+	for _, sg := range a.m.pb.GetSpec().GetSuggestions() {
+		pred := strings.ToLower(strings.TrimPrefix(sg.GetPredicate().String(), "MAPPING_PREDICATE_"))
+		out = append(out, &adapterv1alpha1.MappingSuggestion{
+			Id: suggestionID(sg.GetTerm() + "-" + pred + "-" + sg.GetObject()), Version: 1,
+			Subject: a.m.ns + ":" + sg.GetTerm(), Predicate: pred, Object: sg.GetObject(),
+			Justification: "suggested by the adapter mapping " + a.m.pb.GetMetadata().GetName(),
+		})
+	}
+	return out
+}
+
+// suggestionID is s as a mapping id: lower case, with each run of other
+// characters one "-", at most 63 bytes.
+func suggestionID(s string) string {
+	var b strings.Builder
+	dash := false
+	for _, r := range strings.ToLower(s) {
+		ok := r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '_'
+		switch {
+		case ok:
+			b.WriteRune(r)
+			dash = false
+		case !dash && b.Len() > 0:
+			b.WriteByte('-')
+			dash = true
+		}
+	}
+	return strings.TrimRight(b.String()[:min(b.Len(), 63)], "-")
 }

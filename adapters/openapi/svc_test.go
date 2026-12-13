@@ -231,7 +231,7 @@ func TestNoCoreTermIsEmittedAndViewsMergeIntoOneKind(t *testing.T) {
 	}
 }
 
-func TestModuleIsBuiltFromTheMappingInItsOwnNamespace(t *testing.T) {
+func TestDescribePublishesTheModuleBuiltFromTheMappingAndItsSuggestions(t *testing.T) {
 	t.Parallel()
 	const ns = "io.test.module"
 	a, _, _ := svcRig(t, ns, svcHandler)
@@ -265,12 +265,16 @@ func TestModuleIsBuiltFromTheMappingInItsOwnNamespace(t *testing.T) {
 	if o := got["owner"]; len(o.GetRange()) != 1 || o.GetRange()[0] != ns+":Team" || o.GetDomain()[0] != ns+":Service" {
 		t.Errorf("owner = %v, want Service to Team in full names", o)
 	}
-	if s := a.Suggestions(); len(s) != 1 || s[0].GetTerm() != "Service" || s[0].GetObject() != "Component" {
-		t.Errorf("suggestions = %v, want Service broader Component", s)
-	}
 	d, err := a.Describe(t.Context())
 	if err != nil || len(d.Emits) != 2 || string(d.Emits[0]) != ns+":Team" {
 		t.Errorf("Describe = %+v, %v; want the two kinds in full names", d, err)
+	}
+	if !proto.Equal(d.Module, mod) {
+		t.Errorf("Describe published module %v, want Module()'s %v", d.Module, mod)
+	}
+	if s := d.Suggestions; len(s) != 1 || s[0].GetSubject() != ns+":Service" || s[0].GetPredicate() != "broader" || s[0].GetObject() != "Component" ||
+		s[0].GetId() != "service-broader-component" || s[0].GetVersion() != 1 {
+		t.Errorf("Describe suggestions = %v, want service-broader-component@1: Service broader Component", s)
 	}
 }
 

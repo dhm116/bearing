@@ -27,6 +27,8 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"bearing.example/adapters/github"
+	adapterv1alpha1 "bearing.example/gen/go/bearing/adapter/v1alpha1"
+	modelv1alpha1 "bearing.example/gen/go/bearing/model/v1alpha1"
 	_ "bearing.example/internal/duckstore" // registers the mem scheme
 	"bearing.example/internal/testkit"
 	"bearing.example/pkg/adapter"
@@ -35,11 +37,13 @@ import (
 )
 
 const (
-	stubEnv     = "BOOT_STUB"       // set in a child: serve the stub adapter
-	stubMarkEnv = "BOOT_STUB_MARK"  // the file the stub writes when it is synced
-	githubEnv   = "BOOT_GITHUB"     // set in a child: serve the real GitHub adapter
-	protoEnv    = "BOOT_PROTO"      // set in a child: answer Describe with this protocol version
-	takesEnv    = "BOOT_STUB_TAKES" // set in a child: Describe says the adapter takes an adapter mapping
+	stubEnv     = "BOOT_STUB"        // set in a child: serve the stub adapter
+	stubMarkEnv = "BOOT_STUB_MARK"   // the file the stub writes when it is synced
+	githubEnv   = "BOOT_GITHUB"      // set in a child: serve the real GitHub adapter
+	protoEnv    = "BOOT_PROTO"       // set in a child: answer Describe with this protocol version
+	takesEnv    = "BOOT_STUB_TAKES"  // set in a child: Describe says the adapter takes an adapter mapping
+	moduleEnv   = "BOOT_STUB_MODULE" // set in a child: Describe publishes a module in this namespace
+	bareEnv     = "BOOT_STUB_BARE"   // set in a child: the module has no terms and no suggestions
 )
 
 // stubAdapter reports the environment it was started with as its name and its
@@ -48,7 +52,24 @@ type stubAdapter struct{}
 
 func (stubAdapter) Describe(context.Context) (adapter.DescribeResult, error) {
 	dir, _ := os.Getwd()
-	return adapter.DescribeResult{Name: strings.Join(os.Environ(), "\n"), Version: dir, Webhooks: true, TakesAdapterMapping: os.Getenv(takesEnv) != ""}, nil
+	d := adapter.DescribeResult{Name: strings.Join(os.Environ(), "\n"), Version: dir, Webhooks: true, TakesAdapterMapping: os.Getenv(takesEnv) != ""}
+	if ns := os.Getenv(moduleEnv); ns != "" {
+		d.Module, d.Suggestions = stubModule(ns)
+		if os.Getenv(bareEnv) != "" {
+			d.Module.Terms, d.Suggestions = nil, nil
+		}
+	}
+	return d, nil
+}
+
+// stubModule is the module the stub publishes in ns: a kind, Thing, and the
+// suggestion that it is a Component.
+func stubModule(ns string) (*adapterv1alpha1.VocabularyModule, []*adapterv1alpha1.MappingSuggestion) {
+	return &adapterv1alpha1.VocabularyModule{Namespace: ns, Version: "0.1.0", Terms: []*adapterv1alpha1.VocabularyTerm{
+		{Name: "Thing", Type: modelv1alpha1.TermType_TERM_TYPE_KIND},
+	}}, []*adapterv1alpha1.MappingSuggestion{
+		{Id: "thing-is-component", Version: 1, Subject: ns + ":Thing", Predicate: "broader", Object: "Component", Justification: "a Thing runs"},
+	}
 }
 
 func (stubAdapter) Sync(context.Context, adapter.SyncParams) (adapter.SyncResult, error) {
@@ -124,7 +145,7 @@ func newWorld(t *testing.T, mod func(*Settings)) *world {
 		Store:    StoreSettings{URL: "mem://"},
 		Listen:   ListenSettings{Socket: w.socket, Addr: w.addr, InsecureAPIPlaintext: true},
 		Auth:     AuthSettings{TokenEnv: "BEARING_API_TOKEN"}, //nolint:gosec // G101: the name of a variable, not a credential
-		Adapters: []AdapterSettings{{Name: "github", Command: exe, Declaration: declFile, Env: []string{stubEnv, stubMarkEnv, "HTTPS_PROXY"}}},
+		Adapters: []AdapterSettings{{Name: "github", Command: exe, Declaration: declFile, Env: []string{stubEnv, stubMarkEnv, moduleEnv, bareEnv, "HTTPS_PROXY"}}},
 		Sources:  []json.RawMessage{json.RawMessage(src)},
 	}
 	if mod != nil {
@@ -526,7 +547,7 @@ func TestServerConfigCarriesTheAuthorityOverridesAndTheMatchingBlock(t *testing.
 			if err != nil {
 				t.Fatal(err)
 			}
-			decls, err := loadDeclarations(w.settings, model.Core())
+			decls, err := readDeclarations(w.settings)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -539,7 +560,7 @@ func TestServerConfigCarriesTheAuthorityOverridesAndTheMatchingBlock(t *testing.
 				t.Fatal(err)
 			}
 			t.Cleanup(func() { _ = st.Close() })
-			cfg, err := serverConfig(w.settings, model.Core(), nil, st, plans, nil, nil)
+			cfg, err := serverConfig(w.settings, model.Core(), names, nil, nil, st, plans, nil, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -741,7 +762,7 @@ func TestBadMatchingSettingsAreRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	if _, err := serverConfig(s, model.Core(), nil, st, nil, nil, nil); err == nil || !strings.Contains(err.Error(), "matching") {
+	if _, err := serverConfig(s, model.Core(), nil, nil, nil, st, nil, nil, nil); err == nil || !strings.Contains(err.Error(), "matching") {
 		t.Errorf("serverConfig: got %v, want a refusal naming matching", err)
 	}
 }

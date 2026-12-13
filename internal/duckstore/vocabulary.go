@@ -45,11 +45,13 @@ const (
 // booted reg. Call it before the first Ingest and pass the
 // result to SetRegistry.
 //
-// It also records each of modules (the operator's, and later the adapters')
-// in the prefix table, with where it came from and the checks that passed, and
-// refuses a namespace another owner already holds. It refuses a term whose
-// namespace has no prefix row, so every term can say where it came from.
-func (s *Store) SyncVocabulary(ctx context.Context, reg *model.Registry, now time.Time, modules ...vocab.Module) (*model.Registry, error) {
+// It also records each of modules (the operator's, and the adapters') in
+// the prefix table, with where it came from and the checks that passed, and
+// refuses a namespace another owner already holds: an adapter module must
+// pass CheckModules under pins, which boot calls first to drop the modules it
+// refuses. It refuses a term whose namespace has no prefix row, so every term
+// can say where it came from.
+func (s *Store) SyncVocabulary(ctx context.Context, reg *model.Registry, now time.Time, pins vocab.Pins, modules ...vocab.Module) (*model.Registry, error) {
 	if reg == nil {
 		reg = model.Core()
 	}
@@ -60,7 +62,7 @@ func (s *Store) SyncVocabulary(ctx context.Context, reg *model.Registry, now tim
 	}
 	var read *model.Registry
 	err := s.vocabTx(ctx, false, nil, func(tx *sql.Tx) (*model.Registry, error) {
-		if err := syncPrefixes(ctx, tx, modules); err != nil {
+		if err := syncPrefixes(ctx, tx, pins, modules); err != nil {
 			return nil, err
 		}
 		retired, err := syncKinds(ctx, tx, reg, now, mods)
@@ -83,34 +85,54 @@ func (s *Store) SyncVocabulary(ctx context.Context, reg *model.Registry, now tim
 	return read, nil
 }
 
+// The prefix owners of the modules no adapter publishes. An adapter's is
+// adapterOwner of its name, which can never be one of these.
+const (
+	ownerCore     = "core"
+	ownerOperator = "operator"
+)
+
+// adapterOwner is the prefix owner of the namespace adapter publishes.
+func adapterOwner(adapter string) string { return "adapter/" + adapter }
+
 // syncPrefixes records the core module this build carries, then each of
 // modules. A build with no commit (go test, go run) records no check for the
 // core. A namespace a different owner holds is refused: a module's namespace
-// is its owner's for good.
-func syncPrefixes(ctx context.Context, tx *sql.Tx, modules []vocab.Module) error {
-	if err := putPrefix(ctx, tx, "core", vocab.Core()); err != nil {
+// is its owner's for good, unless pins hand an adapter's to another adapter.
+func syncPrefixes(ctx context.Context, tx *sql.Tx, pins vocab.Pins, modules []vocab.Module) error {
+	if err := putPrefix(ctx, tx, ownerCore, vocab.Core()); err != nil {
 		return err
 	}
+	claimed := map[string]string{}
 	for _, m := range modules {
-		if err := putPrefix(ctx, tx, "operator", m); err != nil {
+		owner := ownerOperator
+		if m.Adapter != "" {
+			if err := claimModule(ctx, tx, pins, claimed, m); err != nil {
+				return fmt.Errorf("%w: %w", store.ErrVocabularyChanged, err)
+			}
+			owner = adapterOwner(m.Adapter)
+		}
+		if err := putPrefix(ctx, tx, owner, m); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
+// putPrefix writes m's prefix row for owner. Only one adapter's namespace may
+// pass to another adapter, and only after claimModule allowed it.
 func putPrefix(ctx context.Context, tx *sql.Tx, owner string, m vocab.Module) error {
 	var held string
 	switch err := tx.QueryRowContext(ctx, `SELECT owner FROM prefix WHERE namespace = ?`, m.Namespace).Scan(&held); {
 	case errors.Is(err, sql.ErrNoRows):
 	case err != nil:
 		return fmt.Errorf("prefix %s: %w", m.Namespace, err)
-	case held != owner:
+	case held != owner && (!isAdapterOwner(held) || !isAdapterOwner(owner)):
 		return fmt.Errorf("prefix %s: %w: it belongs to the %s module, not the %s module", m.Namespace, store.ErrVocabularyChanged, held, owner)
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO prefix (namespace, owner, version, repo, path, commit_sha, sha256, verified_by)
 		VALUES (?, ?, ?, nullif(?, ''), nullif(?, ''), nullif(?, ''), nullif(?, ''), nullif(?, ''))
-		ON CONFLICT (namespace) DO UPDATE SET version = excluded.version, repo = excluded.repo, path = excluded.path,
+		ON CONFLICT (namespace) DO UPDATE SET owner = excluded.owner, version = excluded.version, repo = excluded.repo, path = excluded.path,
 			commit_sha = excluded.commit_sha, sha256 = excluded.sha256, verified_by = excluded.verified_by`,
 		m.Namespace, owner, m.Version, m.Source.Repo, m.Source.Path, m.Source.Commit, m.Source.SHA256, m.Source.VerifiedBy); err != nil {
 		return fmt.Errorf("prefix %s: %w", m.Namespace, err)

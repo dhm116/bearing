@@ -206,7 +206,7 @@ func TestHalfLifeKeysResolveThroughNames(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	names, err := s.names(loadedNamespaces(reg)...)
+	names, err := s.names(regNamespaces(reg)...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -331,7 +331,7 @@ func TestSettingsMappingNamesInAnUnknownNamespaceAreRefusedNamingTheField(t *tes
 	} {
 		s := &Settings{}
 		tc.edit(s)
-		if _, err := s.mappings(reg); err == nil || !strings.Contains(err.Error(), tc.want) {
+		if _, err := mappingsOf(s, reg); err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%s: got %v, want %q", name, err, tc.want)
 		}
 	}

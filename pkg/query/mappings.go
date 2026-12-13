@@ -49,13 +49,23 @@ type MappingChange struct {
 	Reason string `json:"reason"`
 }
 
+// MaxMappingsLimit bounds Mappings; zero asks for it.
+const MaxMappingsLimit = 1000
+
 // Mappings returns the open mappings with status (asserted or proposed;
-// empty for both), by id: what `bearing vocab review` lists.
-func (q *Querier) Mappings(ctx context.Context, status string) ([]Mapping, error) {
+// empty for both), by id, at most limit (1 to MaxMappingsLimit; zero means
+// the most): what `bearing vocab review` lists.
+func (q *Querier) Mappings(ctx context.Context, status string, limit int) ([]Mapping, error) {
 	if status != "" && status != string(graph.Asserted) && status != string(graph.Proposed) {
 		return nil, fmt.Errorf("%w: status must be asserted or proposed", ErrInvalidRequest)
 	}
-	rows, err := q.Graph.Mappings(ctx, graph.MappingFilter{Status: graph.Status(status)})
+	if limit < 0 || limit > MaxMappingsLimit {
+		return nil, fmt.Errorf("%w: limit must be from 1 to %d", ErrInvalidRequest, MaxMappingsLimit)
+	}
+	if limit == 0 {
+		limit = MaxMappingsLimit
+	}
+	rows, err := q.Graph.Mappings(ctx, graph.MappingFilter{Status: graph.Status(status), Limit: limit})
 	if err != nil {
 		return nil, fmt.Errorf("mappings: %w", err)
 	}

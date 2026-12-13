@@ -18,6 +18,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -147,11 +148,7 @@ const settingsAuthor = vocab.SettingsAuthor
 
 // mappings checks the settings' mappings and rules against reg, the booted
 // vocabulary, and returns them with stored names.
-func (s *Settings) mappings(reg *model.Registry) ([]vocab.Mapping, error) {
-	names, err := s.names(loadedNamespaces(reg)...)
-	if err != nil {
-		return nil, fmt.Errorf("boot: settings: mappings: %w", err)
-	}
+func (s *Settings) mappings(reg *model.Registry, names *vocab.Names) ([]vocab.Mapping, error) {
 	ids := map[string]bool{}
 	var out []vocab.Mapping
 	add := func(where string, m vocab.Mapping) error {
@@ -596,6 +593,27 @@ func (s *Settings) pins() (vocab.Pins, error) {
 // names builds the names config may write: the namespaces loaded, the pinned
 // ones (an adapter will publish them), and the operator's aliases.
 func (s *Settings) names(loaded ...string) (*vocab.Names, error) {
+	return s.namesWith(s.Vocabulary.Aliases, loaded)
+}
+
+// namesBeforeAdapters is names before the adapters have described
+// themselves: an alias of a namespace not loaded yet is left out, since an
+// adapter's module may load it. names checks it once they have.
+func (s *Settings) namesBeforeAdapters(loaded ...string) (*vocab.Names, error) {
+	pins, err := s.pins()
+	if err != nil {
+		return nil, err
+	}
+	aliases := map[string]string{}
+	for a, ns := range s.Vocabulary.Aliases {
+		if slices.Contains(loaded, ns) || pins[ns] != "" {
+			aliases[a] = ns
+		}
+	}
+	return s.namesWith(aliases, loaded)
+}
+
+func (s *Settings) namesWith(aliases map[string]string, loaded []string) (*vocab.Names, error) {
 	pins, err := s.pins()
 	if err != nil {
 		return nil, err
@@ -603,25 +621,19 @@ func (s *Settings) names(loaded ...string) (*vocab.Names, error) {
 	for ns := range pins {
 		loaded = append(loaded, ns)
 	}
-	names, err := vocab.NewNames(loaded, s.Vocabulary.Aliases)
+	names, err := vocab.NewNames(loaded, aliases)
 	if err != nil {
 		return nil, fmt.Errorf("boot: settings: vocabulary: %w", err)
 	}
 	return names, nil
 }
 
-// loadedNamespaces are the non-core namespaces reg's kinds and predicates use.
-func loadedNamespaces(reg *model.Registry) []string {
-	var out []string
-	for _, k := range reg.Kinds() {
-		if ns, _, ok := strings.Cut(string(k), ":"); ok {
-			out = append(out, ns)
-		}
-	}
-	for _, p := range reg.Predicates() {
-		if ns, _, ok := strings.Cut(p.Name, ":"); ok {
-			out = append(out, ns)
-		}
+// namespacesOf are the namespaces of the loaded modules, which names config
+// may write (ADR 13).
+func namespacesOf(modules []vocab.Module) []string {
+	out := make([]string, len(modules))
+	for i, m := range modules {
+		out[i] = m.Namespace
 	}
 	return out
 }
@@ -637,7 +649,7 @@ func (s *Settings) Registry(mod *vocab.Module) (*model.Registry, error) {
 	if mod != nil {
 		loaded = append(loaded, mod.Namespace)
 	}
-	names, err := s.names(loaded...)
+	names, err := s.namesBeforeAdapters(loaded...)
 	if err != nil {
 		return nil, err
 	}
