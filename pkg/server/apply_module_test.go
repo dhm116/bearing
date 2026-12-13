@@ -19,7 +19,7 @@ import (
 func TestApplyRefusesWhatIsOutsideTheSourcesModule(t *testing.T) {
 	t.Parallel()
 	const thing = "com.example:Thing"
-	reg, err := model.Core().Extend([]model.KindDef{{Name: thing}, {Name: "com.other:Thing"}}, []model.Predicate{{
+	reg, err := model.Core().Extend([]model.KindDef{{Name: thing}, {Name: "com.other:Thing"}, {Name: "com.acme:Service"}, {Name: "com.idle:Thing"}}, []model.Predicate{{
 		Name: "com.example:size", Type: modelv1alpha1.ValueType_VALUE_TYPE_STRING,
 		Cardinality: modelv1alpha1.Cardinality_CARDINALITY_ONE, Conflict: modelv1alpha1.ConflictPolicy_CONFLICT_POLICY_NONE,
 	}})
@@ -31,7 +31,9 @@ func TestApplyRefusesWhatIsOutsideTheSourcesModule(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = d.Close() })
-	a := StoreApplier{Store: d, Registry: reg, Modules: map[string]vocab.Module{testSource: {Namespace: "com.example", Version: "0.2.0"}}}
+	// com.idle:Thing is the stored kind of an adapter whose module is idle this
+	// boot (refused or absent): no source lists it.
+	a := StoreApplier{Store: d, Registry: reg, Modules: map[string]vocab.Module{testSource: {Namespace: "com.example", Version: "0.2.0"}}, Operator: "com.acme"}
 	obs := func(kind, version string, attrs map[string]*structpb.Value, rels ...*modelv1alpha1.Relation) []*eventv1alpha1.Observation {
 		o := validObservation(t)
 		o.ModuleVersion = version
@@ -40,6 +42,12 @@ func TestApplyRefusesWhatIsOutsideTheSourcesModule(t *testing.T) {
 		return []*eventv1alpha1.Observation{o}
 	}
 	owner := &modelv1alpha1.Relation{Type: "owned_by", End: &modelv1alpha1.Relation_To{To: "github:team/acme/payments"}}
+	qualified := func(q string) *modelv1alpha1.Relation {
+		return &modelv1alpha1.Relation{
+			Type: "owned_by", End: &modelv1alpha1.Relation_To{To: "github:team/acme/payments"},
+			Attributes: map[string]*structpb.Value{q: structpb.NewStringValue("x")},
+		}
+	}
 	size := map[string]*structpb.Value{"com.example:size": structpb.NewStringValue("l")}
 	for _, tt := range []struct {
 		name   string
@@ -54,7 +62,12 @@ func TestApplyRefusesWhatIsOutsideTheSourcesModule(t *testing.T) {
 		{"a core kind", testSource, obs("Team", "0.2.0", nil), false},
 		{"a core relation", testSource, obs(thing, "0.2.0", nil, owner), false},
 		{"a module-less source naming an adapter's namespace", "other", obs(thing, "", nil), false},
-		{"a module-less source naming core and other terms", "other", obs("com.other:Thing", "", nil), true},
+		{"a module-less source naming an idle module's namespace", "other", obs("com.idle:Thing", "", nil), false},
+		{"a module-less source naming another namespace", "other", obs("com.other:Thing", "", nil), false},
+		{"a module-less source naming an unregistered operator name", "other", obs("com.acme:Service", "", map[string]*structpb.Value{"com.acme:nothing": structpb.NewStringValue("x")}), false},
+		{"a module-less source naming core and operator terms", "other", obs("com.acme:Service", "", nil, qualified("role")), true},
+		{"a module-less source qualifying in the operator's namespace", "other", obs("Team", "", nil, qualified("com.acme:role")), true},
+		{"a module-less source qualifying in another namespace", "other", obs("Team", "", nil, qualified("com.example:role")), false},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			err := a.Apply(t.Context(), tt.source, tt.page, Completion{})

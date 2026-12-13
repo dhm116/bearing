@@ -226,6 +226,9 @@ func ModuleOf(name string, pb *adapterv1alpha1.VocabularyModule) (vocab.Module, 
 	m := vocab.Module{Namespace: pb.GetNamespace(), Version: pb.GetVersion(), Adapter: name}
 	if src := pb.GetSource(); src != nil {
 		m.Source = vocab.Source{Repo: src.GetRepo(), Path: src.GetPath(), Commit: src.GetCommit(), SHA256: src.GetSha256()}
+		if m.Source != (vocab.Source{}) {
+			m.Source.VerifiedBy = vocab.SelfReported // nothing checked it
+		}
 	}
 	for _, t := range pb.GetTerms() {
 		m.Terms = append(m.Terms, vocab.Term{

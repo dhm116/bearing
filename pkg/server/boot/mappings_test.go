@@ -228,5 +228,6 @@ func mappingsOf(s *Settings, reg *model.Registry) ([]vocab.Mapping, error) {
 	if err != nil {
 		return nil, err
 	}
-	return s.mappings(reg, names)
+	ms, _, err := s.mappings(reg, names, nil)
+	return ms, err
 }

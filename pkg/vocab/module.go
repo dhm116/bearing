@@ -7,25 +7,41 @@ import (
 	modelv1alpha1 "bearing.example/gen/go/bearing/model/v1alpha1"
 )
 
-// maxModuleTerms bounds an adapter module, as maxOperatorTerms does the
-// operator's.
-const maxModuleTerms = 5000
+// Bounds on an adapter module, as on the operator's, so a mistaken or hostile
+// Describe cannot exhaust memory or flood a log.
+const (
+	// MaxModuleTerms bounds a module's terms, and an adapter's suggestions.
+	MaxModuleTerms   = 5000
+	maxNamespace     = 253 // a DNS name's length
+	maxTermName      = 64
+	maxDomainEntries = 64
+)
+
+// SelfReported is the check an adapter module's source records: none ran,
+// so the repo and commit are only what the adapter says.
+const SelfReported = "self-reported"
 
 // Check refuses a module an adapter sent that cannot be stored as it is: a
+// source of the wrong shape (as an operator pin's, without its file); a
 // namespace that is not a reverse domain, or is the core's or ends in core
 // (it would define core terms); no version; and a term with a malformed or
 // repeated name, or a shape its type does not take. Domain and range names
 // are left to the registry, which knows the kinds.
 func (m Module) Check() error {
 	switch {
-	case !ValidNamespace(m.Namespace):
+	case len(m.Namespace) > maxNamespace || !ValidNamespace(m.Namespace):
 		return fmt.Errorf("namespace %q must be a reverse domain such as io.k8s", clip(m.Namespace))
 	case m.Namespace == CoreNamespace || CoreLast(m.Namespace):
-		return fmt.Errorf("namespace %s: a module may not define core terms, and a namespace ending in core is reserved for %s", m.Namespace, CoreNamespace)
+		return fmt.Errorf("namespace %s: a module may not define core terms, and a namespace ending in core is reserved for %s", clip(m.Namespace), CoreNamespace)
 	case m.Version == "" || len(m.Version) > 64:
 		return errors.New("version is required, at most 64 bytes")
-	case len(m.Terms) > maxModuleTerms:
-		return fmt.Errorf("more than %d terms", maxModuleTerms)
+	case len(m.Terms) > MaxModuleTerms:
+		return fmt.Errorf("more than %d terms", MaxModuleTerms)
+	}
+	if m.Source.Repo != "" || m.Source.Path != "" || m.Source.Commit != "" || m.Source.SHA256 != "" {
+		if err := checkOrigin(m.Source.Repo, m.Source.Path, m.Source.Commit, m.Source.SHA256); err != nil {
+			return fmt.Errorf("source: %w", err)
+		}
 	}
 	seen := map[string]bool{}
 	for _, t := range m.Terms {
@@ -41,6 +57,12 @@ func (m Module) Check() error {
 }
 
 func (t Term) check() error {
+	switch {
+	case len(t.Name) > maxTermName:
+		return fmt.Errorf("a name is at most %d bytes", maxTermName)
+	case len(t.Domain) > maxDomainEntries || len(t.Range) > maxDomainEntries:
+		return fmt.Errorf("a domain or range lists at most %d kinds", maxDomainEntries)
+	}
 	const (
 		kind      = modelv1alpha1.TermType_TERM_TYPE_KIND
 		relation  = modelv1alpha1.TermType_TERM_TYPE_RELATION

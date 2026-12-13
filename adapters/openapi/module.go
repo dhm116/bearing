@@ -1,6 +1,8 @@
 package openapi
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"slices"
 	"strings"
 
@@ -60,28 +62,31 @@ func (a *Adapter) Module() *adapterv1alpha1.VocabularyModule {
 }
 
 // Suggestions returns the ADR 13 mappings the adapter mapping proposes, which
-// reach the operator as proposed mappings. Each is named for its term,
-// predicate and object at version 1, so changing one in the adapter mapping
-// proposes a new mapping rather than editing a stored version.
+// reach the operator as proposed mappings. Each id is its whole body (the
+// full subject, predicate and object) at version 1, with a fixed
+// justification, so a changed suggestion is a new id rather than an edit the
+// store would refuse.
 func (a *Adapter) Suggestions() []*adapterv1alpha1.MappingSuggestion {
 	var out []*adapterv1alpha1.MappingSuggestion
 	for _, sg := range a.m.pb.GetSpec().GetSuggestions() {
 		pred := strings.ToLower(strings.TrimPrefix(sg.GetPredicate().String(), "MAPPING_PREDICATE_"))
+		subject := a.m.ns + ":" + sg.GetTerm()
 		out = append(out, &adapterv1alpha1.MappingSuggestion{
-			Id: suggestionID(sg.GetTerm() + "-" + pred + "-" + sg.GetObject()), Version: 1,
-			Subject: a.m.ns + ":" + sg.GetTerm(), Predicate: pred, Object: sg.GetObject(),
-			Justification: "suggested by the adapter mapping " + a.m.pb.GetMetadata().GetName(),
+			Id: suggestionID(subject + " " + pred + " " + sg.GetObject()), Version: 1,
+			Subject: subject, Predicate: pred, Object: sg.GetObject(),
+			Justification: "suggested by the adapter mapping",
 		})
 	}
 	return out
 }
 
-// suggestionID is s as a mapping id: lower case, with each run of other
-// characters one "-", at most 63 bytes.
-func suggestionID(s string) string {
+// suggestionID is body as a mapping id: lower case, each run of other
+// characters one "-". One longer than 63 bytes keeps its first 54 and adds 8
+// hex digits of body's sha256, so two that start alike stay apart.
+func suggestionID(body string) string {
 	var b strings.Builder
 	dash := false
-	for _, r := range strings.ToLower(s) {
+	for _, r := range strings.ToLower(body) {
 		ok := r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '_'
 		switch {
 		case ok:
@@ -92,5 +97,10 @@ func suggestionID(s string) string {
 			dash = true
 		}
 	}
-	return strings.TrimRight(b.String()[:min(b.Len(), 63)], "-")
+	id := strings.TrimRight(b.String(), "-")
+	if len(id) > 63 {
+		sum := sha256.Sum256([]byte(body))
+		id = strings.TrimRight(id[:54], "-") + "-" + hex.EncodeToString(sum[:4])
+	}
+	return id
 }

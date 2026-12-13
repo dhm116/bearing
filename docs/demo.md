@@ -417,6 +417,13 @@ until the kind is defined. A source whose adapter has no active kinds is
 neither synced nor sent webhooks; the server logs it once at start. Changes
 take a restart.
 
+Every source's adapter is still started at boot, with its secrets, to answer
+`Describe`: its module is part of the vocabulary the kinds are checked
+against. An adapter that doesn't answer, or whose module is refused, leaves
+its sources idle until the next start, with a warning naming them, and
+settings that name its terms wait for it. See
+[the architecture](architecture.md#the-vocabulary-kinds).
+
 `bearing adapter sync --settings FILE` builds the vocabulary from the same
 operator module and checks the adapter's observations against it. It does
 not read adapter declarations or run the active-kind checks. See

@@ -177,11 +177,12 @@ func (i *instrumented) PutSuggestions(ctx context.Context, adapter string, ms []
 // PutMappings writes the settings' mappings to a backend that keeps them
 // (internal/duckstore). Others have nowhere to put them, so mappings are an
 // error rather than silently dropped.
-func (i *instrumented) PutMappings(ctx context.Context, ms []vocab.Mapping, now time.Time) error {
+// held are settings mappings boot holds as they are (see duckstore).
+func (i *instrumented) PutMappings(ctx context.Context, ms []vocab.Mapping, now time.Time, held ...string) error {
 	if s, ok := i.Store.(interface {
-		PutMappings(context.Context, []vocab.Mapping, time.Time) error
+		PutMappings(context.Context, []vocab.Mapping, time.Time, ...string) error
 	}); ok {
-		return s.PutMappings(ctx, ms, now)
+		return s.PutMappings(ctx, ms, now, held...)
 	}
 	if len(ms) > 0 {
 		return errors.New("store: put mappings: the store keeps no mappings")

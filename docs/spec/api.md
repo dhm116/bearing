@@ -250,9 +250,12 @@ relates two terms: `broader` (a kind is a narrower kind of another, as
 `extends` says), `exact_match` (two predicates of one shape), `close_match`, or
 `derives` (a rule). Each one in a `mappings` answer has `id`, `version`,
 `subject`, `predicate`, `object`, `status` (`asserted`, in force, or
-`proposed`, waiting for review), `author` (`settings` for the settings file
+`proposed`, waiting for review; one id can have both open, a version in
+force and a newer proposal beside it, and a decision names its `version`), `author` (`settings` for the settings file
 and for a kind's `extends`, which is stored as a `broader` with the id
-`extends:<kind>`; an adapter's source for its suggestions), `justification`,
+`extends:<kind>`; for a suggestion, the name of the adapter in the
+settings' `adapters` that sent it, whose id is stored as `<adapter>/<id>`,
+such as `github/team-is-team`), `justification`,
 `valid_from`, and for a rule *omitempty* `rule` (`target_kind`, `key`,
 `guess`).
 

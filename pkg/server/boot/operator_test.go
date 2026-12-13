@@ -210,7 +210,7 @@ func TestHalfLifeKeysResolveThroughNames(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg, err := s.Matching.config(reg, names)
+	cfg, err := s.Matching.config(reg, names, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -218,11 +218,11 @@ func TestHalfLifeKeysResolveThroughNames(t *testing.T) {
 		t.Errorf("half-lives got %v, want the short and aliased keys stored under com.acme:Service", cfg.HalfLife)
 	}
 	s.Matching.HalfLife = map[string]string{"vault:Policy": "P1D"}
-	if _, err := s.Matching.config(reg, names); err == nil || !strings.Contains(err.Error(), "unknown namespace") {
+	if _, err := s.Matching.config(reg, names, nil); err == nil || !strings.Contains(err.Error(), "unknown namespace") {
 		t.Errorf("got %v, want a key in an unknown namespace refused", err)
 	}
 	s.Matching.HalfLife = map[string]string{"acme:Nothing": "P1D"}
-	if _, err := s.Matching.config(reg, names); err == nil || !strings.Contains(err.Error(), "is not a kind") {
+	if _, err := s.Matching.config(reg, names, nil); err == nil || !strings.Contains(err.Error(), "is not a kind") {
 		t.Errorf("got %v, want an unknown kind refused", err)
 	}
 }

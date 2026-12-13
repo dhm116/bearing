@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
+	"strings"
 
 	eventv1alpha1 "bearing.example/gen/go/bearing/event/v1alpha1"
 	"bearing.example/pkg/graph"
@@ -52,9 +54,9 @@ func (s *Server) DecideMapping(ctx context.Context, d MappingDecision, actor *ev
 	if len(open) == 0 {
 		return Logged{}, fmt.Errorf("mapping %s: %w", d.MappingID, graph.ErrNotFound)
 	}
-	version := open[0].Version
-	if d.Version != 0 && d.Version != version {
-		return Logged{}, fmt.Errorf("%w: version %d is open, not %d: review it again", graph.ErrInvalidDecision, version, d.Version)
+	version := decidedVersion(open, d)
+	if version == 0 {
+		return Logged{}, fmt.Errorf("%w: version %s is open, not %d: review it again", graph.ErrInvalidDecision, openVersions(open), d.Version)
 	}
 	id := string(identityPartition) + "/" + s.cfg.NewID()
 	if err := s.cfg.Links.DecideMapping(ctx, graph.MappingDecision{
@@ -64,6 +66,38 @@ func (s *Server) DecideMapping(ctx context.Context, d MappingDecision, actor *ev
 	}
 	msg := &eventv1alpha1.MappingDecided{MappingId: d.MappingID, Version: int64(version), Decision: enum, Reason: clipReason(d.Reason), Actor: actor}
 	return s.logDecision(ctx, id, msg)
+}
+
+// decidedVersion is the open version of the mapping d names, or 0 if none.
+// An id may have two open versions: one in force and a newer proposal beside
+// it. Without a version, end means the one in force and the others the newest.
+func decidedVersion(open []graph.MappingRow, d MappingDecision) int {
+	newest, inForce := 0, 0
+	for _, r := range open {
+		if d.Version != 0 && r.Version == d.Version {
+			return r.Version
+		}
+		newest = max(newest, r.Version)
+		if !r.Proposed {
+			inForce = r.Version
+		}
+	}
+	switch {
+	case d.Version != 0:
+		return 0
+	case d.Kind == graph.MappingEnd && inForce != 0:
+		return inForce
+	}
+	return newest
+}
+
+// openVersions names the open versions, for a refusal.
+func openVersions(open []graph.MappingRow) string {
+	vs := make([]string, len(open))
+	for i, r := range open {
+		vs[i] = strconv.Itoa(r.Version)
+	}
+	return strings.Join(vs, " and ")
 }
 
 // handleMappingDecided applies one mapping decision. It holds identityMu,

@@ -40,10 +40,16 @@ const extendsPrefix = "extends:"
 // A suggestion (Mapping.Proposed) is stored proposed, waits for a person's
 // decision and is never ended here. A rule whose key template does not
 // parse is refused too, before anything is stored.
-func (s *Store) PutMappings(ctx context.Context, ms []vocab.Mapping, now time.Time) error {
+//
+// held are ids of settings mappings boot holds while the module they name is
+// refused or absent: they are left as they are, never ended.
+func (s *Store) PutMappings(ctx context.Context, ms []vocab.Mapping, now time.Time, held ...string) error {
 	now = now.UTC().Truncate(time.Microsecond)
 	err := s.vocabTx(ctx, false, store.ErrVocabularyChanged, func(tx *sql.Tx) (*model.Registry, error) {
 		found := map[string]bool{}
+		for _, id := range held {
+			found[id] = true
+		}
 		for _, m := range ms {
 			found[m.ID] = true
 			if err := s.putMapping(ctx, tx, m, now); err != nil {
@@ -297,11 +303,12 @@ func (s *Store) Mappings(ctx context.Context, f graph.MappingFilter) ([]graph.Ma
 	return read(ctx, s, func(db querier) ([]graph.MappingRow, error) { return openMappings(ctx, db, f) })
 }
 
-// endMapping closes m's open row at at, taking a derives rule out of force:
+// endMapping closes m's open asserted row at at, taking a derives rule out of force:
 // the facts only its versions back close in the same transaction.
 func endMapping(ctx context.Context, tx *sql.Tx, m vocab.Mapping, at time.Time) error {
-	if err := closeMapping(ctx, tx, m.ID, at); err != nil {
-		return err
+	// Only what is in force ends: a proposal beside it still waits.
+	if _, err := tx.ExecContext(ctx, `UPDATE mapping SET valid_to = ? WHERE id = ? AND valid_to IS NULL AND status = 'asserted'`, at, m.ID); err != nil {
+		return fmt.Errorf("close: %w", err)
 	}
 	if m.Predicate != vocab.Derives || m.Proposed {
 		return nil

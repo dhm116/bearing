@@ -37,6 +37,11 @@ func TestModuleCheckRefusesCoreTermsAndMalformedTerms(t *testing.T) {
 		{"a relation with a type", mod("com.github", with(rel, func(t *Term) { t.ValueType = attr.ValueType })), "needs a value type"},
 		{"no conflict policy", mod("com.github", with(rel, func(t *Term) { t.Conflict = 0 })), "conflict policy"},
 		{"no term type", mod("com.github", with(kind, func(t *Term) { t.Type = 0 })), "type must be"},
+		{"a source with a moving ref", Module{Namespace: "com.github", Version: "1", Source: Source{Repo: "https://example.test/r", Path: "m.yaml", Commit: "main"}}, "full lower-case commit SHA"},
+		{"a source with userinfo", Module{Namespace: "com.github", Version: "1", Source: Source{Repo: "https://" + "u:p" + "@example.test/r", Path: "m.yaml", Commit: strings.Repeat("a", 40)}}, "never a password"},
+		{"a long namespace", mod(strings.Repeat("a.", 127)+"io", kind), "reverse domain"},
+		{"a long name", mod("com.github", with(kind, func(t *Term) { t.Name = "R" + strings.Repeat("e", 64) })), "at most 64 bytes"},
+		{"a long domain", mod("com.github", with(attr, func(t *Term) { t.Domain = make([]string, 65) })), "at most 64 kinds"},
 	} {
 		if err := tt.m.Check(); err == nil || !strings.Contains(err.Error(), tt.want) {
 			t.Errorf("%s: got %v, want an error containing %q", tt.name, err, tt.want)

@@ -15,7 +15,8 @@ import (
 
 // CheckModules checks each adapter module against the prefix and term rows
 // the store holds, in order, and returns one error per module, nil for one
-// SyncVocabulary will take (ADR 13). Boot calls it first and drops the
+// SyncVocabulary will take (ADR 13). modules may hold the operator module
+// (Adapter empty), which claims its namespace and is never refused here. Boot calls it first and drops the
 // modules it refuses, so a bad module costs its adapter's sources, not the
 // boot. It refuses a module:
 //
@@ -34,6 +35,10 @@ func (s *Store) CheckModules(ctx context.Context, pins vocab.Pins, modules []voc
 		claimed := map[string]string{}
 		out := make([]error, len(modules))
 		for i, m := range modules {
+			if m.Adapter == "" {
+				claimed[m.Namespace] = ownerOperator // the operator's, even before its prefix row is written
+				continue
+			}
 			if err := claimModule(ctx, db, pins, claimed, m); err != nil {
 				out[i] = fmt.Errorf("duckstore: module %s@%s of adapter %s refused: %w", model.Clip(m.Namespace), model.Clip(m.Version), model.Clip(m.Adapter), err)
 			}
@@ -51,8 +56,11 @@ func (s *Store) CheckModules(ctx context.Context, pins vocab.Pins, modules []voc
 
 func isAdapterOwner(owner string) bool { return strings.HasPrefix(owner, "adapter/") }
 
+// adapterName is the adapter's name in its prefix owner, for a message.
+func adapterName(owner string) string { return strings.TrimPrefix(owner, "adapter/") }
+
 // claimModule is CheckModules for one module; claimed maps a namespace to
-// the adapter that claimed it earlier in the same call, and gains m's on
+// the owner that claimed it earlier in the same call, and gains m's on
 // success.
 func claimModule(ctx context.Context, db querier, pins vocab.Pins, claimed map[string]string, m vocab.Module) error {
 	ns := m.Namespace
@@ -62,8 +70,11 @@ func claimModule(ctx context.Context, db querier, pins vocab.Pins, claimed map[s
 	if p, ok := pins[ns]; ok && !pins.Allows(ns, m.Adapter) {
 		return fmt.Errorf("namespace %s is pinned to adapter %s in the settings", ns, model.Clip(p))
 	}
-	if other, ok := claimed[ns]; ok && other != m.Adapter {
-		return fmt.Errorf("namespace %s: adapter %s claimed it first: pin it in the settings to choose", ns, model.Clip(other))
+	switch other, ok := claimed[ns]; {
+	case ok && other == ownerOperator:
+		return fmt.Errorf("namespace %s belongs to the operator module", ns)
+	case ok && other != adapterOwner(m.Adapter):
+		return fmt.Errorf("namespace %s: adapter %s claimed it first: pin it in the settings to choose", ns, model.Clip(adapterName(other)))
 	}
 	var held string
 	switch err := db.QueryRowContext(ctx, `SELECT owner FROM prefix WHERE namespace = ?`, ns).Scan(&held); {
@@ -73,14 +84,14 @@ func claimModule(ctx context.Context, db querier, pins vocab.Pins, claimed map[s
 	case !isAdapterOwner(held):
 		return fmt.Errorf("namespace %s belongs to the %s module", ns, held)
 	case held != adapterOwner(m.Adapter) && !pins.Allows(ns, m.Adapter):
-		return fmt.Errorf("namespace %s belongs to %s: pin it in the settings to hand it over", ns, held)
+		return fmt.Errorf("namespace %s belongs to adapter %s: pin it in the settings to hand it over", ns, model.Clip(adapterName(held)))
 	}
 	for _, t := range m.Terms {
 		if err := growsOnly(ctx, db, vocab.Full(ns, t.Name), t); err != nil {
 			return err
 		}
 	}
-	claimed[ns] = m.Adapter
+	claimed[ns] = adapterOwner(m.Adapter)
 	return nil
 }
 
