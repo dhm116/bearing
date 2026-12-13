@@ -634,13 +634,13 @@ Each entry:
 - **Impact:** `check` finds no fields below it, so it does not call it a whole map. Nothing leaks: the engine drops an object with no reason (C-OPENAPI-1), so the field is counted as dropped.
 - **Proposed fix:** have `Doc` report free-form objects, and ask for a reason as for any whole map.
 
-## A secret-looking key part is not flagged
+## The schema walk has no work bound
 
-- **Found in:** adapter authoring (ADR 14), stream I
-- **Area:** `adapters/openapi/spec/check.go`
-- **Example:** `key: parts: [{field: api_key}]`. The key is stored and shown.
-- **Impact:** a key part has no `reason:`, so `check` cannot ask for one. `init` never picks a secret-looking field for the key.
-- **Proposed fix:** a finding that says a key part looks secret, with no way to excuse it.
+- **Found in:** PR 352 review, round 1
+- **Area:** `adapters/openapi/spec` (`collect`, `walk`, `properties`)
+- **Example:** a spec whose `allOf` lists fan out so that a few kilobytes of JSON expand to billions of visits within the depth cap.
+- **Impact:** `init` or `check` of a hostile spec hangs the author's own CLI. The runtime reads a pinned, checksummed spec, so only a spec an author chose to fetch can do it.
+- **Proposed fix:** one shared visit budget for the walk, which the runtime's dropped-field labelling (`Doc.ItemPaths`) would use too.
 
 ## `test` fixtures match a request's query exactly
 

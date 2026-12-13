@@ -91,7 +91,8 @@ type Adapter struct {
 	mw   map[string][]Middleware
 	// OnDropped, if set, is told how many fields of a kind the allow-list
 	// dropped, by schema-path label, never by response text. `bearing adapter
-	// test --explain` uses it.
+	// test --explain` uses it. It runs on the goroutine that is syncing and
+	// must not block.
 	OnDropped func(kind, label string, n int)
 	// takesMapping is set by Open: only an adapter that reads a directory the
 	// Source names says so in Describe (ADR 14).

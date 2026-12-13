@@ -290,7 +290,7 @@ credentials; the server never sends it any.
   `spec.lock`. A token comes from the environment variable `--token-env`
   names, is sent to the URL's origin only, and a redirect to another origin is
   refused. The fetch is traced (otelhttp), bounded by a timeout and a size
-  limit, and never echoes the URL in an error. `init` never writes a `reason:`,
+  limit, and never echoes its query or userinfo in an error. `init` never writes a `reason:`,
   so a field that needs one fails `check` until a person writes it, and
   `test -update` replays only a mapping `check` passes, so a golden cannot
   bless a field `check` refuses.

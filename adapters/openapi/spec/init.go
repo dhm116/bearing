@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"sort"
@@ -67,8 +68,17 @@ func Init(raw []byte, o InitOptions) (*Draft, error) {
 		return nil, err
 	}
 	sum := sha256.Sum256(trimmed)
-	lock := fmt.Sprintf("source: %s\nsha256: %s\n", quote(redactSource(o.Source)), hex.EncodeToString(sum[:]))
+	lock := fmt.Sprintf("source: %s\nsha256: %s\n", quote(lockSource(o.Source)), hex.EncodeToString(sum[:]))
 	return &Draft{Mapping: g.yaml(), Lock: []byte(lock), Spec: trimmed, Notes: g.notes}, nil
+}
+
+// lockSource is what spec.lock records: a URL without its query or userinfo,
+// or a file's base name, since the author's directories are no one else's.
+func lockSource(s string) string {
+	if !isURL(s) {
+		return filepath.Base(s)
+	}
+	return redactSource(s)
 }
 
 // redactSource keeps a lock's source free of a query or userinfo, which may
@@ -137,6 +147,10 @@ var payloadFields = []string{"data", "binaryData", "stringData"}
 
 func (g *guesser) kinds(routes []listRoute) {
 	for _, r := range routes {
+		if bad := badParam(r.path); bad {
+			g.notes = append(g.notes, fmt.Sprintf("left out the route %q: a path parameter name is not a plain name", r.path))
+			continue
+		}
 		name := kindName(r)
 		item, _ := g.d.Resolve(r.node).(map[string]any)
 		props := map[string]any{}
@@ -153,7 +167,7 @@ func (g *guesser) kinds(routes []listRoute) {
 			}
 		}
 		if skip != "" {
-			g.notes = append(g.notes, fmt.Sprintf("left out %s %s: %s", name, r.path, skip))
+			g.notes = append(g.notes, fmt.Sprintf("left out %s %q: %s", name, r.path, skip))
 			continue
 		}
 		k := g.byName[name]
@@ -180,6 +194,16 @@ func (g *guesser) kinds(routes []listRoute) {
 
 var placeholders = regexp.MustCompile(`\{([^{}]*)\}`)
 
+// paramName is what a path parameter may be called. The name is written into
+// the mapping, so anything else, a newline above all, would be YAML of the
+// spec's own.
+var paramName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_.-]*$`)
+
+// badParam reports whether a path has a parameter with an odd name.
+func badParam(path string) bool {
+	return slices.ContainsFunc(routeParams(path), func(p string) bool { return !paramName.MatchString(p) })
+}
+
 func routeParams(path string) []string {
 	var out []string
 	for _, m := range placeholders.FindAllStringSubmatch(path, -1) {
@@ -198,15 +222,17 @@ func lastSegment(path string) string {
 }
 
 // idPaths are the fields that identify an item, best first.
-var idPaths = []string{"id", "uid", "name", "metadata.name", "metadata.uid", "slug", "login", "key"}
+//
+// Not "key": on a keys API it is the key material.
+var idPaths = []string{"id", "uid", "name", "metadata.name", "metadata.uid", "slug", "login"}
 
 // namePaths are the fields another kind's route parameter most likely holds.
-var namePaths = []string{"name", "metadata.name", "login", "slug", "key", "id", "uid"}
+var namePaths = []string{"name", "metadata.name", "login", "slug", "id", "uid"}
 
 // identity is the identity field set a field is ticked for: a top-level ID or
 // name, or one under metadata.
 var identity = map[string]bool{
-	"id": true, "uid": true, "name": true, "full_name": true, "slug": true, "login": true, "key": true, "namespace": true,
+	"id": true, "uid": true, "name": true, "full_name": true, "slug": true, "login": true, "namespace": true,
 	"metadata.name": true, "metadata.namespace": true, "metadata.uid": true,
 }
 
@@ -442,13 +468,13 @@ func (g *guesser) references(k *gkind) {
 		if l.secret || l.whole || l.many || len(l.keys) != 1 {
 			continue
 		}
-		w := Words(l.keys[0])
+		w := words(l.keys[0])
 		if len(w) < 2 || w[len(w)-1] != "id" {
 			continue
 		}
 		stem := strings.Join(w[:len(w)-1], "")
 		for _, t := range g.order {
-			if strings.EqualFold(strings.Join(Words(t.name), ""), stem) && len(t.key) == 1 && t.key[0] != "TODO" {
+			if strings.EqualFold(strings.Join(words(t.name), ""), stem) && len(t.key) == 1 && t.key[0] != "TODO" {
 				add(gref{name: snake(stem), field: escapeKey(l.keys[0]), target: t.name, guessed: true})
 			}
 		}

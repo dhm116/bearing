@@ -222,7 +222,7 @@ func runWith(ctx context.Context, env queryEnv, args []string, stdout io.Writer)
 		case "check":
 			return adapterCheck(ctx, args[2:], stdout)
 		case "test":
-			return adapterTest(ctx, args[2:], stdout)
+			return adapterTest(ctx, args[2:], stdout, os.Stderr)
 		}
 	}
 	return errUsage

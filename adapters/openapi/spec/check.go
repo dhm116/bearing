@@ -177,14 +177,28 @@ func (c *checker) fields(k *configv1alpha1.MappedKind) {
 			c.add(where, "it names a whole map or a list of objects; list one key at a time, or give a reason")
 		}
 	}
+	// A key part and a reference emit the value they read, as a field does, so
+	// a secret-looking one needs the same reason: the one a field listing the
+	// same path gives.
+	reasoned := map[string]bool{}
+	for _, f := range k.GetFields() {
+		if HasReason(f.GetReason()) {
+			reasoned[f.GetPath()] = true
+		}
+	}
+	emits := func(where, path string) {
+		if _, ok := c.exists(where, name, path); ok && LooksSecret(path) && !reasoned[path] {
+			c.add(where, "the name looks secret and its value is emitted; list it under fields with a reason that says why it is safe to send")
+		}
+	}
 	for _, p := range k.GetKey().GetParts() {
 		if p.GetField() != "" {
-			c.exists("kind "+name+", key part "+clip(p.GetField()), name, p.GetField())
+			emits("kind "+name+", key part "+clip(p.GetField()), p.GetField())
 		}
 	}
 	for _, r := range k.GetReferences() {
 		if r.GetField() != "" {
-			c.exists("kind "+name+", reference "+clip(r.GetName()), name, r.GetField())
+			emits("kind "+name+", reference "+clip(r.GetName()), r.GetField())
 		}
 	}
 	for _, r := range k.GetRoutes() {

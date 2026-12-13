@@ -5,7 +5,7 @@
 apiVersion: bearing/v1alpha1
 kind: AdapterMapping
 metadata:
-  name: k8s
+  name: "k8s"
 spec:
   # TODO: the namespace your terms live in, a reverse domain such as com.example.
   namespace: TODO
@@ -45,7 +45,7 @@ spec:
         - path: "/apis/apps/v1/namespaces/{namespace}/deployments"
           items: "items"
           params:
-            - name: namespace
+            - name: "namespace"
               from_kind: Namespace
               field: "metadata.name"
           paging:

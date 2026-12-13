@@ -60,9 +60,9 @@ func Check(dir string) ([]spec.Finding, error) {
 // or next URL must name it, or the sync stops on the origin rule.
 const ReplayBaseURL = "https://fixtures.invalid"
 
-// ConfigFixture is the fixture file that holds the Source's settings a replay
+// configFixture is the fixture file that holds the Source's settings a replay
 // needs: {"params": {"cluster": "demo"}}.
-const ConfigFixture = "config.json"
+const configFixture = "config.json"
 
 // exchange is one fixture: a response to a request.
 type exchange struct {
@@ -77,6 +77,8 @@ type exchange struct {
 const (
 	maxFixtureBytes = 16 << 20
 	maxFixtures     = 4096
+	// maxReplayPages bounds a replay: each fixture can answer a few pages.
+	maxReplayPages = 10 * maxFixtures
 )
 
 // fixtures is an http.RoundTripper that answers from files and never touches
@@ -103,7 +105,7 @@ func loadFixtures(dir string) (*fixtures, *Config, error) {
 		if err != nil {
 			return nil, nil, err
 		}
-		if e.Name() == ConfigFixture {
+		if e.Name() == configFixture {
 			if err := strictJSON(b, cfg); err != nil {
 				return nil, nil, fmt.Errorf("%s: %w", path, err)
 			}
@@ -127,7 +129,7 @@ func loadFixtures(dir string) (*fixtures, *Config, error) {
 		fx.byRoute[key] = append(fx.byRoute[key], ex)
 	}
 	if n == 0 {
-		return nil, nil, fmt.Errorf("fixtures: no *.json response files in %s", dir)
+		return nil, nil, fmt.Errorf("fixtures: no *.json response files in %s; see section 3 of docs/authoring-adapters.md for what a fixture holds", dir)
 	}
 	return fx, cfg, nil
 }
@@ -238,7 +240,7 @@ func Replay(ctx context.Context, dir string) (*Replayed, error) {
 		return nil, err
 	}
 	cursor := ""
-	for range 10000 {
+	for range maxReplayPages {
 		res, err := a.Sync(ctx, adapter.SyncParams{Config: raw, Cursor: cursor})
 		if err != nil {
 			if len(fx.unmatched) > 0 {
@@ -255,7 +257,7 @@ func Replay(ctx context.Context, dir string) (*Replayed, error) {
 		}
 		cursor = res.NextCursor
 	}
-	return nil, errors.New("openapi: replay: the sync did not finish in 10000 pages")
+	return nil, fmt.Errorf("openapi: replay: the sync did not finish in %d pages", maxReplayPages)
 }
 
 // Explanation says how one kind is read: which field becomes which term, and

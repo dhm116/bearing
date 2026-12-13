@@ -120,7 +120,7 @@ func kindName(r listRoute) string {
 			}
 		}
 	}
-	words := Words(src)
+	words := words(src)
 	for len(words) > 1 && viewWords[words[0]] {
 		words = words[1:]
 	}
@@ -149,7 +149,7 @@ func singular(s string) string {
 	return s
 }
 
-func snake(s string) string { return strings.Join(Words(s), "_") }
+func snake(s string) string { return strings.Join(words(s), "_") }
 
 // leaf is one field of an item.
 type leaf struct {

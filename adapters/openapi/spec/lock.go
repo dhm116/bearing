@@ -69,15 +69,15 @@ func ReadDir(dir string) (Files, error) {
 		{LockFile, MaxLockBytes, &f.Lock},
 		{SpecFile, MaxSpecBytes, &f.Spec},
 	} {
-		if *r.into, err = readFile(filepath.Join(dir, r.name), r.max); err != nil {
+		if *r.into, err = ReadRegular(filepath.Join(dir, r.name), r.max); err != nil {
 			return Files{}, err
 		}
 	}
 	return f, nil
 }
 
-// readFile reads a regular file of at most max bytes.
-func readFile(path string, limit int64) ([]byte, error) {
+// ReadRegular reads a regular file of at most limit bytes.
+func ReadRegular(path string, limit int64) ([]byte, error) {
 	f, err := os.Open(path) //nolint:gosec // the operator names the directory
 	if err != nil {
 		return nil, fmt.Errorf("spec: %s: %w", path, unwrapPath(err))

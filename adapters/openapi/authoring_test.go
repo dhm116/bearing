@@ -1,7 +1,6 @@
 package openapi
 
 import (
-	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -218,20 +217,67 @@ func TestCheckFailsASpecWhoseSumDiffersFromItsLockNamingBoth(t *testing.T) {
 	}
 }
 
-func TestCheckNeedsNoNetwork(t *testing.T) { //nolint:paralleltest // it swaps the process's default transport
-	old := http.DefaultTransport
-	http.DefaultTransport = refuseAll{t}
-	defer func() { http.DefaultTransport = old }()
-	if got := findings(t, initDir(t, "github", nil)); got != "" {
+// Check reads the directory and nothing else: it takes no HTTP client at all,
+// and the lock's source here is a host that does not exist.
+func TestCheckNeedsNoNetwork(t *testing.T) {
+	t.Parallel()
+	dir := initDir(t, "github", nil)
+	if err := os.WriteFile(filepath.Join(dir, spec.LockFile), []byte("source: https://unreachable.invalid/spec.json\nsha256: "+sha([]byte(fixtureSpecTrimmed(t, dir)))+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := findings(t, dir); got != "" {
 		t.Errorf("check = %q, want none", got)
 	}
 }
 
-type refuseAll struct{ t *testing.T }
+func fixtureSpecTrimmed(t *testing.T, dir string) string {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(dir, spec.SpecFile)) //nolint:gosec // a temp file
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
 
-func (r refuseAll) RoundTrip(req *http.Request) (*http.Response, error) {
-	r.t.Errorf("a request to %s was made; check works offline", req.URL.Host)
-	return nil, http.ErrNotSupported
+func TestCheckAsksAReasonForASecretLookingKeyPartOrReferenceUnlessAFieldGivesOne(t *testing.T) {
+	t.Parallel()
+	const spc = `{"openapi":"3.0.0","paths":{
+	  "/owners": {"get": {"responses": {"200": {"description": "ok", "content": {"application/json": {"schema": {"type": "array", "items": {"properties": {"id": {"type": "string"}}}}}}}}}},
+	  "/things": {"get": {"responses": {"200": {"description": "ok", "content": {"application/json": {"schema": {"type": "array", "items": {"properties": {"apiKey": {"type": "string"}, "owner_secret": {"type": "string"}}}}}}}}}}}}`
+	mapping := func(key, refField, fields string) string {
+		return `apiVersion: bearing/v1alpha1
+kind: AdapterMapping
+metadata: {name: q}
+spec:
+  namespace: com.test.q
+  version: 0.1.0
+  key_namespace: q
+  kinds:
+    - name: Owner
+      routes: [{path: /owners}]
+      key: {key_type: owner, parts: [{field: id}]}
+    - name: Thing
+      routes: [{path: /things}]
+      key: {key_type: thing, parts: [{field: ` + key + `}]}
+      fields: [` + fields + `]
+      references: [{name: owner, field: ` + refField + `, target_kind: Owner}]
+`
+	}
+	for name, tc := range map[string]struct{ key, ref, fields, want string }{
+		"key part":  {"apiKey", "owner_secret", `{path: owner_secret, reason: "a public handle"}`, "key part apiKey: the name looks secret"},
+		"reference": {"apiKey", "owner_secret", `{path: apiKey, reason: "a public handle"}`, "reference owner: the name looks secret"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			if got := findings(t, writeDirFrom(t, mapping(tc.key, tc.ref, tc.fields), spc)); !strings.Contains(got, tc.want) {
+				t.Errorf("check = %q, want it to say %q", got, tc.want)
+			}
+		})
+	}
+	both := mapping("apiKey", "owner_secret", `{path: apiKey, reason: "a public handle"}, {path: owner_secret, reason: "a public handle"}`)
+	if got := findings(t, writeDirFrom(t, both, spc)); got != "" {
+		t.Errorf("check with a reason on each = %q, want none", got)
+	}
 }
 
 func TestCheckReportsALineForAMistakeInTheMappingFile(t *testing.T) {

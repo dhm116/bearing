@@ -19,6 +19,8 @@ func TestFetchRefusesAURLWithUserinfoOrAQueryStringWithoutEchoingIt(t *testing.T
 		"https://example.test/spec.json#hunter2-canary",
 		"http://example.test/spec.json", // not loopback
 		"ftp://example.test/spec.json",
+		"HTTPS://user:hunter2-canary@example.test/spec.json",
+		"Http://example.test/spec.json?token=hunter2-canary",
 	} {
 		_, err := Fetch(t.Context(), http.DefaultClient, raw, "", func(string) string { return "" })
 		if err == nil {
@@ -71,7 +73,8 @@ func TestFetchStopsAtTheSizeLimitAndTheTimeout(t *testing.T) {
 	t.Parallel()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/slow" {
-			time.Sleep(300 * time.Millisecond)
+			<-r.Context().Done() // the client gives up first
+			return
 		}
 		_, _ = w.Write([]byte(strings.Repeat("x", 100)))
 	}))
@@ -119,12 +122,12 @@ func TestFetchReportsABadStatusAndAnUnreachableServerWithoutTheQuery(t *testing.
 	if _, err := Fetch(t.Context(), srv.Client(), url, "", noEnv); err == nil || strings.Contains(err.Error(), "127.0.0.1:") && strings.Contains(err.Error(), "Get ") {
 		t.Errorf("Fetch of a closed server = %v, want an error without the client's own URL text", err)
 	}
-	if !IsURL("https://x") || !IsURL("http://x") || IsURL("./spec.json") {
-		t.Error("IsURL misreads a source")
+	if !isURL("https://x") || !isURL("http://x") || isURL("./spec.json") {
+		t.Error("isURL misreads a source")
 	}
 	for _, ok := range []string{"https://example.test/s.json", "http://127.0.0.1:8080/s.json", "http://[::1]/s.json"} {
-		if _, err := CheckSourceURL(ok); err != nil {
-			t.Errorf("CheckSourceURL(%q) = %v, want none", ok, err)
+		if _, err := checkSourceURL(ok); err != nil {
+			t.Errorf("checkSourceURL(%q) = %v, want none", ok, err)
 		}
 	}
 }

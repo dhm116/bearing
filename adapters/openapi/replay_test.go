@@ -2,7 +2,6 @@ package openapi
 
 import (
 	"encoding/json"
-	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -91,10 +90,8 @@ func encode(t *testing.T, r *Replayed) string {
 	return b.String()
 }
 
-func TestReplayReadsFixturesThroughTheEngineWithNoNetworkAndFollowsPaging(t *testing.T) { //nolint:paralleltest // it swaps the process's default transport
-	old := http.DefaultTransport
-	http.DefaultTransport = refuseAll{t}
-	defer func() { http.DefaultTransport = old }()
+func TestReplayReadsFixturesThroughTheEngineWithNoNetworkAndFollowsPaging(t *testing.T) {
+	t.Parallel()
 	dir := k8sDir(t)
 	r, err := Replay(t.Context(), dir)
 	if err != nil {

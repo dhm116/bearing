@@ -16,7 +16,7 @@ type Doc struct{ root map[string]any }
 func ParseDoc(raw []byte) (*Doc, error) {
 	var root map[string]any
 	if err := json.Unmarshal(raw, &root); err != nil {
-		return nil, fmt.Errorf("not a JSON object: %w", err)
+		return nil, fmt.Errorf("not a JSON object (a YAML spec? convert it with yq -o=json): %w", err)
 	}
 	return &Doc{root: root}, nil
 }

@@ -284,3 +284,65 @@ func TestInitDoesNotPutAQueryOrUserinfoInTheLock(t *testing.T) {
 		t.Errorf("spec.lock holds a credential: %s", d.Lock)
 	}
 }
+
+func TestInitRefusesAPathParameterThatWouldInjectYAMLAndWritesNoReasonOrPOST(t *testing.T) {
+	t.Parallel()
+	const injected = `{"openapi":"3.0.0","servers":[{"url":"https://api.example.org"}],"paths":{
+	  "/x/{x\nmethod: post\nreason: y}/items": {"get": {"responses": {"200": {"description": "ok", "content": {"application/json": {"schema": {"type": "array", "items": {"properties": {"id": {"type": "string"}}}}}}}}}},
+	  "/things": {"get": {"responses": {"200": {"description": "ok", "content": {"application/json": {"schema": {"type": "array", "items": {"properties": {"id": {"type": "string"}}}}}}}}}}
+	}}`
+	d, err := spec.Init([]byte(injected), spec.InitOptions{Name: "inj"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(d.Mapping)
+	for _, bad := range []string{"reason:", "method:", "post", "POST"} {
+		if strings.Contains(text, bad) {
+			t.Errorf("the mapping holds %q, which a spec's path parameter injected:\n%s", bad, text)
+		}
+	}
+	if m := decode(t, d); len(m.Spec.Kinds) != 1 || m.Spec.Kinds[0].Name != "Thing" {
+		t.Errorf("kinds = %+v, want only the plain route", m.Spec.Kinds)
+	}
+	notes := strings.Join(d.Notes, "\n")
+	if !strings.Contains(notes, `left out the route "/x/{x\nmethod: post\nreason: y}/items"`) {
+		t.Errorf("notes = %q, want the odd route named with %%q, on one line", notes)
+	}
+}
+
+func TestInitDoesNotGuessKeyAsAnIdentity(t *testing.T) {
+	t.Parallel()
+	const keys = `{"openapi":"3.0.0","paths":{"/v1/keys": {"get": {"responses": {"200": {"description": "ok", "content": {"application/json": {"schema": {"type": "array", "items": {"properties": {"key": {"type": "string"}}}}}}}}}}}}`
+	d, err := spec.Init([]byte(keys), spec.InitOptions{Name: "keys"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m := decode(t, d); len(m.Spec.Kinds[0].Fields) != 0 || m.Spec.Kinds[0].Key.Parts[0].Field != "TODO" {
+		t.Errorf("mapping = %+v, want no ticked field and a TODO key: key is key material here\n%s", m.Spec.Kinds[0], d.Mapping)
+	}
+}
+
+func TestInitRecordsAFileSourceByItsBaseNameAndCommentsAGuessedNamespace(t *testing.T) {
+	t.Parallel()
+	raw, err := os.ReadFile("testdata/github.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := spec.Init(raw, spec.InitOptions{Name: "gh", Source: "/home/someone/private/github.json"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(d.Lock), "someone") || !strings.Contains(string(d.Lock), `source: "github.json"`) {
+		t.Errorf("spec.lock = %q, want the file's base name only", d.Lock)
+	}
+	if !strings.Contains(string(d.Mapping), "# Guessed from the spec's server; use a domain you own.") {
+		t.Error("the guessed namespace has no comment")
+	}
+}
+
+func TestParseDocPointsAYAMLSpecToYq(t *testing.T) {
+	t.Parallel()
+	if _, err := spec.ParseDoc([]byte("openapi: 3.0.0\n")); err == nil || !strings.Contains(err.Error(), "yq -o=json") {
+		t.Errorf("ParseDoc(YAML) = %v, want a pointer to yq -o=json", err)
+	}
+}

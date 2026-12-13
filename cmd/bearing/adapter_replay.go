@@ -22,14 +22,14 @@ const goldenFile = "observations.jsonl"
 // through the adapter, with no network, prints the observations and compares
 // them with testdata/. The file is named adapter_replay.go because Go reads
 // any file ending in _test.go as a test.
-func adapterTest(ctx context.Context, args []string, stdout io.Writer) error {
+func adapterTest(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	fs := flag.NewFlagSet("adapter test", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	update := fs.Bool("update", false, "write the observations to testdata/"+goldenFile+" instead of comparing")
 	explain := fs.String("explain", "", "instead of comparing, say how this kind is read: each field's term and each field dropped (names only, never values)")
 	pos, err := parseFlags(fs, args)
 	if errors.Is(err, flag.ErrHelp) {
-		return nil
+		return printHelp(stdout, fs, "bearing adapter test [<dir>] [-update | --explain <kind>]  (default: the current directory)")
 	}
 	if err != nil {
 		return fmt.Errorf("%w: %w", err, errUsage)
@@ -63,6 +63,9 @@ func adapterTest(ctx context.Context, args []string, stdout io.Writer) error {
 		}
 		return writeExplanation(stdout, e)
 	}
+	if len(r.Observations) == 0 {
+		return errors.New("no observations: check the fixtures")
+	}
 	var got bytes.Buffer
 	for _, o := range r.Observations {
 		b, err := model.EncodeJSON(o)
@@ -83,7 +86,7 @@ func adapterTest(ctx context.Context, args []string, stdout io.Writer) error {
 		if err := os.WriteFile(path, got.Bytes(), 0o644); err != nil { //nolint:gosec // source files, not writable by others
 			return err
 		}
-		p := &printer{w: stdout}
+		p := &printer{w: stderr}
 		p.printf("wrote %s (%d observations)\n", path, len(r.Observations))
 		return p.err
 	}
@@ -94,7 +97,7 @@ func adapterTest(ctx context.Context, args []string, stdout io.Writer) error {
 	if diff := lineDiff(string(want), got.String()); diff != "" {
 		return fmt.Errorf("the observations differ from %s (- golden, + replayed); run with -update if the change is wanted:\n%s", path, diff)
 	}
-	p := &printer{w: stdout}
+	p := &printer{w: stderr}
 	p.printf("%s: %d observations match %s\n", dir, len(r.Observations), path)
 	return p.err
 }

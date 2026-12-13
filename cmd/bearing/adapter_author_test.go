@@ -45,6 +45,29 @@ func runAuthor(t *testing.T, args ...string) (string, error) {
 	return out.String(), err
 }
 
+// assertFixturesCarryCanaries fails unless every canary is in a fixture, so a
+// clean leak check is not a check of nothing.
+func assertFixturesCarryCanaries(t *testing.T, dir string) {
+	t.Helper()
+	entries, err := os.ReadDir(filepath.Join(dir, "fixtures"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var all strings.Builder
+	for _, e := range entries {
+		b, err := os.ReadFile(filepath.Join(dir, "fixtures", e.Name())) //nolint:gosec // a temp file
+		if err != nil {
+			t.Fatal(err)
+		}
+		all.Write(b)
+	}
+	for _, c := range canaries {
+		if !strings.Contains(all.String(), c) {
+			t.Fatalf("the fixtures do not carry canary %q", c)
+		}
+	}
+}
+
 func initK8s(t *testing.T, extra ...string) string {
 	t.Helper()
 	dir := filepath.Join(t.TempDir(), "k8s")
@@ -239,7 +262,8 @@ func TestAdapterAuthoringLoopCheckThenTestThenUpdateThenAChangeFails(t *testing.
 	if _, err := runAuthor(t, "test", dir); err == nil || !strings.Contains(err.Error(), "no golden") {
 		t.Errorf("test before -update = %v, want it to say there is no golden", err)
 	}
-	if out, err := runAuthor(t, "test", "-update", dir); err != nil || !strings.Contains(out, "wrote") {
+	assertFixturesCarryCanaries(t, dir)
+	if out, err := runAuthor(t, "test", "-update", dir); err != nil {
 		t.Fatalf("test -update = %v\n%s", err, out)
 	}
 	golden, err := os.ReadFile(filepath.Join(dir, "testdata", "observations.jsonl")) //nolint:gosec // a temp file
@@ -248,7 +272,7 @@ func TestAdapterAuthoringLoopCheckThenTestThenUpdateThenAChangeFails(t *testing.
 	}
 	testkit.AssertNoLeaks(t, golden, canaries...)
 	out, err := runAuthor(t, "test", dir)
-	if err != nil || !strings.Contains(out, "match") {
+	if err != nil {
 		t.Fatalf("test against its own golden = %v\n%s", err, out)
 	}
 	testkit.AssertNoLeaks(t, out, canaries...)
@@ -280,6 +304,7 @@ func TestAdapterTestWillNotBlessASecretLookingFieldThatCheckRefuses(t *testing.T
 func TestAdapterTestExplainNamesFieldsTermsAndDroppedFieldsAndLeaksNoCanary(t *testing.T) {
 	t.Parallel()
 	dir := readyK8s(t)
+	assertFixturesCarryCanaries(t, dir)
 	out, err := runAuthor(t, "test", dir, "--explain", "Deployment")
 	if err != nil {
 		t.Fatalf("test --explain = %v\n%s", err, out)
@@ -418,5 +443,73 @@ func TestAdapterInitFailsOnASpecItCannotReadOrUse(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, "out")); err == nil {
 		t.Error("a failed init left a directory behind")
+	}
+}
+
+func TestAdapterTestWritesItsStatusToStderrAndRefusesZeroObservations(t *testing.T) {
+	t.Parallel()
+	dir := readyK8s(t)
+	var out, errOut bytes.Buffer
+	if err := adapterTest(t.Context(), []string{"-update", dir}, &out, &errOut); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out.String(), "wrote ") || !strings.Contains(errOut.String(), "wrote ") {
+		t.Errorf("stdout = %q, stderr = %q; want the status line on stderr only, so stdout stays the JSON lines", out.String(), errOut.String())
+	}
+	out.Reset()
+	errOut.Reset()
+	if err := adapterTest(t.Context(), []string{dir}, &out, &errOut); err != nil || !strings.Contains(errOut.String(), "match") || strings.Contains(out.String(), "match") {
+		t.Errorf("a matching run = %v, stdout %q, stderr %q", err, out.String(), errOut.String())
+	}
+	// Fixtures that answer with no items give no observations: no golden, no match.
+	fixture(t, dir, "namespaces.json", map[string]any{"path": "/api/v1/namespaces", "query": "limit=100", "body": map[string]any{"metadata": map[string]any{}, "items": []any{}}})
+	os.Remove(filepath.Join(dir, "testdata", "observations.jsonl")) //nolint:errcheck // a temp file
+	for _, args := range [][]string{{"-update", dir}, {dir}} {
+		if err := adapterTest(t.Context(), args, &out, &errOut); err == nil || !strings.Contains(err.Error(), "no observations: check the fixtures") {
+			t.Errorf("adapter test %v with no observations = %v, want the refusal", args, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(dir, "testdata", "observations.jsonl")); err == nil {
+		t.Error("-update wrote a vacuous golden")
+	}
+}
+
+func TestAdapterCommandsPrintTheirFlagDefaultsForHelp(t *testing.T) {
+	t.Parallel()
+	for sub, want := range map[string][]string{"init": {"-spec", "-token-env", "-route"}, "check": {"usage:", "current directory"}, "test": {"-update", "-explain"}} {
+		out, err := runAuthor(t, sub, "-h")
+		if err != nil {
+			t.Errorf("adapter %s -h = %v", sub, err)
+		}
+		for _, w := range want {
+			if !strings.Contains(out, w) {
+				t.Errorf("adapter %s -h printed %q, want %q", sub, out, w)
+			}
+		}
+	}
+}
+
+func TestAdapterInitRefusesAGoKeywordPackageAndLeavesNothingBehindOnAWriteError(t *testing.T) {
+	t.Parallel()
+	var out bytes.Buffer
+	if err := adapterInit(t.Context(), authorEnvFor(noEnv), []string{"func", "--spec", k8sSpec, "--dir", filepath.Join(t.TempDir(), "f"), "--middleware"}, &out); err == nil || !strings.Contains(err.Error(), "keyword") {
+		t.Errorf("init func --middleware = %v, want a keyword refusal", err)
+	}
+	dir := filepath.Join(t.TempDir(), "k8s")
+	if err := os.MkdirAll(dir, 0o755); err != nil { //nolint:gosec // a temp directory
+		t.Fatal(err)
+	}
+	// testdata is a file, so the third write fails after the first three succeed.
+	if err := os.WriteFile(filepath.Join(dir, "testdata"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	err := adapterInit(t.Context(), authorEnvFor(noEnv), []string{"k8s", "--spec", k8sSpec, "--dir", dir}, &out)
+	if err == nil || !strings.HasPrefix(err.Error(), "adapter init: write "+filepath.Join(dir, "testdata")) {
+		t.Errorf("init = %v, want an error naming the failed write", err)
+	}
+	for _, name := range []string{"adapter_mapping.yaml", "spec.lock", "spec.json", "fixtures"} {
+		if _, err := os.Stat(filepath.Join(dir, name)); err == nil {
+			t.Errorf("a failed init left %s behind", name)
+		}
 	}
 }

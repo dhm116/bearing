@@ -5,8 +5,9 @@
 apiVersion: bearing/v1alpha1
 kind: AdapterMapping
 metadata:
-  name: github
+  name: "github"
 spec:
+  # Guessed from the spec's server; use a domain you own. This namespace and key_namespace name your terms and keys.
   namespace: com.github
   version: 0.1.0
   key_namespace: github
@@ -15,8 +16,8 @@ spec:
       routes:
         - path: "/orgs/{org}/repos"
           params:
-            - name: org
-              config: org  # set params.org in the Source's settings
+            - name: "org"
+              config: "org"  # set params.org in the Source's settings
           paging:
             style: link_header
             size_param: "per_page"
@@ -24,7 +25,7 @@ spec:
       key:
         key_type: repository
         parts:
-          - config: org
+          - config: "org"
           - field: "id"
       fields:
         - path: "full_name"
@@ -67,8 +68,8 @@ spec:
       routes:
         - path: "/orgs/{org}/teams"
           params:
-            - name: org
-              config: org  # set params.org in the Source's settings
+            - name: "org"
+              config: "org"  # set params.org in the Source's settings
           paging:
             style: link_header
             size_param: "per_page"
@@ -76,7 +77,7 @@ spec:
       key:
         key_type: team
         parts:
-          - config: org
+          - config: "org"
           - field: "id"
       fields:
         - path: "id"

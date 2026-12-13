@@ -23,15 +23,18 @@ func NewHTTPClient() *http.Client {
 	return &http.Client{Timeout: FetchTimeout, Transport: otelhttp.NewTransport(http.DefaultTransport)}
 }
 
-// IsURL reports whether a --spec argument is a URL rather than a path.
-func IsURL(source string) bool {
-	return strings.HasPrefix(source, "http://") || strings.HasPrefix(source, "https://")
+// isURL reports whether a --spec argument is a URL rather than a path. The
+// scheme is read case-insensitively, so HTTPS://user:pw@host is a URL, refused
+// by checkSourceURL, and never taken for a path that an error would echo.
+func isURL(source string) bool {
+	l := strings.ToLower(source)
+	return strings.HasPrefix(l, "http://") || strings.HasPrefix(l, "https://")
 }
 
-// CheckSourceURL refuses a spec URL that could carry a credential: userinfo
+// checkSourceURL refuses a spec URL that could carry a credential: userinfo
 // or a query string. The credential goes in an environment variable instead.
 // It also wants https, or http to a loopback address. The URL is never echoed.
-func CheckSourceURL(raw string) (*url.URL, error) {
+func checkSourceURL(raw string) (*url.URL, error) {
 	u, err := url.Parse(raw)
 	switch {
 	case err != nil:
@@ -61,13 +64,13 @@ func Fetch(ctx context.Context, hc *http.Client, source, tokenEnv string, getenv
 }
 
 func fetch(ctx context.Context, hc *http.Client, source, tokenEnv string, getenv func(string) string, limit int64) ([]byte, error) {
-	if !IsURL(source) {
+	if !isURL(source) {
 		if tokenEnv != "" {
 			return nil, errors.New("--token-env is for a spec URL, not a file")
 		}
-		return readFile(source, limit)
+		return ReadRegular(source, limit)
 	}
-	u, err := CheckSourceURL(source)
+	u, err := checkSourceURL(source)
 	if err != nil {
 		return nil, err
 	}
@@ -116,6 +119,3 @@ func fetch(ctx context.Context, hc *http.Client, source, tokenEnv string, getenv
 	}
 	return b, nil
 }
-
-// ReadRegular reads a regular file of at most limit bytes.
-func ReadRegular(path string, limit int64) ([]byte, error) { return readFile(path, limit) }

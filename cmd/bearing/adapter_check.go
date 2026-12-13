@@ -17,7 +17,7 @@ func adapterCheck(_ context.Context, args []string, stdout io.Writer) error {
 	fs.SetOutput(io.Discard)
 	pos, err := parseFlags(fs, args)
 	if errors.Is(err, flag.ErrHelp) {
-		return nil
+		return printHelp(stdout, fs, "bearing adapter check [<dir>]  (default: the current directory)")
 	}
 	if err != nil {
 		return fmt.Errorf("%w: %w", err, errUsage)
@@ -27,6 +27,14 @@ func adapterCheck(_ context.Context, args []string, stdout io.Writer) error {
 		return err
 	}
 	return checkDir(dir, stdout)
+}
+
+// printHelp prints a command's usage and its flags' defaults to stdout.
+func printHelp(stdout io.Writer, fs *flag.FlagSet, usage string) error {
+	fmt.Fprintln(stdout, "usage:", usage) //nolint:errcheck // help text on stdout
+	fs.SetOutput(stdout)
+	fs.PrintDefaults()
+	return nil
 }
 
 func dirArg(pos []string) (string, error) {

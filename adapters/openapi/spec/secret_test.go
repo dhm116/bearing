@@ -26,6 +26,17 @@ func TestLooksSecretMatchesEachSegmentCaseInsensitivelyAfterSplitting(t *testing
 		{"args", true},
 		{"credentials", true},
 		{"AUTH", true},
+		{"accessKey", true},
+		{"ssh_key", true},
+		{"signingKey", true},
+		{"session-key", true},
+		{"passphrase", true},
+		{"jwt", true},
+		{"Cookie", true},
+		{"dsn", true},
+		{"pwd", true},
+		{"bearer", true},
+		{"authentication", true},
 		{"apikey", true},
 		{"imagePullSecrets", true},
 		{"author", false},
@@ -38,6 +49,9 @@ func TestLooksSecretMatchesEachSegmentCaseInsensitivelyAfterSplitting(t *testing
 		{"metadata.labels.team", false},
 		{"public_key_id", false},
 		{"api", false},
+		{"key", false},
+		{"keyed", false},
+		{"hotkey", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

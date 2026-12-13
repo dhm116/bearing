@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"go/format"
+	"go/token"
 	"io"
 	"net/http"
 	"os"
@@ -68,7 +69,7 @@ func adapterInit(ctx context.Context, env authorEnv, args []string, stdout io.Wr
 	fs.Var(&routes, "route", "read only this list route, such as /orgs/{org}/repos (repeatable; default every list route)")
 	pos, err := parseFlags(fs, args)
 	if errors.Is(err, flag.ErrHelp) {
-		return nil
+		return printHelp(stdout, fs, "bearing adapter init <name> --spec <file|https URL> [flags]")
 	}
 	if err != nil {
 		return fmt.Errorf("%w: %w", err, errUsage)
@@ -79,6 +80,9 @@ func adapterInit(ctx context.Context, env authorEnv, args []string, stdout io.Wr
 	name := pos[0]
 	if !adapterName.MatchString(name) {
 		return fmt.Errorf("adapter name %q must be lowercase letters, digits and hyphens, and start with a letter", name)
+	}
+	if *middleware && token.IsKeyword(strings.ReplaceAll(name, "-", "")) {
+		return fmt.Errorf("--middleware makes the directory a Go package named %q, which is a Go keyword; pick another name", strings.ReplaceAll(name, "-", ""))
 	}
 	if *dir == "" {
 		*dir = filepath.Join("adapters", name)
@@ -117,14 +121,28 @@ func adapterInit(ctx context.Context, env authorEnv, args []string, stdout io.Wr
 		}
 	}
 	p := &printer{w: stdout}
+	_, statErr := os.Stat(*dir)
+	existed := statErr == nil
+	var made []string
 	for _, f := range files {
 		path := filepath.Join(*dir, f.name)
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil { //nolint:gosec // a directory of source files, read by others
-			return err
+		err := os.MkdirAll(filepath.Dir(path), 0o755) //nolint:gosec // a directory of source files, read by others
+		if err == nil {
+			err = os.WriteFile(path, f.data, 0o644) //nolint:gosec // source files, not writable by others
 		}
-		if err := os.WriteFile(path, f.data, 0o644); err != nil { //nolint:gosec // source files, not writable by others
-			return err
+		if err != nil {
+			// Leave nothing half written: remove what this run made.
+			for _, m := range made {
+				_ = os.Remove(m)
+			}
+			for _, d := range []string{"fixtures", "testdata", ""} {
+				if d != "" || !existed {
+					_ = os.Remove(filepath.Join(*dir, d)) // only if empty
+				}
+			}
+			return fmt.Errorf("adapter init: write %s: %w", path, err)
 		}
+		made = append(made, path)
 		p.printf("wrote %s\n", path)
 	}
 	for _, n := range d.Notes {

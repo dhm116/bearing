@@ -19,7 +19,7 @@ var (
 	sizeParams  = map[string]bool{"limit": true, "perpage": true, "pagesize": true, "maxresults": true, "top": true, "size": true}
 )
 
-func compact(s string) string { return strings.Join(Words(s), "") }
+func compact(s string) string { return strings.Join(words(s), "") }
 
 // defaultPageSize is the size init asks for when the spec names a size
 // parameter and does not say its largest.
@@ -124,7 +124,7 @@ func (g *guesser) yaml() []byte {
 	w(0, "apiVersion: bearing/v1alpha1")
 	w(0, "kind: AdapterMapping")
 	w(0, "metadata:")
-	w(1, "name: ", g.o.Name)
+	w(1, "name: ", quote(g.o.Name))
 	w(0, "spec:")
 	ns := g.namespace()
 	keyNS := "TODO"
@@ -133,6 +133,7 @@ func (g *guesser) yaml() []byte {
 		w(1, "# TODO: the namespace your terms live in, a reverse domain such as com.example.")
 	} else {
 		keyNS = ns[strings.LastIndex(ns, ".")+1:]
+		w(1, "# Guessed from the spec's server; use a domain you own. This namespace and key_namespace name your terms and keys.")
 	}
 	w(1, "namespace: ", ns)
 	w(1, "version: 0.1.0")
@@ -150,12 +151,12 @@ func (g *guesser) yaml() []byte {
 				w(5, "params:")
 			}
 			for _, p := range r.params {
-				w(6, "- name: ", p.name)
+				w(6, "- name: ", quote(p.name))
 				if p.fromKind != "" {
 					w(7, "from_kind: ", p.fromKind)
 					w(7, "field: ", quote(p.field))
 				} else {
-					w(7, "config: ", p.name, "  # set params.", p.name, " in the Source's settings")
+					w(7, "config: ", quote(p.name), "  # set params.", p.name, " in the Source's settings")
 				}
 			}
 			switch pg := r.paging; pg.style {
@@ -183,7 +184,7 @@ func (g *guesser) yaml() []byte {
 			if p == "TODO" {
 				w(5, "- field: TODO  # no id or name field found")
 			} else if cfg, ok := strings.CutPrefix(p, "config:"); ok {
-				w(5, "- config: ", cfg)
+				w(5, "- config: ", quote(cfg))
 			} else {
 				w(5, "- field: ", quote(p))
 			}
