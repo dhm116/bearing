@@ -35,7 +35,7 @@ func TestStoreApplierValidatesAgainstAConfiguredRegistry(t *testing.T) {
 	if err := (StoreApplier{Store: d, Registry: model.Core()}).Apply(t.Context(), testSource, page, Completion{}); err == nil {
 		t.Fatal("applied a configured kind against the core registry")
 	}
-	if err := (StoreApplier{Store: d, Registry: reg}).Apply(t.Context(), testSource, page, Completion{}); err != nil {
+	if err := (StoreApplier{Store: d, Registry: reg, Operator: "io.k8s"}).Apply(t.Context(), testSource, page, Completion{}); err != nil {
 		t.Fatalf("got %v, want the configured kind accepted", err)
 	}
 	if e, err := d.Entity(t.Context(), o.GetData().GetEntity().GetKey()); err != nil || e.Kind != "io.k8s:Service" {
@@ -116,10 +116,10 @@ func TestStoreApplierDropsAnObservationOfARetiredKind(t *testing.T) {
 		t.Fatal(err)
 	}
 	d := newDuck(t, time.Now)
-	if _, err := d.SyncVocabulary(t.Context(), booted, time.Now(), testkit.ModulesOf(booted)...); err != nil {
+	if _, err := d.SyncVocabulary(t.Context(), booted, time.Now(), nil, testkit.ModulesOf(booted)...); err != nil {
 		t.Fatal(err)
 	}
-	read, err := d.SyncVocabulary(t.Context(), model.Core(), time.Now(), testkit.ModulesOf(model.Core())...) // reboot without the kind
+	read, err := d.SyncVocabulary(t.Context(), model.Core(), time.Now(), nil, testkit.ModulesOf(model.Core())...) // reboot without the kind
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -154,10 +154,10 @@ func TestStoreApplierDropsAPageOfAnUnconfiguredSource(t *testing.T) {
 		t.Fatal(err)
 	}
 	d := newDuck(t, time.Now)
-	if _, err := d.SyncVocabulary(t.Context(), booted, time.Now(), testkit.ModulesOf(booted)...); err != nil {
+	if _, err := d.SyncVocabulary(t.Context(), booted, time.Now(), nil, testkit.ModulesOf(booted)...); err != nil {
 		t.Fatal(err)
 	}
-	read, err := d.SyncVocabulary(t.Context(), model.Core(), time.Now(), testkit.ModulesOf(model.Core())...)
+	read, err := d.SyncVocabulary(t.Context(), model.Core(), time.Now(), nil, testkit.ModulesOf(model.Core())...)
 	if err != nil {
 		t.Fatal(err)
 	}

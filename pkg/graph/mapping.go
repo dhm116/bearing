@@ -57,6 +57,8 @@ type MappingRow struct {
 type MappingFilter struct {
 	ID     string
 	Status Status
+	// Limit bounds how many rows come back, by id; zero means all.
+	Limit int
 }
 
 // MappingChange is one mapping decision, as Q3 lists it (ADR 11 as amended

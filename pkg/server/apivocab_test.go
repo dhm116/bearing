@@ -206,3 +206,142 @@ func TestMappingAcceptsThatRaceApplyTheFirstAndDropTheSecond(t *testing.T) {
 		t.Errorf("got %+v, %v, want the mapping in force", rows, err)
 	}
 }
+
+func TestAPIMappingsTakesALimitFromOneToAThousand(t *testing.T) {
+	t.Parallel()
+	w := newAPIWorld(t)
+	if err := w.mem.PutMappings(t.Context(), []vocab.Mapping{{
+		ID: "catalog-title", Version: 1, Subject: "title", Predicate: vocab.CloseMatch, Object: "name",
+		Author: "catalog-acme", Justification: "a title names a thing", Proposed: true,
+	}}, w.clk.Now()); err != nil {
+		t.Fatal(err)
+	}
+	count := func(target string) int {
+		rec := w.do("reader", http.MethodGet, target)
+		var listed struct {
+			Mappings []query.Mapping `json:"mappings"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &listed); err != nil || rec.Code != http.StatusOK {
+			t.Fatalf("%s: got %d %s", target, rec.Code, rec.Body.String())
+		}
+		return len(listed.Mappings)
+	}
+	if n, one := count("/v1/vocab/mappings"), count("/v1/vocab/mappings?limit=1"); n != 2 || one != 1 {
+		t.Errorf("got %d without a limit and %d with limit=1, want 2 and 1", n, one)
+	}
+	for _, target := range []string{"/v1/vocab/mappings?limit=0", "/v1/vocab/mappings?limit=1001", "/v1/vocab/mappings?limit=x"} {
+		if rec := w.do("reader", http.MethodGet, target); rec.Code != http.StatusBadRequest {
+			t.Errorf("%s: got %d, want 400", target, rec.Code)
+		}
+	}
+}
+
+// An id can have two open versions: one in force and a newer proposal beside
+// it. Each decision names its version, and is checked and applied against
+// that one, so neither blocks the other.
+func TestAPIDecidesEachOfTwoOpenVersions(t *testing.T) {
+	t.Parallel()
+	w := newAPIWorld(t)
+	w.start()
+	decide := func(body string) {
+		t.Helper()
+		decisionLogged(t, w.decideMapping("admin", body))
+		waitFor(t, "the decision to be applied", func() bool { return w.drained(identityPartition) })
+	}
+	open := func() map[int]graph.Status {
+		rows, err := w.mem.Mappings(t.Context(), graph.MappingFilter{ID: "catalog-slug"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := map[int]graph.Status{}
+		for _, r := range rows {
+			out[r.Version] = r.Status
+		}
+		return out
+	}
+	propose := func(v int) {
+		t.Helper()
+		w.clk.Advance(time.Minute)
+		if err := w.mem.PutMappings(t.Context(), []vocab.Mapping{{
+			ID: "catalog-slug", Version: v, Subject: "slug", Predicate: vocab.CloseMatch, Object: "name",
+			Author: "catalog-acme", Justification: "a slug is a short name", Proposed: true,
+		}}, w.clk.Now()); err != nil {
+			t.Fatal(err)
+		}
+		w.clk.Advance(time.Minute)
+	}
+	decide(`{"decision":"accept","mapping_id":"catalog-slug","version":1,"reason":"yes"}`)
+	propose(2)
+	if got := open(); got[1] != graph.Asserted || got[2] != graph.Proposed || len(got) != 2 {
+		t.Fatalf("got %v, want version 1 in force and 2 proposed", got)
+	}
+	decide(`{"decision":"reject","mapping_id":"catalog-slug","version":2,"reason":"not yet"}`)
+	if got := open(); got[1] != graph.Asserted || len(got) != 1 {
+		t.Fatalf("after rejecting 2: got %v, want version 1 still in force", got)
+	}
+	propose(3)
+	decide(`{"decision":"end","mapping_id":"catalog-slug","version":1,"reason":"retire it"}`)
+	if got := open(); got[3] != graph.Proposed || len(got) != 1 {
+		t.Fatalf("after ending 1: got %v, want only the proposal 3", got)
+	}
+	decide(`{"decision":"accept","mapping_id":"catalog-slug","version":3,"reason":"better"}`)
+	if got := open(); got[3] != graph.Asserted || len(got) != 1 {
+		t.Fatalf("after accepting 3: got %v, want version 3 in force", got)
+	}
+	propose(4)
+	decide(`{"decision":"accept","mapping_id":"catalog-slug","version":4,"reason":"newer"}`)
+	if got := open(); got[4] != graph.Asserted || len(got) != 1 {
+		t.Fatalf("after accepting 4 beside 3: got %v, want version 4 alone in force", got)
+	}
+}
+
+// A decision with no version ends the version in force, and accepts or
+// rejects the newest open one.
+func TestAPIDecisionWithoutAVersionEndsTheOneInForceAndDecidesTheNewestOtherwise(t *testing.T) {
+	t.Parallel()
+	w := newAPIWorld(t)
+	w.start()
+	decide := func(body string) {
+		t.Helper()
+		decisionLogged(t, w.decideMapping("admin", body))
+		waitFor(t, "the decision to be applied", func() bool { return w.drained(identityPartition) })
+	}
+	open := func() map[int]graph.Status {
+		t.Helper()
+		rows, err := w.mem.Mappings(t.Context(), graph.MappingFilter{ID: "catalog-slug"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := map[int]graph.Status{}
+		for _, r := range rows {
+			out[r.Version] = r.Status
+		}
+		return out
+	}
+	propose := func(v int) {
+		t.Helper()
+		w.clk.Advance(time.Minute)
+		if err := w.mem.PutMappings(t.Context(), []vocab.Mapping{{
+			ID: "catalog-slug", Version: v, Subject: "slug", Predicate: vocab.CloseMatch, Object: "name",
+			Author: "catalog-acme", Justification: "a slug is a short name", Proposed: true,
+		}}, w.clk.Now()); err != nil {
+			t.Fatal(err)
+		}
+		w.clk.Advance(time.Minute)
+	}
+	decide(`{"decision":"accept","mapping_id":"catalog-slug","reason":"yes"}`)
+	propose(2)
+	decide(`{"decision":"accept","mapping_id":"catalog-slug","reason":"the newest"}`)
+	if got := open(); got[2] != graph.Asserted || len(got) != 1 {
+		t.Fatalf("accept with no version: got %v, want version 2 in force", got)
+	}
+	propose(3)
+	decide(`{"decision":"end","mapping_id":"catalog-slug","reason":"retire it"}`)
+	if got := open(); got[3] != graph.Proposed || len(got) != 1 {
+		t.Fatalf("end with no version: got %v, want version 2 ended and the proposal 3 left", got)
+	}
+	decide(`{"decision":"reject","mapping_id":"catalog-slug","reason":"no"}`)
+	if got := open(); len(got) != 0 {
+		t.Fatalf("reject with no version: got %v, want nothing open", got)
+	}
+}

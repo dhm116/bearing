@@ -125,7 +125,7 @@ func (v *vocabRun) bootModule(yaml string) {
 	if err != nil {
 		v.t.Fatal(err)
 	}
-	read, err := v.store.SyncVocabulary(v.t.Context(), reg, v.clock.Now(), modules...)
+	read, err := v.store.SyncVocabulary(v.t.Context(), reg, v.clock.Now(), nil, modules...)
 	if err != nil {
 		v.t.Fatal(err)
 	}
@@ -139,6 +139,9 @@ func (v *vocabRun) bootModule(yaml string) {
 	v.applier = server.StoreApplier{
 		Store: v.store, Registry: read, Authority: map[string]func(model.Key) bool{"kubernetes-acme": authoritative(v.t, "kubernetes")},
 		Active: map[string][]model.Kind{"kubernetes-acme": v.active},
+	}
+	for _, m := range modules {
+		v.applier.Operator = m.Namespace // as boot sets it
 	}
 	v.q = &query.Querier{Graph: v.store, Now: v.clock.Now}
 }

@@ -209,7 +209,7 @@ func plans(w *world) ([]sourcePlan, error) {
 	if err != nil {
 		return nil, err
 	}
-	decls, err := loadDeclarations(w.settings, model.Core())
+	decls, err := readDeclarations(w.settings)
 	if err != nil {
 		return nil, err
 	}

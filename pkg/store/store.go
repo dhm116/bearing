@@ -133,24 +133,67 @@ func (i *instrumented) SetRegistry(r *model.Registry) {
 
 // SyncVocabulary writes the booted vocabulary to a backend that keeps one
 // (internal/duckstore) and returns the registry to read with; others return
-// reg unchanged. modules are the non-core modules to record beside it.
-func (i *instrumented) SyncVocabulary(ctx context.Context, reg *model.Registry, now time.Time, modules ...vocab.Module) (*model.Registry, error) {
+// reg unchanged. modules are the non-core modules to record beside it, and
+// pins say which adapter may publish a namespace.
+func (i *instrumented) SyncVocabulary(ctx context.Context, reg *model.Registry, now time.Time, pins vocab.Pins, modules ...vocab.Module) (*model.Registry, error) {
 	if s, ok := i.Store.(interface {
-		SyncVocabulary(context.Context, *model.Registry, time.Time, ...vocab.Module) (*model.Registry, error)
+		SyncVocabulary(context.Context, *model.Registry, time.Time, vocab.Pins, ...vocab.Module) (*model.Registry, error)
 	}); ok {
-		return s.SyncVocabulary(ctx, reg, now, modules...)
+		return s.SyncVocabulary(ctx, reg, now, pins, modules...)
 	}
 	return reg, nil
+}
+
+// CheckModules checks adapter modules against what a backend that keeps a
+// vocabulary holds (internal/duckstore), one error per module. Others keep no
+// vocabulary and refuse every adapter module.
+func (i *instrumented) CheckModules(ctx context.Context, pins vocab.Pins, modules []vocab.Module) []error {
+	if s, ok := i.Store.(interface {
+		CheckModules(context.Context, vocab.Pins, []vocab.Module) []error
+	}); ok {
+		return s.CheckModules(ctx, pins, modules)
+	}
+	errs := make([]error, len(modules))
+	for n := range errs {
+		errs[n] = errors.New("store: the store keeps no vocabulary, so it takes no adapter module")
+	}
+	return errs
+}
+
+// AdapterNamespaces maps each namespace an adapter holds to its name, for a
+// backend that keeps a vocabulary (internal/duckstore); others hold none.
+func (i *instrumented) AdapterNamespaces(ctx context.Context) (map[string]string, error) {
+	if s, ok := i.Store.(interface {
+		AdapterNamespaces(context.Context) (map[string]string, error)
+	}); ok {
+		return s.AdapterNamespaces(ctx)
+	}
+	return nil, nil
+}
+
+// PutSuggestions stores an adapter's suggestions, proposed, in a backend that
+// keeps mappings (internal/duckstore); others have nowhere to put them.
+func (i *instrumented) PutSuggestions(ctx context.Context, adapter string, ms []vocab.Mapping, now time.Time) error {
+	if s, ok := i.Store.(interface {
+		PutSuggestions(context.Context, string, []vocab.Mapping, time.Time) error
+	}); ok {
+		return s.PutSuggestions(ctx, adapter, ms, now)
+	}
+	if len(ms) > 0 {
+		return errors.New("store: put suggestions: the store keeps no mappings")
+	}
+	return nil
 }
 
 // PutMappings writes the settings' mappings to a backend that keeps them
 // (internal/duckstore). Others have nowhere to put them, so mappings are an
 // error rather than silently dropped.
-func (i *instrumented) PutMappings(ctx context.Context, ms []vocab.Mapping, now time.Time) error {
+// held are settings mappings boot holds as they are (see duckstore).
+func (i *instrumented) PutMappings(ctx context.Context, ms []vocab.Mapping, now time.Time, held ...string) error {
 	if s, ok := i.Store.(interface {
-		PutMappings(context.Context, []vocab.Mapping, time.Time) error
+		PutMappings(context.Context, []vocab.Mapping, time.Time, ...string) error
 	}); ok {
-		return s.PutMappings(ctx, ms, now)
+		return s.PutMappings(ctx, ms, now, held...)
 	}
 	if len(ms) > 0 {
 		return errors.New("store: put mappings: the store keeps no mappings")

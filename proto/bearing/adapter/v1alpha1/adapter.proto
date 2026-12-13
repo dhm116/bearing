@@ -63,6 +63,39 @@ message DescribeResponse {
   // other adapter has to leave it unset; boot refuses either mismatch,
   // naming both.
   bool takes_adapter_mapping = 10;
+  // Mappings and derives rules from the module's terms to core or operator
+  // terms (ADR 13). They arrive proposed, and run or answer only once the
+  // operator accepts them.
+  repeated MappingSuggestion suggestions = 11;
+}
+
+// MappingSuggestion is one ADR 13 mapping or derives rule an adapter
+// suggests. The core names it after the adapter that sent it, so one adapter
+// can never take another's id or a settings id, and sets its author the same
+// way: neither comes from the adapter.
+message MappingSuggestion {
+  // Names the suggestion across its versions, within the adapter: lowercase
+  // letters, digits, "-" and "_". Required.
+  string id = 1;
+  // The version, from 1. A changed body is a new version. Required.
+  uint32 version = 2;
+  // A term of the adapter's module, by full name ("com.github:Team"). For
+  // derives, the kind the rule reads. Required.
+  string subject = 3;
+  // "broader", "exact_match", "close_match" or "derives". Required.
+  string predicate = 4;
+  // A core term by its bare name ("Team"), or an operator term by full name.
+  // For derives, the relation the rule makes. Required.
+  string object = 5;
+  // Why, shown with the suggestion while it waits for a decision.
+  string justification = 6;
+  // For derives: the kind of the record the relation points at.
+  string target_kind = 7;
+  // For derives: a Go template over the observation's fields that renders
+  // the target's key.
+  string key = 8;
+  // For derives: the rule guesses, so its facts are only proposed.
+  bool guess = 9;
 }
 
 // VocabularyModule is the terms one owner publishes in one namespace, at one

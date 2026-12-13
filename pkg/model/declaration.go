@@ -177,7 +177,7 @@ func (c *checker) field(path string, kind Kind, f *modelv1alpha1.FieldDeclaratio
 		if c.reg.Valid(kind) && !c.reg.InDomain(pred, kind) {
 			c.add(codeDomainMismatch, path+".predicate", "%q is not an attribute of %s", clip(name), clip(string(kind)))
 		}
-	case !ValidAttributeName(name):
+	case !ValidPredicateName(name):
 		c.add(codeMalformed, path+".predicate", "%q is not an attribute name", clip(name))
 	}
 	switch {
