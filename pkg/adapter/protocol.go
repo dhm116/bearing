@@ -29,6 +29,7 @@ import (
 	eventv1alpha1 "bearing.example/gen/go/bearing/event/v1alpha1"
 	modelv1alpha1 "bearing.example/gen/go/bearing/model/v1alpha1"
 	"bearing.example/pkg/model"
+	"bearing.example/pkg/vocab"
 )
 
 // ProtocolVersion is the version of the adapter service this package speaks,
@@ -216,4 +217,21 @@ func CheckAPIURL(field, raw string) error {
 		}
 	}
 	return &Error{Code: CodeInvalidParams, Message: "config: " + field + " must be an https URL (http only to a loopback address)"}
+}
+
+// ModuleOf is the module an adapter sent in Describe, as the core stores it,
+// checked (vocab.Module.Check). Its Adapter is name, the adapter's settings
+// name, never anything the adapter said.
+func ModuleOf(name string, pb *adapterv1alpha1.VocabularyModule) (vocab.Module, error) {
+	m := vocab.Module{Namespace: pb.GetNamespace(), Version: pb.GetVersion(), Adapter: name}
+	if src := pb.GetSource(); src != nil {
+		m.Source = vocab.Source{Repo: src.GetRepo(), Path: src.GetPath(), Commit: src.GetCommit(), SHA256: src.GetSha256()}
+	}
+	for _, t := range pb.GetTerms() {
+		m.Terms = append(m.Terms, vocab.Term{
+			Name: t.GetName(), Type: t.GetType(), ValueType: t.GetValueType(), Cardinality: t.GetCardinality(), Conflict: t.GetConflict(),
+			Domain: t.GetDomain(), Range: t.GetRange(),
+		})
+	}
+	return m, m.Check()
 }

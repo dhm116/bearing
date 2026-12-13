@@ -210,7 +210,7 @@ func Assemble(ctx context.Context, s *Settings, env Env) (r *Running, err error)
 			p := pubs[i]
 			if e == nil {
 				var next *model.Registry
-				if next, e = withModule(reg, p.module); e == nil {
+				if next, e = reg.WithModule(p.module); e == nil {
 					reg, taken, modules = next, append(taken, p), append(modules, p.module)
 					continue
 				}

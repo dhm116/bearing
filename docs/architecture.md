@@ -122,6 +122,11 @@ the relations and attributes that go with them, are the **vocabulary**
   term already stored is refused at start, naming its sources: Bearing boots,
   and those sources do not run. Suggestions are stored as proposed, under the
   adapter's name (`github/team-is-team`), until a person accepts them.
+  An adapter's kind is its view of the term it is `broader` than, so two
+  adapters' kinds under one term lie on one line of descent: GitHub's
+  `com.github:User` and authentik's `io.goauthentik:User`, both broader than
+  `Person`, can be joined as one person. Matching and record names read an
+  adapter's predicates through `exact_match`, as answers do.
 - **A parent** (`extends`) says what a configured kind is a kind of: a
   `io.k8s:Service` extending `Component` is a `Component`. A question about a
   kind also covers its descendants, so question 1 about components answers

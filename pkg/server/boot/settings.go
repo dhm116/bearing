@@ -146,6 +146,17 @@ type RuleSettings struct {
 // settingsAuthor is the author of the mappings the settings file holds.
 const settingsAuthor = vocab.SettingsAuthor
 
+// StoredMappings is the settings' mappings and rules, checked against reg, with
+// the stored names the loaded modules give them: what boot asserts. modules
+// are the operator's and the adapters' modules behind reg.
+func (s *Settings) StoredMappings(reg *model.Registry, modules ...vocab.Module) ([]vocab.Mapping, error) {
+	names, err := s.names(namespacesOf(modules)...)
+	if err != nil {
+		return nil, err
+	}
+	return s.mappings(reg, names)
+}
+
 // mappings checks the settings' mappings and rules against reg, the booted
 // vocabulary, and returns them with stored names.
 func (s *Settings) mappings(reg *model.Registry, names *vocab.Names) ([]vocab.Mapping, error) {

@@ -146,12 +146,13 @@ func (a *Adapter) Describe(context.Context) (adapter.DescribeResult, error) {
 	return adapter.DescribeResult{
 		Name:         "authentik",
 		Version:      Version,
-		Emits:        []model.Kind{model.KindPerson, model.KindTeam},
+		Emits:        []model.Kind{model.Kind(kindUser), model.Kind(kindGroup)},
 		ConfigSchema: json.RawMessage(configSchema),
 		Access: []string{
 			"authentik_core.view_user", "authentik_core.view_group",
 			"authentik_sources_oauth.view_useroauthsourceconnection",
 		},
+		Module: module, Suggestions: suggestions,
 	}, nil
 }
 
@@ -267,7 +268,7 @@ func (a *Adapter) Sync(ctx context.Context, p adapter.SyncParams) (res adapter.S
 		}
 		res := adapter.SyncResult{Observations: obs, Done: true}
 		if !next.Unstable { // a list that kept changing may have lost entries: delete nothing
-			res.CompleteSync = &modelv1alpha1.CompleteSync{Kinds: []string{string(model.KindPerson), string(model.KindTeam)}}
+			res.CompleteSync = &modelv1alpha1.CompleteSync{Kinds: []string{kindUser, kindGroup}}
 		}
 		return res, nil
 	}
@@ -415,7 +416,7 @@ func (c *client) syncUsers(ctx context.Context, cur cursor, next *cursor) (adapt
 		key := string(model.NewKey("authentik", "user", u.UUID))
 		next.Users[u.PK] = key
 		e := &modelv1alpha1.Entity{
-			Kind: string(model.KindPerson), Key: key,
+			Kind: kindUser, Key: key,
 			Aliases: []string{string(model.NewKey("authentik", "username", u.Username))},
 			Attributes: map[string]*structpb.Value{
 				"name":  structpb.NewStringValue(u.Name),
@@ -432,7 +433,7 @@ func (c *client) syncUsers(ctx context.Context, cur cursor, next *cursor) (adapt
 		if gh := u.Attributes.GitHub; gh != nil && gh.Login != "" {
 			e.LinkedIds = append(e.LinkedIds, string(model.NewKey("github", "user", gh.Login)))
 		}
-		obs = append(obs, model.NewObservation(Source, at, &modelv1alpha1.ObservationData{
+		obs = append(obs, observe(at, &modelv1alpha1.ObservationData{
 			Entity: e, Evidence: &modelv1alpha1.Evidence{Url: c.cfg.UIURL + "/users/" + strconv.Itoa(u.PK)},
 		}))
 	}
@@ -473,7 +474,7 @@ func (c *client) syncGroups(ctx context.Context, cur cursor, next *cursor) (adap
 			if !ok {
 				continue // not a user the directory listed
 			}
-			r := &modelv1alpha1.Relation{Type: string(model.RelMemberOf), End: &modelv1alpha1.Relation_From{From: key}}
+			r := &modelv1alpha1.Relation{Type: relMemberOf, End: &modelv1alpha1.Relation_From{From: key}}
 			if i, ok := periods[pk]; ok {
 				p := g.Attributes.MembershipPeriods[i]
 				r.ValidFrom, r.ValidTo = c.timestamp(ctx, p.Start), c.timestamp(ctx, p.End)
@@ -482,18 +483,18 @@ func (c *client) syncGroups(ctx context.Context, cur cursor, next *cursor) (adap
 		}
 		for _, child := range cur.Children[g.PK] {
 			rels = append(rels, &modelv1alpha1.Relation{
-				Type: string(model.RelMemberOf),
+				Type: relMemberOf,
 				End:  &modelv1alpha1.Relation_From{From: string(model.NewKey("authentik", "group", child))},
 			})
 		}
-		obs = append(obs, model.NewObservation(Source, at, &modelv1alpha1.ObservationData{
+		obs = append(obs, observe(at, &modelv1alpha1.ObservationData{
 			Entity: &modelv1alpha1.Entity{
-				Kind: string(model.KindTeam), Key: string(model.NewKey("authentik", "group", g.PK)),
+				Kind: kindGroup, Key: string(model.NewKey("authentik", "group", g.PK)),
 				Aliases:    []string{string(model.NewKey("authentik", "group_name", g.Name))},
 				Attributes: map[string]*structpb.Value{"name": structpb.NewStringValue(g.Name)},
 			},
 			Relations: rels,
-			Snapshots: []*modelv1alpha1.SnapshotScope{{Direction: modelv1alpha1.Direction_DIRECTION_IN, Predicates: []string{string(model.RelMemberOf)}}},
+			Snapshots: []*modelv1alpha1.SnapshotScope{{Direction: modelv1alpha1.Direction_DIRECTION_IN, Predicates: []string{relMemberOf}}},
 			Evidence:  &modelv1alpha1.Evidence{Url: c.cfg.UIURL + "/groups/" + g.PK},
 		}))
 	}

@@ -1,6 +1,7 @@
 package match
 
 import (
+	"maps"
 	"slices"
 
 	"bearing.example/pkg/graph"
@@ -22,9 +23,8 @@ type Candidate struct {
 // are worth a matcher's time: equal normalized names, Jaro-Winkler of at
 // least 0.9 on names, or a shared member (members maps a cluster to the
 // clusters that are member_of it). Pairs for which skip is true are left out.
-// The scan is quadratic within a kind and between a kind and each of its
-// ancestors; upgrade to a name index when kinds hold tens of thousands of
-// records.
+// The scan is quadratic within a kind and between each two kinds on one line;
+// upgrade to a name index when kinds hold tens of thousands of records.
 func Candidates(reg *model.Registry, recs []graph.Record, members map[graph.EntityID]map[graph.EntityID]bool, skip func(a, b graph.EntityID) bool) []Candidate {
 	byKind := map[string][]graph.Record{}
 	for _, r := range recs {
@@ -45,15 +45,20 @@ func Candidates(reg *model.Registry, recs []graph.Record, members map[graph.Enti
 			out = append(out, Candidate{a, b})
 		}
 	}
-	for k, rs := range byKind {
+	kinds := slices.Sorted(maps.Keys(byKind))
+	for i, k := range kinds {
+		rs := byKind[k]
 		slices.SortFunc(rs, func(x, y graph.Record) int { return cmpID(x.ID, y.ID) })
-		for i, a := range rs {
-			for _, b := range rs[i+1:] {
+		for j, a := range rs {
+			for _, b := range rs[j+1:] {
 				try(a, b)
 			}
 		}
-		for anc := reg.Parent(model.Kind(k)); anc != ""; anc = reg.Parent(anc) {
-			for _, a := range byKind[string(anc)] {
+		for _, other := range kinds[i+1:] {
+			if !reg.OneLine(model.Kind(k), model.Kind(other)) {
+				continue
+			}
+			for _, a := range byKind[other] {
 				for _, b := range rs {
 					try(a, b)
 				}

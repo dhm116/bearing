@@ -125,7 +125,7 @@ func (a *Adapter) Describe(context.Context) (adapter.DescribeResult, error) {
 	return adapter.DescribeResult{
 		Name:         "github",
 		Version:      Version,
-		Emits:        []model.Kind{model.KindRepository, model.KindTeam, model.KindPerson},
+		Emits:        []model.Kind{model.Kind(kindRepository), model.Kind(kindTeam), model.Kind(kindUser)},
 		ConfigSchema: json.RawMessage(configSchema),
 		Access:       []string{"repository metadata: read", "repository contents: read", "organization members: read"},
 		Webhooks:     true,
@@ -134,6 +134,7 @@ func (a *Adapter) Describe(context.Context) (adapter.DescribeResult, error) {
 			SignatureHeader: "X-Hub-Signature-256",
 			SignaturePrefix: "sha256=",
 		},
+		Module: module, Suggestions: suggestions,
 	}, nil
 }
 
@@ -204,7 +205,7 @@ func (a *Adapter) Sync(ctx context.Context, p adapter.SyncParams) (res adapter.S
 		// their own right, only through teams, so they are not declared.
 		return adapter.SyncResult{
 			Observations: obs, Done: true,
-			CompleteSync: &modelv1alpha1.CompleteSync{Kinds: []string{string(model.KindRepository), string(model.KindTeam)}},
+			CompleteSync: &modelv1alpha1.CompleteSync{Kinds: []string{kindRepository, kindTeam}},
 		}, nil
 	}
 	b, err := json.Marshal(next)
@@ -436,7 +437,7 @@ func (c *client) repoObservation(ctx context.Context, r gqlRepo, at time.Time) (
 		delete(attrs, "codeowners_rules")
 	default:
 		snapshots = []*modelv1alpha1.SnapshotScope{{
-			Direction: modelv1alpha1.Direction_DIRECTION_OUT, Predicates: []string{string(model.RelApprovesChanges)},
+			Direction: modelv1alpha1.Direction_DIRECTION_OUT, Predicates: []string{relApprovesChanges},
 		}}
 	}
 	if found && readable {
@@ -453,7 +454,7 @@ func (c *client) repoObservation(ctx context.Context, r gqlRepo, at time.Time) (
 					continue
 				}
 				rels = append(rels, &modelv1alpha1.Relation{
-					Type: string(model.RelApprovesChanges),
+					Type: relApprovesChanges,
 					End:  &modelv1alpha1.Relation_To{To: key},
 					Attributes: map[string]*structpb.Value{
 						"file": structpb.NewStringValue(path), "pattern": structpb.NewStringValue(rl.pattern),
@@ -464,9 +465,9 @@ func (c *client) repoObservation(ctx context.Context, r gqlRepo, at time.Time) (
 		}
 	}
 	codeownersLookups.Add(ctx, 1, metric.WithAttributes(attrResult.String(result)))
-	return model.NewObservation(Source, at, &modelv1alpha1.ObservationData{
+	return observe(at, &modelv1alpha1.ObservationData{
 		Entity: &modelv1alpha1.Entity{
-			Kind: string(model.KindRepository), Key: c.node("repo_node", id),
+			Kind: kindRepository, Key: c.node("repo_node", id),
 			Aliases: []string{string(repoName(c.cfg.Namespace, r.NameWithOwner))}, Attributes: attrs,
 		},
 		Relations: rels,
@@ -522,7 +523,7 @@ func (c *client) teamObservation(t gqlTeam, members []member, at time.Time) (*ev
 	// the object of member_of: the team's observation owns the whole set.
 	var rels []*modelv1alpha1.Relation
 	from := func(key, role string) {
-		r := &modelv1alpha1.Relation{Type: string(model.RelMemberOf), End: &modelv1alpha1.Relation_From{From: key}}
+		r := &modelv1alpha1.Relation{Type: relMemberOf, End: &modelv1alpha1.Relation_From{From: key}}
 		if role != "" {
 			r.Attributes = map[string]*structpb.Value{"role": structpb.NewStringValue(role)}
 		}
@@ -542,9 +543,9 @@ func (c *client) teamObservation(t gqlTeam, members []member, at time.Time) (*ev
 		}
 		from(c.node("team_node", cid), "")
 	}
-	return model.NewObservation(Source, at, &modelv1alpha1.ObservationData{
+	return observe(at, &modelv1alpha1.ObservationData{
 		Entity: &modelv1alpha1.Entity{
-			Kind: string(model.KindTeam), Key: c.node("team_node", id),
+			Kind: kindTeam, Key: c.node("team_node", id),
 			Aliases: []string{string(teamName(c.cfg.Namespace, c.cfg.Org, t.Slug))},
 			Attributes: map[string]*structpb.Value{
 				"name": structpb.NewStringValue(t.Name), "slug": structpb.NewStringValue(t.Slug), "description": nullable(t.Description),
@@ -552,7 +553,7 @@ func (c *client) teamObservation(t gqlTeam, members []member, at time.Time) (*ev
 		},
 		Relations: rels,
 		Snapshots: []*modelv1alpha1.SnapshotScope{{
-			Direction: modelv1alpha1.Direction_DIRECTION_IN, Predicates: []string{string(model.RelMemberOf)},
+			Direction: modelv1alpha1.Direction_DIRECTION_IN, Predicates: []string{relMemberOf},
 		}},
 		Evidence: evidence(t.URL),
 	}), nil
@@ -563,9 +564,9 @@ func (c *client) personObservation(u gqlUser, at time.Time) (*eventv1alpha1.Obse
 	if err != nil {
 		return nil, &adapter.Error{Code: adapter.CodeUpstream, Message: "user " + u.Login + ": " + err.Error()}
 	}
-	return model.NewObservation(Source, at, &modelv1alpha1.ObservationData{
+	return observe(at, &modelv1alpha1.ObservationData{
 		Entity: &modelv1alpha1.Entity{
-			Kind: string(model.KindPerson), Key: c.node("user_node", id),
+			Kind: kindUser, Key: c.node("user_node", id),
 			Aliases: []string{string(userName(c.cfg.Namespace, u.Login))},
 			Attributes: map[string]*structpb.Value{
 				"login": structpb.NewStringValue(u.Login), "name": nullable(u.Name), "verified_email": stringList(u.Emails),
@@ -576,9 +577,9 @@ func (c *client) personObservation(u gqlUser, at time.Time) (*eventv1alpha1.Obse
 }
 
 // deleted observes that the entity with key no longer exists.
-func deleted(kind model.Kind, key string, at time.Time) *eventv1alpha1.Observation {
-	return model.NewObservation(Source, at, &modelv1alpha1.ObservationData{
-		Entity: &modelv1alpha1.Entity{Kind: string(kind), Key: key, Deleted: true},
+func deleted(kind, key string, at time.Time) *eventv1alpha1.Observation {
+	return observe(at, &modelv1alpha1.ObservationData{
+		Entity: &modelv1alpha1.Entity{Kind: kind, Key: key, Deleted: true},
 	})
 }
 
@@ -717,7 +718,7 @@ func (c *client) rereadRepo(ctx context.Context, id int64, deletedEvent bool) (a
 		if !deletedEvent {
 			return nil, notFound("repository", id)
 		}
-		return adapter.Observations{deleted(model.KindRepository, c.node("repo_node", nodeID), sent)}, nil
+		return adapter.Observations{deleted(kindRepository, c.node("repo_node", nodeID), sent)}, nil
 	}
 	if owner, _, _ := strings.Cut(data.Node.NameWithOwner, "/"); !strings.EqualFold(owner, c.cfg.Org) {
 		return nil, nil
@@ -741,7 +742,7 @@ func (c *client) rereadTeam(ctx context.Context, orgID, id int64, deletedEvent b
 		if !deletedEvent {
 			return nil, notFound("team", id)
 		}
-		return adapter.Observations{deleted(model.KindTeam, c.node("team_node", nodeID), sent)}, nil
+		return adapter.Observations{deleted(kindTeam, c.node("team_node", nodeID), sent)}, nil
 	}
 	return c.readTeam(ctx, *data.Node, sent, map[int64]bool{})
 }

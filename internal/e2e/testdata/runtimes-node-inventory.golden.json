@@ -4,7 +4,7 @@
     {
       "subject": {
         "id": "",
-        "kind": "Repository",
+        "kind": "com.github:Repository",
         "name": "handbook",
         "key": "github:repo/acme/handbook",
         "keys": [
@@ -35,7 +35,7 @@
     {
       "subject": {
         "id": "",
-        "kind": "Repository",
+        "kind": "com.github:Repository",
         "name": "web",
         "key": "github:repo/acme/web",
         "keys": [

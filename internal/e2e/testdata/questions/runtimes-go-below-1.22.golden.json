@@ -36,7 +36,7 @@
           "github:repo/acme/payments-api",
           "github:repo_node/R_kgDOH1a2bw"
         ],
-        "kind": "Repository",
+        "kind": "com.github:Repository",
         "name": "payments"
       }
     }

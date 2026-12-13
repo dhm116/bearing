@@ -25,6 +25,7 @@ import (
 	"bearing.example/pkg/adapter"
 	"bearing.example/pkg/model"
 	"bearing.example/pkg/store"
+	"bearing.example/pkg/vocab"
 )
 
 func TestServerSyncsGitHubIntoTheGraph(t *testing.T) {
@@ -39,10 +40,21 @@ func TestServerSyncsGitHubIntoTheGraph(t *testing.T) {
 	env := map[string]string{"GITHUB_TOKEN": "tok"}
 	gh := &github.Adapter{HTTP: srv.Client(), Now: clk.Now, Getenv: func(k string) string { return env[k] }}
 
+	// The vocabulary holds the adapter's module, as boot builds it.
+	mod, err := adapter.ModuleOf("github", github.Module())
+	if err != nil {
+		t.Fatal(err)
+	}
+	reg, err := model.Core().WithModule(mod)
+	if err != nil {
+		t.Fatal(err)
+	}
 	h := newHarness(t, func(c *Config) {
 		c.Sources = []Source{{Name: testSource, Adapter: gh, Config: cfg}}
+		c.Registry = reg
 	})
-	h.s.cfg.Applier = StoreApplier{Store: h.mem}
+	h.mem.SetRegistry(reg)
+	h.s.cfg.Applier = StoreApplier{Store: h.mem, Registry: reg, Modules: map[string]vocab.Module{testSource: mod}}
 	h.start()
 
 	sr, err := h.s.RequestSync(ctx, testSource, &eventv1alpha1.Actor{Subject: "system:test"})

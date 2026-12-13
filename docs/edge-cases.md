@@ -42,6 +42,18 @@ Each entry:
 - **Proposed fix:** record the highest version, once versions are compared
   as versions rather than text.
 
+## A record's name reads the mappings in force when it is observed
+
+- **Found in:** stream A, GitHub and authentik on their own terms (`internal/duckstore/ingest.go`)
+- **Area:** vocabulary, identity
+- **Example:** an adapter's `com.example:name` becomes an `exact_match` of
+  `name` by a decision after its records were stored.
+- **Impact:** those records keep the last segment of their key as their name,
+  and `com.example:name` stays a fact, until each is observed again. The demo
+  asserts its mappings at the first start, so it never sees this.
+- **Proposed fix:** when an `exact_match` onto `name` is accepted, rename the
+  records of the subject's facts in the same transaction.
+
 ## Keys of different kinds in one observation
 
 - **Found in:** step 2 ingest (`internal/duckstore/ingest.go`)
