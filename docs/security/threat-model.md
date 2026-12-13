@@ -280,6 +280,21 @@ credentials; the server never sends it any.
   The server runs that check at start, on the directory a Source names in
   `adapter_mapping`, and passes the adapter the checked absolute path.
 
+**Adapter authoring**
+
+- **C-AUTHOR-1** `bearing adapter init --spec <url>` is the one command of the
+  authoring path (ADR 14) that touches the network; `check` and `test` read
+  the adapter directory and the fixtures in it only. The URL must be https
+  (http only to a loopback address) with no userinfo, query string or
+  fragment, so no credential sits in a shell history, a span's `url.full` or
+  `spec.lock`. A token comes from the environment variable `--token-env`
+  names, is sent to the URL's origin only, and a redirect to another origin is
+  refused. The fetch is traced (otelhttp), bounded by a timeout and a size
+  limit, and never echoes the URL in an error. `init` never writes a `reason:`,
+  so a field that needs one fails `check` until a person writes it, and
+  `test -update` replays only a mapping `check` passes, so a golden cannot
+  bless a field `check` refuses.
+
 **Operations and store**
 
 - **C-OPS-3** The settings file, each adapter command and each adapter

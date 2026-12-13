@@ -7,6 +7,15 @@
 //	bearing adapter sync --config cfg.json -- <adapter command> [args]
 //	bearing adapter sync --address https://host:port --tls-ca FILE --tls-cert FILE --tls-key FILE
 //
+// and helps write an adapter for an API with an OpenAPI spec (ADR 14): init
+// writes the adapter's directory, check validates it against its pinned spec,
+// and test replays its fixtures against its golden observations, all with no
+// network but init's fetch of the spec:
+//
+//	bearing adapter init <name> --spec <file|https URL> [--dir DIR] [--token-env VAR] [--route PATH] [--middleware]
+//	bearing adapter check [<dir>]
+//	bearing adapter test [<dir>] [-update | --explain <kind>]
+//
 // runs the server (bearing server --settings FILE),
 // and answers questions about what Bearing knows, with the sources,
 // confidence and validity of each fact, from the store directly or from a
@@ -83,6 +92,9 @@ import (
 const usage = `usage:
   bearing adapter describe [--address URL --tls-ca FILE --tls-cert FILE --tls-key FILE [--tls-server-name NAME | --tls-peer-id SPIFFE_ID] | -- <adapter command> [args]]
   bearing adapter sync [--config cfg.json] [--settings FILE] [--max-pages N] [--address URL --tls-ca FILE --tls-cert FILE --tls-key FILE [--tls-server-name NAME | --tls-peer-id SPIFFE_ID] | -- <adapter command> [args]]
+  bearing adapter init <name> --spec <file|https URL> [--dir DIR] [--token-env VAR] [--route PATH]... [--middleware]
+  bearing adapter check [<dir>]
+  bearing adapter test [<dir>] [-update | --explain <kind>]
   bearing get <ref> [--store URL | --server ADDR] [--as-of T] [--json]
   bearing owner <org/repo|ref|name> [--store URL | --server ADDR] [--as-of T] [--json]
   bearing related <ref|name> [--predicate P] [--direction out|in] [--depth N] [--store URL | --server ADDR] [--as-of T] [--json]
@@ -205,6 +217,12 @@ func runWith(ctx context.Context, env queryEnv, args []string, stdout io.Writer)
 			return describe(ctx, args[2:], stdout)
 		case "sync":
 			return syncCmd(ctx, args[2:], stdout)
+		case "init":
+			return adapterInit(ctx, defaultAuthorEnv(env.Getenv), args[2:], stdout)
+		case "check":
+			return adapterCheck(ctx, args[2:], stdout)
+		case "test":
+			return adapterTest(ctx, args[2:], stdout)
 		}
 	}
 	return errUsage

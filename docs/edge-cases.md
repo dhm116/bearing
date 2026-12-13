@@ -609,3 +609,43 @@ Each entry:
 - **Example:** in January an observation of `api` states `owned_by payments`; the adapter stops stating it, and since February only a rule makes it. In March the rule stops making it, but the fact stays open: its January stated source keeps it out of the closing pass.
 - **Impact:** an owner that neither the source nor any rule still names, until a snapshot or complete sync closes it.
 - **Proposed fix:** count a stated source only when its observation is the latest from this source for the subject.
+
+## `init` reads JSON specs only
+
+- **Found in:** adapter authoring (ADR 14), stream I
+- **Area:** `adapters/openapi/spec`, `bearing adapter init`
+- **Example:** an API publishes only `openapi.yaml`.
+- **Impact:** the author converts it to JSON first (`yq -o=json`); the adapter reads `spec.json` as plain JSON, so only `init` is affected.
+- **Proposed fix:** decode YAML in `init` with `go.yaml.in/yaml/v3`, which is already a dependency, and write the JSON copy.
+
+## `check` names a kind and field, not a line
+
+- **Found in:** adapter authoring (ADR 14), stream I
+- **Area:** `adapters/openapi/spec/check.go`
+- **Example:** `kind Deployment, field spec.replicass: "spec.replicass" is not a field of the kind's items in the spec`.
+- **Impact:** the loader's own errors carry file and line; `check`'s findings about the spec do not, because they are made from the decoded message.
+- **Proposed fix:** keep the `yaml.Node` positions beside the proto and look a finding's field up in them.
+
+## `check` does not ask a reason for a free-form object
+
+- **Found in:** adapter authoring (ADR 14), stream I
+- **Area:** `adapters/openapi/spec/check.go`
+- **Example:** a field whose schema is `{"type": "object"}` with no properties, listed as `type: json`.
+- **Impact:** `check` finds no fields below it, so it does not call it a whole map. Nothing leaks: the engine drops an object with no reason (C-OPENAPI-1), so the field is counted as dropped.
+- **Proposed fix:** have `Doc` report free-form objects, and ask for a reason as for any whole map.
+
+## A secret-looking key part is not flagged
+
+- **Found in:** adapter authoring (ADR 14), stream I
+- **Area:** `adapters/openapi/spec/check.go`
+- **Example:** `key: parts: [{field: api_key}]`. The key is stored and shown.
+- **Impact:** a key part has no `reason:`, so `check` cannot ask for one. `init` never picks a secret-looking field for the key.
+- **Proposed fix:** a finding that says a key part looks secret, with no way to excuse it.
+
+## `test` fixtures match a request's query exactly
+
+- **Found in:** adapter authoring (ADR 14), stream I
+- **Area:** `adapters/openapi/authoring.go`
+- **Example:** the first page of a list is requested with `limit=100`; its fixture must say `"query": "limit=100"`, and the next page `"limit=100&continue=abc"`.
+- **Impact:** an author writes each page's query by hand, and a page with no fixture is an error that names the query's parameter names only, never their values. This is deliberate: a fixture that answered any query would serve the first page again for every later page.
+- **Proposed fix:** `test --record` (ADR 14, later) writes the fixtures from a real API, queries included.
