@@ -62,6 +62,20 @@ var (
 
 // Validate checks the pin's shape. It reads and runs nothing.
 func (p OperatorPin) Validate() error {
+	if err := checkOrigin(p.Repo, p.Path, p.Commit, p.SHA256); err != nil {
+		return err
+	}
+	if p.File == "" {
+		return errors.New("file, the local copy to read, is required")
+	}
+	return nil
+}
+
+// checkOrigin checks where a module says it came from: an https or ssh repo
+// with no credentials, a relative path in it, a full commit SHA and an
+// optional sha256.
+func checkOrigin(repo, file, commit, sum string) error {
+	p := OperatorPin{Repo: repo, Path: file, Commit: commit, SHA256: sum}
 	u, err := url.Parse(p.Repo)
 	switch {
 	case err != nil || (u.Scheme != "https" && u.Scheme != "ssh"):
@@ -76,8 +90,6 @@ func (p OperatorPin) Validate() error {
 		return fmt.Errorf("commit %q must be a full lower-case commit SHA: a branch, a tag or a short SHA can name other bytes later", clip(p.Commit))
 	case p.SHA256 != "" && !sumHex.MatchString(p.SHA256):
 		return errors.New("sha256 must be 64 lower-case hex digits")
-	case p.File == "":
-		return errors.New("file, the local copy to read, is required")
 	}
 	return nil
 }

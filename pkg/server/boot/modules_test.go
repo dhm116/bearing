@@ -125,29 +125,36 @@ func planFor(source, adapterName string) sourcePlan {
 
 func TestAdapterModulesTakeEveryTermAnAdaptersSourcesPublishAndOneNamespace(t *testing.T) {
 	t.Parallel()
-	s := &Settings{Adapters: []AdapterSettings{{Name: "kube"}, {Name: "git"}, {Name: "bad"}}}
+	s := &Settings{Adapters: []AdapterSettings{{Name: "kube"}, {Name: "git"}, {Name: "bad"}, {Name: "shape"}}}
 	thing := &adapterv1alpha1.VocabularyTerm{Name: "Thing", Type: modelv1alpha1.TermType_TERM_TYPE_KIND}
 	other := &adapterv1alpha1.VocabularyTerm{Name: "Other", Type: modelv1alpha1.TermType_TERM_TYPE_KIND}
 	mod := func(ns string, terms ...*adapterv1alpha1.VocabularyTerm) adapter.DescribeResult {
 		return adapter.DescribeResult{Module: &adapterv1alpha1.VocabularyModule{
 			Namespace: ns, Version: "1", Terms: terms,
-			Source: &adapterv1alpha1.ModuleSource{Repo: "https://example.test/r", Commit: "abc"},
+			Source: &adapterv1alpha1.ModuleSource{Repo: "https://example.test/r", Path: "module.yaml", Commit: strings.Repeat("a", 40)},
 		}}
 	}
-	plans := []sourcePlan{planFor("k1", "kube"), planFor("k2", "kube"), planFor("g1", "git"), planFor("g2", "git"), planFor("b1", "bad"), planFor("n1", "none")}
+	plans := []sourcePlan{planFor("k1", "kube"), planFor("k2", "kube"), planFor("g1", "git"), planFor("g2", "git"), planFor("b1", "bad"), planFor("n1", "none"), planFor("s1", "shape"), planFor("s2", "shape")}
+	tags := func(card modelv1alpha1.Cardinality) *adapterv1alpha1.VocabularyTerm {
+		return &adapterv1alpha1.VocabularyTerm{Name: "tags", Type: modelv1alpha1.TermType_TERM_TYPE_RELATION, Cardinality: card, Conflict: 1}
+	}
 	described := []adapter.DescribeResult{
 		mod("io.k8s", thing), mod("io.k8s", thing, other), // a newer source adds a term
 		mod("com.github", thing), mod("com.gitlab", thing), // two namespaces for one adapter
 		mod("com.bad.core", thing), // a namespace that would read as core:
 		{},
+		mod("io.shape", tags(1)), mod("io.shape", tags(2)), // one term, two shapes
 	}
 	pubs, refused := adapterModules(s, plans, described)
 	if len(pubs) != 1 || pubs[0].module.Adapter != "kube" || len(pubs[0].module.Terms) != 2 || !slices.Equal(pubs[0].sources, []string{"k1", "k2"}) ||
-		pubs[0].module.Source.Commit != "abc" {
-		t.Fatalf("got %+v, want kube's module with both terms, from k1 and k2, with its source", pubs)
+		pubs[0].module.Source.Commit != strings.Repeat("a", 40) || pubs[0].module.Source.VerifiedBy != vocab.SelfReported {
+		t.Fatalf("got %+v, want kube's module with both terms, from k1 and k2, with its source, self-reported", pubs)
 	}
 	if err := refused["git"]; err == nil || !strings.Contains(err.Error(), "source g2") || !strings.Contains(err.Error(), "an adapter has one namespace") {
 		t.Errorf("git: got %v, want two namespaces refused, naming the source", err)
+	}
+	if err := refused["shape"]; err == nil || !strings.Contains(err.Error(), "source s2") || !strings.Contains(err.Error(), "source s1") || !strings.Contains(err.Error(), "term tags has another shape") {
+		t.Errorf("shape: got %v, want the second shape refused, naming both sources", err)
 	}
 	if err := refused["bad"]; err == nil || !strings.Contains(err.Error(), "source b1") {
 		t.Errorf("bad: got %v, want the module refused, naming the source", err)
@@ -199,6 +206,9 @@ func TestSuggestionsAreCheckedAsSettingsMappingsAreAndStartAtTheModule(t *testin
 	if len(got) != 2 || got[0].Justification != "suggested by the kube adapter" || got[1].Version != 2 || got[1].Rule == nil || got[1].Rule.TargetKind != "Team" {
 		t.Errorf("got %+v, want both, the first with a default justification and the rule with its body", got)
 	}
+	if _, err := suggestionsOf(names, reg, published{module: m, suggestions: make([]*adapterv1alpha1.MappingSuggestion, vocab.MaxModuleTerms+1)}); err == nil || !strings.Contains(err.Error(), "more than") {
+		t.Errorf("too many suggestions: got %v, want them refused", err)
+	}
 	for _, tt := range []struct {
 		name string
 		sg   *adapterv1alpha1.MappingSuggestion
@@ -207,6 +217,7 @@ func TestSuggestionsAreCheckedAsSettingsMappingsAreAndStartAtTheModule(t *testin
 		{"another namespace's subject", &adapterv1alpha1.MappingSuggestion{Id: "x", Version: 1, Subject: "Component", Predicate: "broader", Object: "Team"}, "not a term of the adapter's module"},
 		{"no version", &adapterv1alpha1.MappingSuggestion{Id: "x", Subject: "io.k8s:Deployment", Predicate: "broader", Object: "Component"}, "version must be 1 or more"},
 		{"a broader to a predicate", &adapterv1alpha1.MappingSuggestion{Id: "x", Version: 1, Subject: "io.k8s:Deployment", Predicate: "broader", Object: "owned_by"}, "relates two kinds"},
+		{"a long justification", &adapterv1alpha1.MappingSuggestion{Id: "x", Version: 1, Subject: "io.k8s:Deployment", Predicate: "broader", Object: "Component", Justification: strings.Repeat("j", 1025)}, "at most 1024 bytes"},
 		{"a rule with no key", &adapterv1alpha1.MappingSuggestion{Id: "x", Version: 1, Subject: "io.k8s:Deployment", Predicate: "derives", Object: "owned_by", TargetKind: "Team"}, "key is required"},
 	} {
 		if _, err := suggestionsOf(names, reg, published{module: m, suggestions: []*adapterv1alpha1.MappingSuggestion{tt.sg}}); err == nil || !strings.Contains(err.Error(), tt.want) {
@@ -273,5 +284,61 @@ func TestAssembleOnAFreshStoreRefusesAnAdapterModuleInTheOperatorsNamespace(t *t
 	w.settings.Vocabulary.Namespaces = []NamespacePin{{Namespace: "com.acme", Adapter: "github"}}
 	if _, err := Assemble(t.Context(), w.settings, w.boot(nil)); err == nil || !strings.Contains(err.Error(), "operator module's namespace") {
 		t.Errorf("got %v, want a pin of the operator's namespace refused", err)
+	}
+}
+
+// An adapter that does not answer Describe has no module this boot: Bearing
+// warns, naming the source, keeps it idle and boots on.
+func TestAssembleBootsOnWhenAnAdapterDoesNotAnswerDescribe(t *testing.T) {
+	installCapture()
+	w := newWorld(t, nil)
+	w.env[downEnv] = "1"
+	r := w.assemble(t)
+	defer r.Close()
+	if len(r.ActiveKinds["github-acme"]) != 0 {
+		t.Errorf("got %v active, want the source idle", r.ActiveKinds["github-acme"])
+	}
+	if got := logs.all(); !strings.Contains(got, "did not answer Describe") || !strings.Contains(got, "bearing.source=github-acme") {
+		t.Errorf("the log does not name the source:\n%s", got)
+	}
+}
+
+// Settings that name a module's terms wait while that module is absent: the
+// mapping, an alias and a half-life are held with a warning, and the stored
+// mapping is neither refused nor ended. When the module is back it is in
+// force as before.
+func TestSettingsNamingAnAbsentModuleAreHeldNotEnded(t *testing.T) {
+	installCapture()
+	w := newWorld(t, func(s *Settings) {
+		s.Store.URL = "duckdb://" + filepath.Join(filepath.Dir(s.Adapters[0].Declaration), "store.duckdb")
+		s.Vocabulary.Aliases = map[string]string{"stubby": stubNS}
+		s.Mappings = []MappingSettings{{ID: "thing-component", Version: 1, Subject: "stubby:Thing", Predicate: "broader", Object: "Component", Justification: "a Thing runs"}}
+		s.Matching.HalfLife = map[string]string{"stubby:Thing": "P30D"}
+	})
+	file := strings.TrimPrefix(w.settings.Store.URL, "duckdb://")
+	open := func() int {
+		t.Helper()
+		return len(dbRows(t, file, `SELECT id FROM mapping WHERE id = 'thing-component' AND valid_to IS NULL AND status = 'asserted'`))
+	}
+	w.env[moduleEnv] = stubNS
+	w.assemble(t).Close()
+	if n := open(); n != 1 {
+		t.Fatalf("with the module: got %d rows in force, want 1", n)
+	}
+	w.env[downEnv] = "1"
+	w.assemble(t).Close()
+	if n := open(); n != 1 {
+		t.Errorf("with the module absent: got %d rows in force, want the mapping kept", n)
+	}
+	got := logs.all()
+	for _, want := range []string{"bearing.mapping=thing-component", "bearing.alias=stubby", "a matching half-life names a module"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the log has no %q:\n%s", want, got)
+		}
+	}
+	delete(w.env, downEnv)
+	w.assemble(t).Close()
+	if n := open(); n != 1 {
+		t.Errorf("with the module back: got %d rows in force, want 1", n)
 	}
 }

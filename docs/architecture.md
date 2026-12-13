@@ -117,11 +117,23 @@ the relations and attributes that go with them, are the **vocabulary**
   `Describe`: kinds, relations and attributes in the adapter's own namespace
   (`com.github:Team`), plus the mappings it suggests. The first adapter to
   publish a namespace holds it; another adapter may take it over only when
-  the settings pin the namespace to it (`vocabulary.namespaces`). A module
-  that defines core terms, sits in the operator's namespace, or narrows a
-  term already stored is refused at start, naming its sources: Bearing boots,
-  and those sources do not run. Suggestions are stored as proposed, under the
-  adapter's name (`github/team-is-team`), until a person accepts them.
+  the settings pin the namespace to it (`vocabulary.namespaces`). The core's
+  and the operator module's namespaces are never an adapter's.
+- **Start order.** Bearing starts every configured source's adapter (so its
+  secrets must resolve) and asks it to `Describe` itself before it builds the
+  vocabulary, since the modules decide it. Then it checks the modules, then
+  the declarations, the settings' mappings and the sources' active kinds. A
+  source whose adapter does not answer, or whose module is refused (it
+  defines core terms, sits in another owner's namespace, or narrows a stored
+  term), is logged with the reason and stays idle until the next start; the
+  rest of Bearing starts as usual. Settings that name such a module's terms
+  (mappings, rules, aliases, half-lives) are held with a warning: not stored,
+  not refused, and not ended, so they are in force again once the module is
+  back. Pins and aliases of an adapter's namespace resolve only after
+  `Describe`, so an alias of a namespace no adapter publishes fails at that
+  point, not at the first check.
+- **Suggestions** are stored as proposed, under the adapter's name
+  (`github/team-is-team`), until a person accepts them.
 - **A parent** (`extends`) says what a configured kind is a kind of: a
   `io.k8s:Service` extending `Component` is a `Component`. A question about a
   kind also covers its descendants, so question 1 about components answers

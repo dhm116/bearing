@@ -35,7 +35,7 @@ func TestStoreApplierValidatesAgainstAConfiguredRegistry(t *testing.T) {
 	if err := (StoreApplier{Store: d, Registry: model.Core()}).Apply(t.Context(), testSource, page, Completion{}); err == nil {
 		t.Fatal("applied a configured kind against the core registry")
 	}
-	if err := (StoreApplier{Store: d, Registry: reg}).Apply(t.Context(), testSource, page, Completion{}); err != nil {
+	if err := (StoreApplier{Store: d, Registry: reg, Operator: "io.k8s"}).Apply(t.Context(), testSource, page, Completion{}); err != nil {
 		t.Fatalf("got %v, want the configured kind accepted", err)
 	}
 	if e, err := d.Entity(t.Context(), o.GetData().GetEntity().GetKey()); err != nil || e.Kind != "io.k8s:Service" {

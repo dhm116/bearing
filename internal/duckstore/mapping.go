@@ -40,10 +40,16 @@ const extendsPrefix = "extends:"
 // A suggestion (Mapping.Proposed) is stored proposed, waits for a person's
 // decision and is never ended here. A rule whose key template does not
 // parse is refused too, before anything is stored.
-func (s *Store) PutMappings(ctx context.Context, ms []vocab.Mapping, now time.Time) error {
+//
+// held are ids of settings mappings boot holds while the module they name is
+// refused or absent: they are left as they are, never ended.
+func (s *Store) PutMappings(ctx context.Context, ms []vocab.Mapping, now time.Time, held ...string) error {
 	now = now.UTC().Truncate(time.Microsecond)
 	err := s.vocabTx(ctx, false, store.ErrVocabularyChanged, func(tx *sql.Tx) (*model.Registry, error) {
 		found := map[string]bool{}
+		for _, id := range held {
+			found[id] = true
+		}
 		for _, m := range ms {
 			found[m.ID] = true
 			if err := s.putMapping(ctx, tx, m, now); err != nil {

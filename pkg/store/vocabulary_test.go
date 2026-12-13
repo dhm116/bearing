@@ -88,7 +88,7 @@ func TestPutMappingsThroughTheWrapperRefusesMappingsABackendCannotKeep(t *testin
 		t.Fatal(err)
 	}
 	p, ok := s.(interface {
-		PutMappings(context.Context, []vocab.Mapping, time.Time) error
+		PutMappings(context.Context, []vocab.Mapping, time.Time, ...string) error
 	})
 	if !ok {
 		t.Fatal("the opened store does not expose PutMappings")

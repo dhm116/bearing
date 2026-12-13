@@ -16,19 +16,20 @@ Each entry:
 - **Proposed fix:** the approach, and anything already known about it
 ```
 
-## An adapter that is down at start publishes no module
+## An adapter that does not answer at start publishes no module
 
 - **Found in:** stream A, adapter modules (`pkg/server/boot/assemble.go`)
-- **Area:** vocabulary, remote adapters
-- **Example:** a remote GitHub adapter is restarting when Bearing starts. Its
-  `Describe` fails, so `com.github` is not loaded, and the declaration that
-  names `com.github:Team` refuses the start.
-- **Impact:** a start that used to wait for the first sync now fails until
-  the adapter answers. Local adapters are started by the `Describe`, so this
-  needs a remote one that is down.
+- **Area:** vocabulary, adapters
+- **Example:** a remote GitHub adapter is restarting when Bearing starts, or
+  a local one fails to start. Its `Describe` fails, so `com.github` is not
+  loaded.
+- **Impact:** its sources stay idle, with a warning, until Bearing restarts;
+  settings naming its terms are held. Before modules, the first sync retried
+  the `Describe`. A source with no declaration for it is dropped the same way,
+  silently.
 - **Proposed fix:** load the stored terms of the adapter's namespace (the
-  term table keeps them) when its `Describe` fails, and check the module on
-  the first sync that reaches it.
+  term table keeps them) when its `Describe` fails, and take the module on the
+  first sync that reaches it.
 
 ## Sources of one adapter on different module versions
 
@@ -41,6 +42,62 @@ Each entry:
   version at ingest. Rare: it needs two builds of one adapter at once.
 - **Proposed fix:** record the highest version, once versions are compared
   as versions rather than text.
+
+## Adapters start before boot knows they run
+
+- **Found in:** PR 353 review (`pkg/server/boot/assemble.go`)
+- **Area:** secrets, adapters
+- **Example:** a source whose adapter's module is later refused, or that has
+  no active kinds, still has its adapter started, with its secrets, to answer
+  `Describe`.
+- **Impact:** the adapter holds its source's secrets for the few moments
+  until boot closes it. It never syncs.
+- **Proposed fix:** a `Describe` that runs before secrets are handed over,
+  once the protocol has a way to give them later.
+
+## Two sources of one generic adapter with different mappings
+
+- **Found in:** PR 353 review (`pkg/server/boot/modules.go`)
+- **Area:** vocabulary, generic adapter
+- **Example:** two Sources run the `openapi` adapter entry, one with a
+  PagerDuty mapping and one with a Datadog mapping.
+- **Impact:** a namespace belongs to an adapter, so the second module, in
+  another namespace, is refused and its source idles.
+- **Proposed fix:** one `adapters` entry per mapping, or key a generic
+  adapter's namespace by its mapping as well as its name.
+
+## Old pages after an adapter's module version changes
+
+- **Found in:** PR 353 review (`pkg/server/apply.go`)
+- **Area:** ingest
+- **Example:** a remote adapter is upgraded from module 0.3.0 to 0.4.0
+  while pages it sent at 0.3.0 wait on the event log, or during a rolling
+  upgrade.
+- **Impact:** those pages name another version than the one published at
+  start, are refused, and are dead-lettered; the next complete sync replaces
+  them.
+- **Proposed fix:** accept a version whose terms are a subset of the
+  published module's, once versions are compared.
+
+## Suggestions an adapter stops sending
+
+- **Found in:** PR 353 review (`internal/duckstore/mapping.go`)
+- **Area:** vocabulary
+- **Example:** an adapter's new build drops a suggestion it sent before.
+- **Impact:** the proposal stays in `bearing vocab review` until a person
+  rejects it.
+- **Proposed fix:** close, at start, the open proposals of an adapter that
+  its module no longer suggests.
+
+## The mappings list has no truncation flag
+
+- **Found in:** PR 353 review (`GET /v1/vocab/mappings`, `bearing vocab review`)
+- **Area:** API, CLI
+- **Example:** more than 1,000 open mappings.
+- **Impact:** the answer stops at `limit` without saying so, and the CLI has
+  no `--limit`.
+- **Proposed fix:** a `truncated` field, as other limited answers have, and
+  a `--limit` flag.
 
 ## Keys of different kinds in one observation
 

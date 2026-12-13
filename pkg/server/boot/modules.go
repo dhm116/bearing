@@ -54,12 +54,12 @@ func adapterModules(s *Settings, plans []sourcePlan, described []adapter.Describ
 			delete(by, name)
 			continue
 		}
-		have.sources = append(have.sources, p.name)
-		for _, t := range m.Terms {
-			if !slices.ContainsFunc(have.module.Terms, func(h vocab.Term) bool { return h.Name == t.Name }) {
-				have.module.Terms = append(have.module.Terms, t)
-			}
+		if err := mergeTerms(&have.module, m); err != nil {
+			refused[name] = fmt.Errorf("source %s: adapter %s's module refused: %w, as source %s publishes it", p.name, name, err, have.sources[0])
+			delete(by, name)
+			continue
 		}
+		have.sources = append(have.sources, p.name)
 	}
 	var out []published
 	for _, a := range s.Adapters {
@@ -70,12 +70,49 @@ func adapterModules(s *Settings, plans []sourcePlan, described []adapter.Describ
 	return out, refused
 }
 
+// mergeTerms adds to into the terms of m it lacks. A term both publish must
+// have one shape: a term only grows, so two shapes is one source wrong.
+func mergeTerms(into *vocab.Module, m vocab.Module) error {
+	for _, t := range m.Terms {
+		i := slices.IndexFunc(into.Terms, func(h vocab.Term) bool { return h.Name == t.Name })
+		switch {
+		case i < 0:
+			into.Terms = append(into.Terms, t)
+		case !sameTerm(into.Terms[i], t):
+			return fmt.Errorf("term %s has another shape", model.Clip(t.Name))
+		default:
+			h := &into.Terms[i]
+			h.Domain, h.Range = unionKinds(h.Domain, t.Domain), unionKinds(h.Range, t.Range)
+		}
+	}
+	return nil
+}
+
+// unionKinds joins two domains or ranges; an empty one is any kind.
+func unionKinds(a, b []string) []string {
+	if len(a) == 0 || len(b) == 0 {
+		return nil
+	}
+	out := slices.Concat(a, b)
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
+// sameTerm reports whether a and b are one term; a domain or range that grew
+// still counts as the same term's newer version.
+func sameTerm(a, b vocab.Term) bool {
+	return a.Type == b.Type && a.ValueType == b.ValueType && a.Cardinality == b.Cardinality && a.Conflict == b.Conflict
+}
+
 // moduleOf is the module adapter sent, checked. Its Adapter is the settings
 // name, never anything the adapter said.
 func moduleOf(adapter string, pb *adapterv1alpha1.VocabularyModule) (vocab.Module, error) {
 	m := vocab.Module{Namespace: pb.GetNamespace(), Version: pb.GetVersion(), Adapter: adapter}
 	if src := pb.GetSource(); src != nil {
 		m.Source = vocab.Source{Repo: src.GetRepo(), Path: src.GetPath(), Commit: src.GetCommit(), SHA256: src.GetSha256()}
+		if m.Source != (vocab.Source{}) {
+			m.Source.VerifiedBy = vocab.SelfReported // nothing checked it
+		}
 	}
 	for _, t := range pb.GetTerms() {
 		m.Terms = append(m.Terms, vocab.Term{
@@ -122,13 +159,23 @@ func kindsOf(names []string) []model.Kind {
 	return out
 }
 
+// maxJustification bounds a suggestion's justification, which is shown with
+// it and stored for good.
+const maxJustification = 1024
+
 // suggestionsOf checks what p's adapter suggests against reg and names, as
 // settings mappings and rules are checked, and returns them with stored
 // names. Each starts at a term of the adapter's own module. The store sets
 // their ids and author from the adapter's name.
 func suggestionsOf(names *vocab.Names, reg *model.Registry, p published) ([]vocab.Mapping, error) {
+	if len(p.suggestions) > vocab.MaxModuleTerms {
+		return nil, fmt.Errorf("more than %d suggestions", vocab.MaxModuleTerms)
+	}
 	var out []vocab.Mapping
 	for i, sg := range p.suggestions {
+		if len(sg.GetJustification()) > maxJustification {
+			return nil, fmt.Errorf("suggestions[%d] (%s): a justification is at most %d bytes", i, model.Clip(sg.GetId()), maxJustification)
+		}
 		if !strings.HasPrefix(sg.GetSubject(), p.module.Namespace+":") {
 			return nil, fmt.Errorf("suggestions[%d]: subject %q is not a term of the adapter's module, %s", i, model.Clip(sg.GetSubject()), p.module.Namespace)
 		}

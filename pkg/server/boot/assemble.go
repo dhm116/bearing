@@ -188,11 +188,25 @@ func Assemble(ctx context.Context, s *Settings, env Env) (r *Running, err error)
 	}
 	// The adapters' modules decide the vocabulary, so every source describes
 	// itself before anything is checked against it.
-	described, err := describeAll(ctx, sources, plans)
+	described, answered, err := describeAll(ctx, sources, plans)
 	if err != nil {
 		return nil, err
 	}
 	pubs, refused := adapterModules(s, plans, described)
+	// An adapter none of whose sources answered has no module this boot:
+	// absent, like a refused one, so its sources idle and Bearing boots on.
+	absent := map[string]bool{}
+	for i, p := range plans {
+		if !answered[i] {
+			log.Warn("a source's adapter did not answer Describe, so the source does not run until Bearing restarts", "bearing.source", p.name)
+			absent[p.decl.GetName()] = true
+		}
+	}
+	for i, p := range plans {
+		if answered[i] {
+			delete(absent, p.decl.GetName())
+		}
+	}
 	var mods []vocab.Module
 	for _, p := range pubs {
 		mods = append(mods, p.module)
@@ -225,9 +239,19 @@ func Assemble(ctx context.Context, s *Settings, env Env) (r *Running, err error)
 		log.Error("an adapter's vocabulary module was refused, so its sources do not run", "bearing.adapter", a, "error", refused[a].Error())
 		delete(decls, a)
 	}
-	names, err := s.names(namespacesOf(modules)...)
+	for a := range absent {
+		delete(decls, a)
+	}
+	// While a module is refused or absent, settings naming terms no loaded
+	// module holds wait for it: held with a warning, never refused or ended.
+	holding := len(refused)+len(absent) > 0
+	names, err := s.namesHolding(holding, namespacesOf(modules)...)
 	if err != nil {
 		return nil, err
+	}
+	var wait func(string) bool
+	if holding {
+		wait = waiting(names, modules)
 	}
 	if err = validateDeclarations(s, reg, decls); err != nil {
 		return nil, err
@@ -235,7 +259,7 @@ func Assemble(ctx context.Context, s *Settings, env Env) (r *Running, err error)
 	if reg, err = extendDeclared(reg, s, decls); err != nil {
 		return nil, err
 	}
-	mappings, err := s.mappings(reg, names)
+	mappings, held, err := s.mappings(reg, names, wait)
 	if err != nil {
 		return nil, err
 	}
@@ -245,6 +269,9 @@ func Assemble(ctx context.Context, s *Settings, env Env) (r *Running, err error)
 	var keptSources []server.Source
 	srcModules := map[string]vocab.Module{}
 	for i, p := range plans {
+		if !answered[i] {
+			active[p.name] = []model.Kind{}
+		}
 		if len(active[p.name]) == 0 {
 			continue
 		}
@@ -283,7 +310,7 @@ func Assemble(ctx context.Context, s *Settings, env Env) (r *Running, err error)
 	}
 	// reg is the booted vocabulary: it decides which kinds are active. read
 	// adds the kinds config dropped, so stored facts of them still resolve.
-	read, err := syncVocabulary(ctx, st, reg, mappings, env.Clock.Now(), pins, modules...)
+	read, err := syncVocabulary(ctx, st, reg, mappings, held, env.Clock.Now(), pins, modules...)
 	if err != nil {
 		return nil, err
 	}
@@ -291,7 +318,11 @@ func Assemble(ctx context.Context, s *Settings, env Env) (r *Running, err error)
 	if err = giveRegistry(st, read); err != nil {
 		return nil, err
 	}
-	scfg, err := serverConfig(s, read, names, active, srcModules, st, plans, sources, env.Clock)
+	var operator string
+	if mod != nil {
+		operator = mod.Namespace
+	}
+	scfg, err := serverConfig(s, read, names, wait, operator, active, srcModules, st, plans, sources, env.Clock)
 	if err != nil {
 		return nil, err
 	}
@@ -352,15 +383,15 @@ func keepUsed(procs []*managed, remotes []*adapter.Remote, kept []server.Source)
 const protocolCheckTimeout = 15 * time.Second
 
 // describeAll asks every adapter to Describe itself, in parallel, and
-// returns what each said, aligned with sources. It stops the start on one
-// built for another protocol version, or whose adapter mapping does not fit
-// it, naming its source (the first in source order if several). Any other
-// failure (a remote adapter not up yet) leaves that source's result empty, so
-// it publishes no module this boot, and is left to the first sync, which
-// describes again before anything else. A local adapter is launched by this
-// call.
-func describeAll(ctx context.Context, sources []server.Source, plans []sourcePlan) ([]adapter.DescribeResult, error) {
+// returns what each said and whether it answered, aligned with sources. It
+// stops the start on one built for another protocol version, or whose
+// adapter mapping does not fit it, naming its source (the first in source
+// order if several). Any other failure (a remote adapter not up yet, a local
+// one that did not start) leaves that source unanswered: the caller keeps it
+// idle until Bearing restarts. A local adapter is launched by this call.
+func describeAll(ctx context.Context, sources []server.Source, plans []sourcePlan) ([]adapter.DescribeResult, []bool, error) {
 	out := make([]adapter.DescribeResult, len(sources))
+	answered := make([]bool, len(sources))
 	errs := make([]error, len(sources))
 	var wg sync.WaitGroup
 	for i, src := range sources {
@@ -373,7 +404,7 @@ func describeAll(ctx context.Context, sources []server.Source, plans []sourcePla
 			if errors.Is(err, adapter.ErrProtocolMismatch) {
 				errs[i] = fmt.Errorf("boot: source %s: %w", src.Name, err)
 			} else if err == nil {
-				out[i] = d
+				out[i], answered[i] = d, true
 				errs[i] = checkTakesMapping(src.Name, plans[i], d)
 			}
 		}()
@@ -381,10 +412,10 @@ func describeAll(ctx context.Context, sources []server.Source, plans []sourcePla
 	wg.Wait()
 	for _, err := range errs {
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
-	return out, nil
+	return out, answered, nil
 }
 
 // checkEmits refuses an adapter that says it emits a kind its declaration
@@ -418,11 +449,12 @@ func checkTakesMapping(source string, p sourcePlan, d adapter.DescribeResult) er
 }
 
 // syncVocabulary writes the booted vocabulary to the store's term and
-// prefix tables, and the settings' mappings to its mapping table, in a span,
+// prefix tables, and the settings' mappings to its mapping table (keeping
+// the held ones as they are), in a span,
 // and returns the registry to read with. A store that keeps no term table
 // returns reg. A vocabulary or mapping the stored one forbids stops the start
 // with the store's message.
-func syncVocabulary(ctx context.Context, st store.Store, reg *model.Registry, mappings []vocab.Mapping, now time.Time, pins vocab.Pins, modules ...vocab.Module) (*model.Registry, error) {
+func syncVocabulary(ctx context.Context, st store.Store, reg *model.Registry, mappings []vocab.Mapping, held []string, now time.Time, pins vocab.Pins, modules ...vocab.Module) (*model.Registry, error) {
 	ctx, span := tracer.Start(ctx, "boot.sync_vocabulary")
 	defer span.End()
 	fail := func(err error) (*model.Registry, error) {
@@ -445,9 +477,9 @@ func syncVocabulary(ctx context.Context, st store.Store, reg *model.Registry, ma
 	// store.Open's wrapper always has PutMappings; it refuses mappings for a
 	// backend that keeps none.
 	if m, ok := st.(interface {
-		PutMappings(context.Context, []vocab.Mapping, time.Time) error
+		PutMappings(context.Context, []vocab.Mapping, time.Time, ...string) error
 	}); ok {
-		if err := m.PutMappings(ctx, mappings, now); err != nil {
+		if err := m.PutMappings(ctx, mappings, now, held...); err != nil {
 			return fail(err)
 		}
 	}
@@ -850,18 +882,18 @@ func loopbackAddr(addr string) bool {
 // serverConfig is the server's configuration from the settings: what each
 // source's declaration and the operator's authority overrides allow, and
 // matching, with the defaults when the settings have no matching block.
-func serverConfig(s *Settings, reg *model.Registry, names *vocab.Names, active map[string][]model.Kind, modules map[string]vocab.Module, st store.Store, plans []sourcePlan, sources []server.Source, clk clock.Clock) (server.Config, error) {
+func serverConfig(s *Settings, reg *model.Registry, names *vocab.Names, wait func(string) bool, operator string, active map[string][]model.Kind, modules map[string]vocab.Module, st store.Store, plans []sourcePlan, sources []server.Source, clk clock.Clock) (server.Config, error) {
 	authorities := map[string]func(model.Key) bool{}
 	for _, p := range plans {
 		authorities[p.name] = authority(model.LinkAuthority(p.decl), s.Authority[p.name])
 	}
 	cfg := server.Config{
 		Log:     st.Events(),
-		Applier: server.StoreApplier{Store: st.Graph(), Registry: reg, Authority: authorities, Active: active, Modules: modules},
+		Applier: server.StoreApplier{Store: st.Graph(), Registry: reg, Authority: authorities, Active: active, Modules: modules, Operator: operator},
 		Links:   st.Graph(),
 		Sources: sources, Clock: clk, Registry: reg, Active: active,
 	}
-	matchCfg, err := s.Matching.config(reg, names)
+	matchCfg, err := s.Matching.config(reg, names, wait)
 	if err != nil {
 		return cfg, err
 	}

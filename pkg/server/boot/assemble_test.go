@@ -44,6 +44,7 @@ const (
 	takesEnv    = "BOOT_STUB_TAKES"  // set in a child: Describe says the adapter takes an adapter mapping
 	moduleEnv   = "BOOT_STUB_MODULE" // set in a child: Describe publishes a module in this namespace
 	bareEnv     = "BOOT_STUB_BARE"   // set in a child: the module has no terms and no suggestions
+	downEnv     = "BOOT_STUB_DOWN"   // set in a child: exit before serving, as an adapter that cannot start
 )
 
 // stubAdapter reports the environment it was started with as its name and its
@@ -95,6 +96,9 @@ func TestMain(m *testing.M) {
 		stop()
 		os.Exit(0)
 	}
+	if os.Getenv(downEnv) != "" {
+		os.Exit(3)
+	}
 	if os.Getenv(stubEnv) != "" {
 		os.Exit(adapter.Main("stub", "test", stubAdapter{}))
 	}
@@ -145,7 +149,7 @@ func newWorld(t *testing.T, mod func(*Settings)) *world {
 		Store:    StoreSettings{URL: "mem://"},
 		Listen:   ListenSettings{Socket: w.socket, Addr: w.addr, InsecureAPIPlaintext: true},
 		Auth:     AuthSettings{TokenEnv: "BEARING_API_TOKEN"}, //nolint:gosec // G101: the name of a variable, not a credential
-		Adapters: []AdapterSettings{{Name: "github", Command: exe, Declaration: declFile, Env: []string{stubEnv, stubMarkEnv, moduleEnv, bareEnv, "HTTPS_PROXY"}}},
+		Adapters: []AdapterSettings{{Name: "github", Command: exe, Declaration: declFile, Env: []string{stubEnv, stubMarkEnv, moduleEnv, bareEnv, downEnv, "HTTPS_PROXY"}}},
 		Sources:  []json.RawMessage{json.RawMessage(src)},
 	}
 	if mod != nil {
@@ -560,7 +564,7 @@ func TestServerConfigCarriesTheAuthorityOverridesAndTheMatchingBlock(t *testing.
 				t.Fatal(err)
 			}
 			t.Cleanup(func() { _ = st.Close() })
-			cfg, err := serverConfig(w.settings, model.Core(), names, nil, nil, st, plans, nil, nil)
+			cfg, err := serverConfig(w.settings, model.Core(), names, nil, "", nil, nil, st, plans, nil, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -762,7 +766,7 @@ func TestBadMatchingSettingsAreRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	if _, err := serverConfig(s, model.Core(), nil, nil, nil, st, nil, nil, nil); err == nil || !strings.Contains(err.Error(), "matching") {
+	if _, err := serverConfig(s, model.Core(), nil, nil, "", nil, nil, st, nil, nil, nil); err == nil || !strings.Contains(err.Error(), "matching") {
 		t.Errorf("serverConfig: got %v, want a refusal naming matching", err)
 	}
 }
