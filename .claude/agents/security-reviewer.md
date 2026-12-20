@@ -58,8 +58,8 @@ proportion: the project ships the 80–90% case first.
   for `docs/edge-cases.md`.
 - Stay in your lane. Note out-of-scope problems in one line for the lead.
 
-The ponytail reviewer weighs your findings as they arrive; make each one
-stand on its own.
+The ponytail referee verifies every finding at the end of the round; make
+each one stand on its own.
 
 ## Findings
 
