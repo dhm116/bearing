@@ -35,20 +35,20 @@ workloads worth keeping apart. An operator should be able to say which.
 ## Decision
 
 - **Identity is part of a kind's shape.** A kind term gains
-  `identity: true`, fixed when the term is first stored. Like any shape it
-  only grows (ADR 13): a module that changes it is refused. Every core kind
-  carries identity. Only the core and operator modules may set it. An
-  adapter module that sets it is refused as a module, since adapters never
-  decide meaning (ADR 13).
+  `identity: true`, fixed when the term is first stored. It never
+  changes: a module that changes it is refused by ADR 13's term check,
+  which gains this comparison for kinds. Every core kind carries
+  identity. Only the core and operator modules may set it. An adapter
+  module that sets it is refused as a module, since adapters never decide
+  meaning (ADR 13).
 - **Two kinds may join** when one is an ancestor of the other (today's
   rule), or when their lowest common ancestor carries identity.
   - `com.github:User` and `io.goauthentik:User`: ancestor `Person`, which
     carries identity, so they may join.
   - `io.k8s:Deployment` and `io.k8s:StatefulSet` under `Component`: they
-    may join, but only through an asserted link, meaning an authoritative
-    key or a person's decision. Their key types differ, so nothing links
-    them unless someone decides. A matcher may propose the pair for
-    review.
+    may join, but only through an asserted link. Their key types differ,
+    so nothing links them unless an authoritative linked key (ADR 7) or a
+    person does. A matcher may propose the pair for review.
   - An operator who wants workloads never joined puts them under an
     operator kind with no identity, such as `com.acme:Workload broader
     Component`.
@@ -68,8 +68,10 @@ workloads worth keeping apart. An operator should be able to say which.
 - **Related things stay apart unless they are one.** Things that belong
   together without being the same can point at a shared entity instead,
   for example an operator-module relation `realizes` (domain: workload
-  kinds, range: `Component`) made by a `derives` rule whose key leaves out
-  the cluster. Choosing that relation is the operator's, not this ADR's.
+  kinds, range: `Component`) made by a `derives` rule. The rule renders
+  the application's key from a field both workloads carry (an `app` label)
+  and leaves the Kubernetes cluster out of it, so both point at one
+  `Component`. Choosing that relation is the operator's, not this ADR's.
 
 ## Consequences
 

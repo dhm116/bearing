@@ -63,7 +63,9 @@ no network.
     `Same: false` with `Group: "related"`, so the package's complete-labels
     rule holds.
   - Add a precision and recall metric for proposed relations (question 2).
-    Answer question 4 with golden answers in `internal/e2e`.
+    Answer question 4 with golden answers in `internal/e2e`, which
+    needs the two-deployment scenario added to the Acme Kubernetes fake
+    too.
   - Reviewer load is the number of candidate or proposed pairs not
     labelled same.
 - **E1, neighbour features.** Add Jaccard and Adamic–Adar over typed
