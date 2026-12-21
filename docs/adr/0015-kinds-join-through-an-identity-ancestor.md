@@ -6,77 +6,83 @@ Date: 2026-12-21 · Status: proposed
 
 ADR 10 lets a cluster hold only kinds on one line of descent: a kind and
 its ancestors. ADR 13 then gave every adapter kinds of its own, linked to
-the core by `broader` mappings. Joining the same thing across two systems
-now breaks: `com.github:User` and `io.goauthentik:User` are both `broader`
-than `Person`, so they are siblings, off one line, and never join. Five
-Acme end-to-end tests fail without a fix (people and teams joined across
-GitHub and authentik). PR 355 loosened the rule by reading an adapter kind
-as its parent. That also lets any two siblings join, for example two kinds
-of one adapter.
+the core by `broader` mappings. Joining one thing across two systems now
+breaks: `com.github:User` and `io.goauthentik:User` are both `broader`
+than `Person`, so they are siblings, off one line, and never join. PR 355's
+end-to-end tests for people and teams joined across GitHub and authentik
+fail without a fix. PR 355 loosened the rule by reading an adapter kind as
+its parent, which lets any two siblings join.
 
-A tree-shaped rule asks the wrong question. Whether two records can be one
-thing depends on what kind of thing they share, not on where they sit in a
-tree. Formal ontology (OntoClean) calls a kind that says what makes two of
-its instances the same an *identity-carrying* kind: a person, a team, a
-repository. Kinds that only group things ("resource", "workload class")
-carry none.
+Whether two records can be one thing depends on what kind of thing they
+share, not on where they sit in a tree. Some kinds say what makes two of
+their records the same thing: a person, a team, a repository. Call those
+**identity-carrying**. Others only group things, such as "account" or
+"workload", and say nothing about sameness.
 
-Two needs are also mixed together. Two records of *one* thing (Alice in
-GitHub and in authentik) belong in one cluster. Two *related* things (a
-Deployment on one cluster and a StatefulSet on another that both run
-`payments`) do not: each is its own running workload, and merging them
-loses which one is healthy. They should both point at the one `Component`.
+Two needs are also mixed together. Two records of one thing (Alice in
+GitHub and in authentik) belong in one cluster. Two related things may or
+may not be one. A Deployment on one Kubernetes cluster and a StatefulSet on
+another can be the same application deployed two ways, or two running
+workloads worth keeping apart. An operator should be able to say which.
 
 | Option | Pros | Cons |
 | --- | --- | --- |
 | Keep one line of descent | Strict | Cross-system people and teams never join |
 | Siblings join through any shared parent (PR 355) | Simple | Removes the guard for any two kinds under one parent |
-| Siblings join only across adapters | Covers today's tests | A fixed rule; misses a real same-adapter case, and the reason is "which adapter", not "what thing" |
-| **Kinds join when their nearest shared ancestor carries identity** | Says why two kinds may join; set per kind, as data; works for any vocabulary graph | One flag to keep right per kind; a change reclusters |
+| Siblings join only across adapters | Covers today's tests | A fixed rule that turns on "which adapter", not "what thing" |
+| **Kinds join when their nearest shared ancestor carries identity** | Says why two kinds may join; set as data; works for any vocabulary graph | One more property of a kind; a per-cluster check |
 
 ## Decision
 
-- **A kind may carry identity.** A kind term gains `identity: true` in its
-  module. Every core kind carries identity. Operator and adapter kinds do
-  not unless their module says so.
-- **The join rule.** Two kinds may share a cluster when one is an ancestor
-  of the other (today's rule), or when their lowest common ancestor
-  carries identity. This replaces ADR 10's "one line of descent" and
-  PR 355's anchoring. Examples:
+- **Identity is part of a kind's shape.** A kind term gains
+  `identity: true`, fixed when the term is first stored. Like any shape it
+  only grows (ADR 13): a module that changes it is refused. Every core kind
+  carries identity. Only the core and operator modules may set it. An
+  adapter module that sets it is refused as a module, since adapters never
+  decide meaning (ADR 13).
+- **Two kinds may join** when one is an ancestor of the other (today's
+  rule), or when their lowest common ancestor carries identity.
   - `com.github:User` and `io.goauthentik:User`: ancestor `Person`, which
     carries identity, so they may join.
-  - `io.k8s:Deployment` and `io.k8s:StatefulSet`: ancestor `Component`,
-    which carries identity, so they may join when the evidence says they
-    are one thing. An operator who wants them kept apart puts them under an
-    operator kind with no identity, such as `com.acme:Workload`.
-  - `Team` and `Person`: no shared ancestor, so never.
-- **A cluster's kind** is the lowest kind every member reaches: the deeper
-  kind on one line, the shared ancestor for siblings. It never depends on
-  which record joined first.
-- **Computed once per vocabulary.** The registry builds a table of which
-  kinds may join which when the vocabulary changes, from the `broader`
-  rows in force and the identity flags. The cluster check, matcher
-  blocking and person decisions read the table.
-- **A change reclusters.** Changing a kind's flag, like a `broader` change
-  (ADR 13), recomputes the clusters of that kind and the kinds below it
-  in the same transaction, and is listed in Q3. Retired kinds keep their
-  flag on their term row, so a down adapter's records stay joined.
-- **Same thing versus related things.** Clusters are only for records of
-  one thing. Things that belong together without being one (two
-  deployments of an application) are linked by relations to a shared
-  entity (`realizes` a `Component`), made by a `derives` rule or a matcher
-  proposal, never by a cluster join.
+  - `io.k8s:Deployment` and `io.k8s:StatefulSet` under `Component`: they
+    may join, but only through an asserted link, meaning an authoritative
+    key or a person's decision. Their key types differ, so nothing links
+    them unless someone decides. A matcher may propose the pair for
+    review.
+  - An operator who wants workloads never joined puts them under an
+    operator kind with no identity, such as `com.acme:Workload broader
+    Component`.
+  - `Team` and `Person` share no ancestor, so never.
+- **The check is per cluster.** A link joins two clusters only when every
+  kind in one may join every kind in the other. Pairs alone aren't enough:
+  a `Component` record linked to both a Deployment and a StatefulSet under
+  a `Workload` with no identity must not put those two together. A
+  cluster holds few distinct kinds, so this is cheap.
+- **A cluster's kind** is the deepest kind on one line with every member:
+  the deepest member when all members are on one line, otherwise their
+  lowest common ancestor. It never depends on link order.
+- **Tuning is a mapping decision.** Operators change which kinds join by
+  moving `broader` mappings, which are dated, listed in Q3, and recluster
+  in the same transaction (ADR 13). A retired kind keeps its shape and its
+  `broader` row, so a down adapter's records stay joined.
+- **Related things stay apart unless they are one.** Things that belong
+  together without being the same can point at a shared entity instead,
+  for example an operator-module relation `realizes` (domain: workload
+  kinds, range: `Component`) made by a `derives` rule whose key leaves out
+  the cluster. Choosing that relation is the operator's, not this ADR's.
 
 ## Consequences
 
-- ADR 10 is amended: its line-of-descent rule becomes the rule above.
-- PR 355 drops its anchoring for this rule, and `Registry.OneLine` gives
-  way to a `Joinable` lookup in `internal/duckstore/{links,decide,read}.go`,
-  `pkg/match/run.go`, `pkg/server/apilinks.go` and `pkg/query`.
-- The guard still holds where it matters: a join still needs an asserted
-  link (an authoritative key or a person), and matchers only propose
-  (ADR 7). The flag only widens which pairs evidence may join.
-- Operators can tune joins in their own module without code.
-- How to find and score candidates across this wider set (graph
-  neighbours, embeddings) is a separate question:
-  [`docs/plans/matcher-graph-spike.md`](../plans/matcher-graph-spike.md).
+- ADR 10's line-of-descent rule becomes the rule above. ADR 7's "never
+  across kinds" and ADR 13's recompute sentence now read it.
+- PR 355 drops its anchoring. `Registry.OneLine` and `Registry.Deeper` give
+  way to a per-cluster `Joinable` check and a cluster-kind function, used by
+  `internal/duckstore/{links,decide,read}.go`, `pkg/match/run.go`,
+  `pkg/query/{answer,links}.go` and `pkg/server/apilinks.go`. Matcher
+  blocking (`pkg/match/candidates.go`) pairs siblings the rule allows.
+- The guard holds: a join still needs an asserted link, and matchers only
+  propose (ADR 7). The rule only widens which pairs evidence may join.
+- Which records end up together can depend on which link came first, as
+  with `distinct_from` today; `docs/edge-cases.md` records it.
+- Finding and scoring candidates across this wider set is a separate
+  question: [`docs/plans/matcher-graph-spike.md`](../plans/matcher-graph-spike.md).

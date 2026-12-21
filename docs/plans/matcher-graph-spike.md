@@ -1,7 +1,8 @@
 # Spike plan: graph and embedding evidence for joining records
 
 Status: proposed · Date: 2026-12-21 · Branch: `spike/graph-matcher`
-(a spike: it is never merged; anything adopted lands through an ADR)
+(a spike: it is never merged; anything adopted lands through an ADR. This
+plan is marked done, with a link to `FINDINGS.md`, when the spike reports.)
 
 ## Why
 
@@ -45,13 +46,26 @@ no network.
 
 - **Data.**
   - `internal/identityeval` already generates labelled sets and reports
-    `PrecisionRecall`, `CandidateRecall`, `StaleLag` and `Flapping`.
-  - Extend its scenarios with cases chosen to stress the new evidence:
-    the same application as a Deployment on one cluster and a StatefulSet
-    on another; teams renamed in one system only; near-miss names (`pay`,
-    `payments`, `payment-svc`); and a synthetic trail across a monitoring
-    and a paging system.
-  - Label every case: same thing, related, or unrelated.
+    `PrecisionRecall`, `CandidateRecall`, `StaleLag` and `Flapping`. Today
+    it generates only `Team` and `Person` records joined by `member_of`, and
+    its metrics score only `same_as` pairs.
+  - Extend the generated sets:
+    - use namespaced adapter kinds with `broader` mappings, so ADR 15's
+      rule is exercised;
+    - give records at least two other relations (repository, owner,
+      image), so neighbour features measure something the members feature
+      does not;
+    - add the same application as a Deployment on one cluster and a
+      StatefulSet on another, teams renamed in one system only, near-miss
+      names (`pay`, `payments`, `payment-svc`), and a synthetic trail
+      across a monitoring and a paging system.
+  - Label every pair as same, related or unrelated. Related pairs keep
+    `Same: false` with `Group: "related"`, so the package's complete-labels
+    rule holds.
+  - Add a precision and recall metric for proposed relations (question 2).
+    Answer question 4 with golden answers in `internal/e2e`.
+  - Reviewer load is the number of candidate or proposed pairs not
+    labelled same.
 - **E1, neighbour features.** Add Jaccard and Adamic–Adar over typed
   neighbours as features of the transparent matcher. Each feature's
   contribution is kept as evidence, as today. Compare with and without.
@@ -64,9 +78,9 @@ no network.
   - Then, behind the same interface, embeddings from a local model
     endpoint (the System One/Kev pattern from ADR 7's spike), faked in
     tests.
-  - Measure candidate recall and how many extra pairs a reviewer would
-    see. Vector search in the store (DuckDB's vector extension) is tried
-    only if brute force is too slow at the Acme scale.
+  - Measure candidate recall and reviewer load. The spike uses brute force
+    only: DuckDB's vector extension downloads at install, which tests
+    can't do, and any vector search in the store would amend ADR 5.
 - **E4, related things.** A `derives` rule (`app` label → `realizes`
   Component) on the two-deployment scenario. Compare the five answers
   against a forced join.
@@ -75,6 +89,8 @@ no network.
 
 - Anything a graph or embedding score finds is a **proposal** with its
   score and features as evidence, never an asserted join (ADR 2, ADR 7).
+- Graph features and propagation read only asserted facts and asserted
+  links, so Bearing's own proposals never reinforce each other (ADR 7).
 - Joins still pass ADR 15's kind rule.
 - Only independent observations deposit (ADR 7); a score never reinforces
   itself.
@@ -99,6 +115,6 @@ no network.
 ## Who
 
 One Opus implementer on the spike branch. It is a research spike with
-judgement calls on features and metrics, and it needs ADR 15 merged first
-(or its rule stubbed on the branch). A data reviewer and the ponytail
-reviewer read `FINDINGS.md`, not the spike code.
+judgement calls on features and metrics, and it starts once ADR 15 is
+accepted. A data reviewer and the ponytail reviewer read `FINDINGS.md`,
+not the spike code.
