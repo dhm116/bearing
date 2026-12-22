@@ -1,6 +1,6 @@
 # 7. Records, identity links and matchers
 
-Date: 2026-10-21 · Status: accepted, superseded in part by ADR 10 and ADR 11
+Date: 2026-10-21 · Status: accepted, superseded in part by ADR 10, ADR 11 and ADR 15
 
 ## Context
 
