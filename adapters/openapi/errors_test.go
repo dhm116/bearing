@@ -491,8 +491,8 @@ func TestSchemaPathsFollowRefsAndStopAtLoopsAndSwagger2Shapes(t *testing.T) {
 	if got["child.child"] {
 		t.Error("a schema that contains itself was followed into its own loop")
 	}
-	if got.label([]string{"tags", "any-key"}) != "tags.*" || got.label([]string{"nope"}) != "other" {
-		t.Errorf("labels = %q and %q, want tags.* and other", got.label([]string{"tags", "any-key"}), got.label([]string{"nope"}))
+	if got.Label([]string{"tags", "any-key"}) != "tags.*" || got.Label([]string{"nope"}) != "other" {
+		t.Errorf("labels = %q and %q, want tags.* and other", got.Label([]string{"tags", "any-key"}), got.Label([]string{"nope"}))
 	}
 	if n := len(doc.pathsFor(&route{path: "/b", method: "GET", pb: &configv1alpha1.Route{}})); n != 0 {
 		t.Errorf("a ref outside the document described %d paths, want none", n)

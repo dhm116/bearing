@@ -130,7 +130,7 @@ func (a *Adapter) build(k *kind, cfg *Config, item map[string]any, evidence stri
 	// field is left out: nothing says which views a handler reads it from.
 	var preds []string
 	for _, rf := range k.refs {
-		if rf.field != nil && sp.label(rf.field.keys()) != "other" {
+		if rf.field != nil && sp.Label(rf.field.keys()) != "other" {
 			preds = append(preds, rf.full)
 		}
 	}
@@ -210,7 +210,7 @@ func (a *Adapter) attribute(f *field, item map[string]any, b *built, sp schemaPa
 	for _, v := range vals {
 		sv, ok := convert(f, v)
 		if !ok {
-			b.dropped[sp.label(f.path.keys())]++
+			b.dropped[sp.Label(f.path.keys())]++
 			return nil, false
 		}
 		out = append(out, sv)
@@ -314,7 +314,7 @@ func (a *Adapter) relations(rf *ref, cfg *Config, item map[string]any, b *built,
 		if !rf.embedded {
 			id, ok := scalarString(v)
 			if !ok || id == "" || strings.Contains(id, "/") {
-				b.dropped[sp.label(rf.field.keys())]++
+				b.dropped[sp.Label(rf.field.keys())]++
 				continue
 			}
 			to := string(model.NewKey(a.m.keyNS, rf.target.keyType, id))
@@ -420,7 +420,7 @@ func (b *built) countUnread(k *kind, item map[string]any, sp schemaPaths) {
 		case nil:
 		default:
 			if len(keys) > 0 && !covered(k, keys) {
-				b.dropped[sp.label(keys)]++
+				b.dropped[sp.Label(keys)]++
 			}
 		}
 	}
