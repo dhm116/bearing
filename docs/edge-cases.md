@@ -716,6 +716,14 @@ Each entry:
 - **Impact:** an owner that neither the source nor any rule still names, until a snapshot or complete sync closes it.
 - **Proposed fix:** count a stated source only when its observation is the latest from this source for the subject.
 
+## Which records share a cluster can depend on link order
+
+- **Found in:** PR 357 review, round 1
+- **Area:** `internal/duckstore` clusters, ADR 15
+- **Example:** an operator puts `io.k8s:Deployment` and `io.k8s:StatefulSet` under `com.acme:Workload`, which carries no identity. A catalog `Component` record B gets asserted links to a Deployment D and a StatefulSet S. If B–D is older, B and D join and B–S is skipped, because S may not join D. If B–S is older, S stays in and D is left out.
+- **Impact:** the result is deterministic (ordered by `valid_from`, then link ID), as `distinct_from` already is, but which record is left out depends on which link came first.
+- **Proposed fix:** report the skipped link in the "why apart" reason, naming the two member kinds that conflict, so a reviewer can choose.
+
 ## `init` reads JSON specs only
 
 - **Found in:** adapter authoring (ADR 14), stream I

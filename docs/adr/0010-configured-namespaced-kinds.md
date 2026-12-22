@@ -1,6 +1,6 @@
 # 10. Configured, namespaced kinds beside the core kinds
 
-Date: 2026-11-01 · Status: accepted, amended by ADR 13
+Date: 2026-11-01 · Status: accepted, amended by ADR 13 and ADR 15
 
 ## Context
 
@@ -123,3 +123,7 @@ operating-system `Service` are different things.
   (`io.k8s:Service`, not `k8s.Service`), the operator module pinned to a
   commit replaces the `EntityKind` settings resource, and the `term`,
   `prefix` and `mapping` tables replace the `kind` table.
+- [ADR 15](0015-kinds-join-through-an-identity-ancestor.md) amends the
+  line-of-descent rule: two kinds may also share a cluster when their
+  lowest common ancestor carries identity, so siblings from two systems
+  (GitHub and authentik users under `Person`) can join.
