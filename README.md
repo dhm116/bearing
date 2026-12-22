@@ -29,6 +29,7 @@ keeps the adapters that fetch it small.
 | [`AGENTS.md`](AGENTS.md) | Guide for AI coding agents and new contributors: commands, layout, rules |
 | [`ROADMAP.md`](ROADMAP.md) | What the MVP builds now, and what waits |
 | [`docs/spec/`](docs/spec/) | The specification: concepts and the server API |
+| [`docs/authoring-adapters.md`](docs/authoring-adapters.md) | Adding a system with an OpenAPI spec: `bearing adapter init`, `check` and `test`, with no Go |
 | [`docs/architecture.md`](docs/architecture.md) | A tour of the running server: adapters, event log, workers, store and matcher |
 | [`docs/diagrams/`](docs/diagrams/) | Source and exported SVGs of the diagrams (`combine.sh` makes them follow dark mode) |
 | [`docs/edge-cases.md`](docs/edge-cases.md) | Cases left for later, each with an example and a proposed fix |
@@ -62,7 +63,7 @@ keeps the adapters that fetch it small.
 | [`adapters/github`](adapters/github) | The GitHub adapter: repositories, teams, members, CODEOWNERS and language versions from manifests |
 | [`adapters/kubernetes`](adapters/kubernetes) | The Kubernetes adapter: workloads, namespaces, team labels, source repositories and dependencies between workloads |
 | [`adapters/authentik`](adapters/authentik) | The Authentik directory adapter: users, groups, nested groups, time-bounded memberships and GitHub account links |
-| [`cmd/bearing`](cmd/bearing) | Developer CLI: runs and checks adapters, answers `get`, `owner`, `related`, `changes`, `find` and `runtimes` from the store or from a running server, asks a server to sync a source, serves the queries to agents as an MCP server (`bearing mcp`), and runs the server (`bearing server --settings`) |
+| [`cmd/bearing`](cmd/bearing) | Developer CLI: runs adapters, writes and checks generic-adapter directories (`adapter init`, `check`, `test`), answers `get`, `owner`, `related`, `changes`, `find` and `runtimes` from the store or from a running server, asks a server to sync a source, serves the queries to agents as an MCP server (`bearing mcp`), and runs the server (`bearing server --settings`) |
 | [`cmd/bearing-adapter-github`](cmd/bearing-adapter-github), [`cmd/bearing-adapter-kubernetes`](cmd/bearing-adapter-kubernetes), [`cmd/bearing-adapter-authentik`](cmd/bearing-adapter-authentik) | The binaries that serve the GitHub, Kubernetes and Authentik adapters |
 | [`cmd/bearing-demo-fakes`](cmd/bearing-demo-fakes) | A demo tool, not a shipped binary: serves the fakes over HTTPS and plays the Acme story on request, for [`compose.yaml`](compose.yaml) and [`docs/demo.md`](docs/demo.md) |
 | [`compose.yaml`](compose.yaml), [`demo/Dockerfile`](demo/Dockerfile), [`demo/`](demo/) | Docker Compose demo: Bearing and the Acme fakes in one image; `demo/settings.json` is the server's settings file; `.env.example` holds the demo values |
@@ -76,7 +77,7 @@ To see the five questions answered on a fictional company, run the Docker
 Compose demo: `cp .env.example .env && docker compose up -d --build`, then
 follow [`docs/demo.md`](docs/demo.md).
 
-To work on the code, you need Go 1.27.4 or later (the `go` command downloads it automatically if needed).
+To work on the code, you need Go 1.27.5 or later (the `go` command downloads it automatically if needed).
 
 ```sh
 make check         # what CI runs minus the coverage gate (`make covergate`): generated code is current, lint, tests, race, govulncheck, build

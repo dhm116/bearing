@@ -17,3 +17,4 @@ cover-*.out
 /bearing
 .DS_Store
 /demo-ca.pem
+/cmd/*/bearing*
