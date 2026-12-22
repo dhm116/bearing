@@ -28,6 +28,7 @@ the code already uses.
 | `bearing mcp` (stdin and stdout) | The agent that launched it, and the model behind it | The launcher's own rights: the same socket or token as any `bearing` command, and no write tools (C-MCP-1) |
 | Local adapter | A process the server starts | A private socket directory (mode 0700) and an environment the server builds (C-SECRET-3) |
 | Remote adapter | A process on another host | Mutual TLS 1.3, each side's certificate from a CA it trusts and, optionally, holding the SPIFFE ID it expects (below) |
+| Vocabulary module and suggestions in `Describe` | An adapter, local or remote | Bounds and shape checks, then the store's ownership and growth checks; a refused module idles its sources and never stops the start; suggestions are stored proposed under the adapter's name (C-INGEST-15) |
 | Settings file, adapter commands and adapter mapping directories | An operator | File ownership and mode checks at start (C-OPS-3); the operator module is pinned and verified before it is parsed (C-OPS-6) |
 
 The Docker Compose demo (`compose.yaml`, `demo/settings.json`,
@@ -208,6 +209,22 @@ credentials; the server never sends it any.
   observation's kind, key and attributes, and a key it renders outside the
   observation's own key namespace makes no fact. A template that fails is
   logged and counted with a fixed reason, never the rendered key.
+- **C-INGEST-15** What an adapter publishes in `Describe` (ADR 13) is
+  untrusted. Its module is bounded (5,000 terms; a namespace of 253 bytes;
+  names of 64; 64 kinds per domain or range) and checked by shape: a
+  reverse-domain namespace that is not the core's or the operator's and does
+  not end in `core`, well-formed terms, and a source shaped like an operator
+  pin, recorded as `self-reported` since nothing verifies it. The store then
+  refuses a namespace another adapter holds unless the settings pin it, and a
+  term whose stored shape would change or narrow. A refused or absent module
+  is logged, naming its sources, which stay idle; settings that name its
+  terms are held, not ended. Suggestions are bounded (5,000; justifications
+  of 1 KiB), checked as settings mappings are, and stored proposed with the
+  adapter's settings name as author and id prefix, so a suggestion can never
+  pass as, or take the id of, a settings mapping or another adapter's. At
+  ingest a source whose adapter published a module may name only that
+  module's terms at the version it published; one without a module may name
+  only core terms and the operator module's registered terms.
 
 **Secrets**
 
@@ -279,6 +296,21 @@ credentials; the server never sends it any.
   and those files, since write access to them decides what leaves a system.
   The server runs that check at start, on the directory a Source names in
   `adapter_mapping`, and passes the adapter the checked absolute path.
+
+**Adapter authoring**
+
+- **C-AUTHOR-1** `bearing adapter init --spec <url>` is the one command of the
+  authoring path (ADR 14) that touches the network; `check` and `test` read
+  the adapter directory and the fixtures in it only. The URL must be https
+  (http only to a loopback address) with no userinfo, query string or
+  fragment, so no credential sits in a shell history, a span's `url.full` or
+  `spec.lock`. A token comes from the environment variable `--token-env`
+  names, is sent to the URL's origin only, and a redirect to another origin is
+  refused. The fetch is traced (otelhttp), bounded by a timeout and a size
+  limit, and never echoes its query or userinfo in an error. `init` never writes a `reason:`,
+  so a field that needs one fails `check` until a person writes it, and
+  `test -update` replays only a mapping `check` passes, so a golden cannot
+  bless a field `check` refuses.
 
 **Operations and store**
 

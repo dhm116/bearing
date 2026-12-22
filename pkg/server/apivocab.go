@@ -16,13 +16,14 @@ type mappingsAnswer struct {
 }
 
 func (a *API) mappings(w http.ResponseWriter, r *http.Request, _ Caller) {
-	p := parseParams(r, "status")
+	p := parseParams(r, "status", "limit")
 	status := p.text("status", maxPredicateBytes)
+	limit := p.number("limit", query.MaxMappingsLimit)
 	if p.err != "" {
 		badRequest(w, r, "invalid_request", p.err)
 		return
 	}
-	ms, err := a.cfg.Query.Mappings(r.Context(), status)
+	ms, err := a.cfg.Query.Mappings(r.Context(), status, limit)
 	a.answer(w, r, mappingsAnswer{Mappings: ms}, err)
 }
 

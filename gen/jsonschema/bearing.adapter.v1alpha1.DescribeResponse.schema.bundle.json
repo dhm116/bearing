@@ -77,6 +77,13 @@
           "default": 0,
           "description": "The major version of this service the adapter speaks. The adapter\n library fills it in; the core refuses an adapter whose version it does\n not support. Absent (0) means 1, the version before this field; once 1\n is dropped, an adapter that sends nothing is refused."
         },
+        "suggestions": {
+          "description": "Mappings and derives rules from the module's terms to core or operator\n terms (ADR 13). They arrive proposed, and run or answer only once the\n operator accepts them.",
+          "items": {
+            "$ref": "#/$defs/bearing.adapter.v1alpha1.MappingSuggestion.schema.json"
+          },
+          "type": "array"
+        },
         "takes_adapter_mapping": {
           "default": false,
           "description": "Whether the adapter takes an adapter mapping (ADR 14). A Source for such\n an adapter has to set SourceSpec.adapter_mapping, and a Source for any\n other adapter has to leave it unset; boot refuses either mismatch,\n naming both.",
@@ -102,6 +109,77 @@
         }
       },
       "title": "Describe Response",
+      "type": "object"
+    },
+    "bearing.adapter.v1alpha1.MappingSuggestion.schema.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "description": "MappingSuggestion is one ADR 13 mapping or derives rule an adapter\n suggests. The core names it after the adapter that sent it, so one adapter\n can never take another's id or a settings id, and sets its author the same\n way: neither comes from the adapter.",
+      "patternProperties": {
+        "^(targetKind)$": {
+          "default": "",
+          "description": "For derives: the kind of the record the relation points at.",
+          "type": "string"
+        }
+      },
+      "properties": {
+        "guess": {
+          "default": false,
+          "description": "For derives: the rule guesses, so its facts are only proposed.",
+          "type": "boolean"
+        },
+        "id": {
+          "default": "",
+          "description": "Names the suggestion across its versions, within the adapter: lowercase\n letters, digits, \"-\" and \"_\". Required.",
+          "type": "string"
+        },
+        "justification": {
+          "default": "",
+          "description": "Why, shown with the suggestion while it waits for a decision.",
+          "type": "string"
+        },
+        "key": {
+          "default": "",
+          "description": "For derives: a Go template over the observation's fields that renders\n the target's key.",
+          "type": "string"
+        },
+        "object": {
+          "default": "",
+          "description": "A core term by its bare name (\"Team\"), or an operator term by full name.\n For derives, the relation the rule makes. Required.",
+          "type": "string"
+        },
+        "predicate": {
+          "default": "",
+          "description": "\"broader\", \"exact_match\", \"close_match\" or \"derives\". Required.",
+          "type": "string"
+        },
+        "subject": {
+          "default": "",
+          "description": "A term of the adapter's module, by full name (\"com.github:Team\"). For\n derives, the kind the rule reads. Required.",
+          "type": "string"
+        },
+        "target_kind": {
+          "default": "",
+          "description": "For derives: the kind of the record the relation points at.",
+          "type": "string"
+        },
+        "version": {
+          "anyOf": [
+            {
+              "maximum": 4294967295,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "pattern": "^[0-9]+$",
+              "type": "string"
+            }
+          ],
+          "default": 0,
+          "description": "The version, from 1. A changed body is a new version. Required."
+        }
+      },
+      "title": "Mapping Suggestion",
       "type": "object"
     },
     "bearing.adapter.v1alpha1.ModuleSource.schema.json": {

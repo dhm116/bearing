@@ -24,7 +24,7 @@ func TestMappingWritesReportAFailingStepAndWriteNothing(t *testing.T) {
 	changes := func(s *Store) error { _, err := s.MappingChanges(t.Context(), at(0), at(100), 0); return err }
 	mappings := func(s *Store) error { _, err := s.Mappings(t.Context(), graph.MappingFilter{}); return err }
 	extends := func(s *Store) error {
-		_, err := s.SyncVocabulary(t.Context(), withKinds(t, []model.KindDef{{Name: stageKind, Parent: model.KindEnvironment}}), at(10))
+		_, err := s.SyncVocabulary(t.Context(), withKinds(t, []model.KindDef{{Name: stageKind, Parent: model.KindEnvironment}}), at(10), nil)
 		return err
 	}
 	for _, tc := range []struct {

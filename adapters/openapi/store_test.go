@@ -8,8 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"google.golang.org/protobuf/proto"
-
 	adapterv1alpha1 "bearing.example/gen/go/bearing/adapter/v1alpha1"
 	eventv1alpha1 "bearing.example/gen/go/bearing/event/v1alpha1"
 	modelv1alpha1 "bearing.example/gen/go/bearing/model/v1alpha1"
@@ -19,9 +17,9 @@ import (
 )
 
 // These tests send the adapter's own observations to a real store, because
-// what a snapshot or a complete sync closes is the store's to say. The store
-// does not read namespaced predicate names yet (ADR 13, stream A), so the
-// relation names are made bare on the way in; kinds keep their full names.
+// what a snapshot or a complete sync closes is the store's to say. They go in
+// as the adapter sent them: namespaced kinds, attributes and relations, each
+// validated on the host first.
 
 func storeFor(t *testing.T, mod *adapterv1alpha1.VocabularyModule) *duckstore.Store {
 	t.Helper()
@@ -34,17 +32,21 @@ func storeFor(t *testing.T, mod *adapterv1alpha1.VocabularyModule) *duckstore.St
 		return out
 	}
 	for _, term := range mod.GetTerms() {
+		name := mod.GetNamespace() + ":" + term.GetName()
 		switch term.GetType() {
 		case modelv1alpha1.TermType_TERM_TYPE_KIND:
-			kinds = append(kinds, model.KindDef{Name: model.Kind(mod.GetNamespace() + ":" + term.GetName())})
-		case modelv1alpha1.TermType_TERM_TYPE_RELATION:
+			kinds = append(kinds, model.KindDef{Name: model.Kind(name)})
+		default:
 			preds = append(preds, model.Predicate{
-				Name: term.GetName(), Relation: true, Domain: full(term.GetDomain()), Range: full(term.GetRange()),
-				Cardinality: term.GetCardinality(), Conflict: term.GetConflict(),
+				Name: name, Relation: term.GetType() == modelv1alpha1.TermType_TERM_TYPE_RELATION, Type: term.GetValueType(),
+				Domain: full(term.GetDomain()), Range: full(term.GetRange()), Cardinality: term.GetCardinality(), Conflict: term.GetConflict(),
 			})
 		}
 	}
-	reg, err := model.Core().Extend(kinds, preds)
+	reg, err := model.Core().Extend(kinds, nil)
+	if err == nil {
+		reg, err = reg.Extend(nil, preds)
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,27 +62,13 @@ func storeFor(t *testing.T, mod *adapterv1alpha1.VocabularyModule) *duckstore.St
 	return s
 }
 
-// bare returns o with its relation and snapshot predicate names without the
-// namespace, and no attributes.
-func bare(o *eventv1alpha1.Observation, ns string) *eventv1alpha1.Observation {
-	o = proto.CloneOf(o)
-	o.Data.Entity.Attributes = nil
-	for _, r := range o.Data.Relations {
-		r.Type = strings.TrimPrefix(r.Type, ns+":")
-	}
-	for _, sn := range o.Data.Snapshots {
-		for i, p := range sn.Predicates {
-			sn.Predicates[i] = strings.TrimPrefix(p, ns+":")
-		}
-	}
-	return o
-}
-
-func ingest(t *testing.T, s *duckstore.Store, ns string, complete []string, started time.Time, obs ...*eventv1alpha1.Observation) {
+func ingest(t *testing.T, s *duckstore.Store, complete []string, started time.Time, obs ...*eventv1alpha1.Observation) {
 	t.Helper()
-	req := graph.IngestRequest{Source: "svc", SyncStarted: started}
+	req := graph.IngestRequest{Source: "svc", SyncStarted: started, Observations: obs}
 	for _, o := range obs {
-		req.Observations = append(req.Observations, bare(o, ns))
+		if err := model.ValidateObservation(s.Vocabulary(), o); err != nil {
+			t.Fatalf("the host refuses %s: %v", o.GetId(), err)
+		}
 	}
 	for _, k := range complete {
 		req.Complete = append(req.Complete, model.Kind(k))
@@ -122,12 +110,15 @@ func TestTheMinimalViewDoesNotCloseWhatTheFullViewSaidInTheStore(t *testing.T) {
 	// Teams, then the full view of the services, then the minimal view of
 	// service 1, a minute later.
 	for _, o := range obs {
-		ingest(t, s, ns, nil, time.Time{}, o)
+		ingest(t, s, nil, time.Time{}, o)
 	}
 	// Services 1 and 4 have an owner in the full view; the minimal view has no
 	// owner field, so says nothing about it and closes nothing.
-	if got := openFacts(t, s, "owner"); got != 2 {
+	if got := openFacts(t, s, ns+":owner"); got != 2 {
 		t.Errorf("open owner facts = %d, want 2: the minimal view must not close the full view's", got)
+	}
+	if got := openFacts(t, s, ns+":tags"); got == 0 {
+		t.Error("got no tags facts, want the entity attributes stored as sent")
 	}
 
 	// The full view's snapshot does close: a second sync where service 1 has
@@ -136,9 +127,9 @@ func TestTheMinimalViewDoesNotCloseWhatTheFullViewSaidInTheStore(t *testing.T) {
 	ownerless.Store(true)
 	obs2, _ := syncAll(t, a, cfg)
 	for _, o := range obs2 {
-		ingest(t, s, ns, nil, time.Time{}, o)
+		ingest(t, s, nil, time.Time{}, o)
 	}
-	if got := openFacts(t, s, "owner"); got != 1 {
+	if got := openFacts(t, s, ns+":owner"); got != 1 {
 		t.Errorf("open owner facts after service 1 lost its owner = %d, want 1", got)
 	}
 }
@@ -229,8 +220,8 @@ func TestFactsOfKindsThatWereNotReadStayOpenInTheStore(t *testing.T) {
 	// A good sync: both teams and both members, complete.
 	start1 := time.Date(2026, 11, 28, 11, 0, 0, 0, time.UTC)
 	obs, res := syncAll(t, a, cfg)
-	ingest(t, s, ns, res.CompleteSync.GetKinds(), start1, obs...)
-	if got := openFacts(t, s, "belongs_to"); got != 2 {
+	ingest(t, s, res.CompleteSync.GetKinds(), start1, obs...)
+	if got := openFacts(t, s, ns+":belongs_to"); got != 2 {
 		t.Fatalf("after the first sync, open belongs_to facts = %d, want 2", got)
 	}
 
@@ -240,15 +231,15 @@ func TestFactsOfKindsThatWereNotReadStayOpenInTheStore(t *testing.T) {
 	broken.Store(true)
 	start2 := time.Date(2026, 11, 28, 13, 0, 0, 0, time.UTC)
 	obs2, res2 := syncAll(t, a, cfg)
-	ingest(t, s, ns, res2.CompleteSync.GetKinds(), start2, obs2...)
-	if got := openFacts(t, s, "belongs_to"); got != 2 {
+	ingest(t, s, res2.CompleteSync.GetKinds(), start2, obs2...)
+	if got := openFacts(t, s, ns+":belongs_to"); got != 2 {
 		t.Errorf("after the stopped sync, open belongs_to facts = %d, want 2: the members were never re-read", got)
 	}
 
 	control := storeFor(t, a.Module())
-	ingest(t, control, ns, nil, time.Time{}, obs...)
-	ingest(t, control, ns, []string{ns + ":Member"}, start2, obs2...)
-	if got := openFacts(t, control, "belongs_to"); got == 2 {
+	ingest(t, control, nil, time.Time{}, obs...)
+	ingest(t, control, []string{ns + ":Member"}, start2, obs2...)
+	if got := openFacts(t, control, ns+":belongs_to"); got == 2 {
 		t.Errorf("control: claiming Member complete left %d facts open; the test could not tell the rule from its absence", got)
 	}
 }

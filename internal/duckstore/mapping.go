@@ -40,10 +40,16 @@ const extendsPrefix = "extends:"
 // A suggestion (Mapping.Proposed) is stored proposed, waits for a person's
 // decision and is never ended here. A rule whose key template does not
 // parse is refused too, before anything is stored.
-func (s *Store) PutMappings(ctx context.Context, ms []vocab.Mapping, now time.Time) error {
+//
+// held are ids of settings mappings boot holds while the module they name is
+// refused or absent: they are left as they are, never ended.
+func (s *Store) PutMappings(ctx context.Context, ms []vocab.Mapping, now time.Time, held ...string) error {
 	now = now.UTC().Truncate(time.Microsecond)
 	err := s.vocabTx(ctx, false, store.ErrVocabularyChanged, func(tx *sql.Tx) (*model.Registry, error) {
 		found := map[string]bool{}
+		for _, id := range held {
+			found[id] = true
+		}
 		for _, m := range ms {
 			found[m.ID] = true
 			if err := s.putMapping(ctx, tx, m, now); err != nil {
@@ -58,23 +64,38 @@ func (s *Store) PutMappings(ctx context.Context, ms []vocab.Mapping, now time.Ti
 	return nil
 }
 
-// PutSuggestions stores the mappings and rules an adapter module suggests,
-// proposed until the operator accepts them (ADR 13), with the same version
-// rules as PutMappings. Any refusal refuses the whole module: nothing of it
-// is written, and the error names the module, so the caller reports it and
-// boots without the module's suggestions. A changed body at a stored
-// id@version wraps store.ErrVocabularyChanged.
-func (s *Store) PutSuggestions(ctx context.Context, module string, ms []vocab.Mapping, now time.Time) error {
-	for _, m := range ms {
+// PutSuggestions stores the mappings and rules adapter suggests, proposed
+// until the operator accepts them (ADR 13), with the same version rules as
+// PutMappings. adapter is the settings name of the adapter that sent them:
+// each is stored as adapter/<id> with adapter as its author, whatever the
+// suggestion says, so no suggestion can take a settings id or another
+// adapter's. The settings' own author is refused as an adapter.
+//
+// A suggestion never ends an asserted or settings row: a new version of an
+// accepted suggestion waits beside the version in force until a person
+// decides on it. Any refusal refuses all of adapter's suggestions: nothing is
+// written, and the error names the adapter, so the caller reports it and
+// boots without them. A changed body at a stored id@version wraps
+// store.ErrVocabularyChanged.
+func (s *Store) PutSuggestions(ctx context.Context, adapter string, ms []vocab.Mapping, now time.Time) error {
+	refused := func(format string, args ...any) error {
+		return fmt.Errorf("duckstore: put suggestions: adapter %s refused: "+format, append([]any{model.Clip(adapter)}, args...)...)
+	}
+	if !suggestionID.MatchString(adapter) || adapter == vocab.SettingsAuthor {
+		return refused("an adapter's name is a settings name other than %s", vocab.SettingsAuthor)
+	}
+	out := make([]vocab.Mapping, len(ms))
+	for i, m := range ms {
 		if !suggestionID.MatchString(m.ID) {
 			// An @ or , would break how fact_source.rule names a version.
-			return fmt.Errorf("duckstore: put suggestions: module %s refused: id %q must be lowercase letters, digits, - and _, as a settings id", model.Clip(module), model.Clip(m.ID))
+			return refused("id %q must be lowercase letters, digits, - and _, as a settings id", model.Clip(m.ID))
 		}
+		m.ID, m.Author, m.Proposed = adapter+"/"+m.ID, adapter, true
+		out[i] = m
 	}
 	now = now.UTC().Truncate(time.Microsecond)
 	err := s.vocabTx(ctx, false, store.ErrVocabularyChanged, func(tx *sql.Tx) (*model.Registry, error) {
-		for _, m := range ms {
-			m.Proposed = true
+		for _, m := range out {
 			if err := s.putMapping(ctx, tx, m, now); err != nil {
 				return nil, fmt.Errorf("mapping %s@%d: %w", model.Clip(m.ID), m.Version, err)
 			}
@@ -82,7 +103,7 @@ func (s *Store) PutSuggestions(ctx context.Context, module string, ms []vocab.Ma
 		return nil, nil
 	})
 	if err != nil {
-		return fmt.Errorf("duckstore: put suggestions: module %s refused: %w", model.Clip(module), err)
+		return refused("%w", err)
 	}
 	return nil
 }
@@ -110,6 +131,12 @@ func (s *Store) putMapping(ctx context.Context, tx *sql.Tx, m vocab.Mapping, now
 		return fmt.Errorf("%w: this version is stored with another subject, object, rule, author or justification: give the edit version %d", store.ErrVocabularyChanged, m.Version+1)
 	case old.Version == m.Version && (old.ValidTo.IsZero() || m.Author != vocab.SettingsAuthor):
 		return nil // unchanged; or a suggestion decided on, which is not proposed again
+	case m.Proposed:
+		// A proposal supersedes only proposals: the version in force stays so
+		// until a person accepts this one.
+		if err := closeProposed(ctx, tx, m, now); err != nil {
+			return err
+		}
 	default:
 		if err := closeMapping(ctx, tx, m.ID, now); err != nil {
 			return err
@@ -201,21 +228,25 @@ func (s *Store) putExtends(ctx context.Context, tx *sql.Tx, reg *model.Registry,
 	return nil
 }
 
-// checkEnd refuses, wrapping refuse, a mapping whose object is an adapter's
-// term (every mapping ends at a core or operator term, ADR 13), and a
-// broader from a core kind.
+// checkEnd refuses, wrapping refuse, a mapping that does not end at a core
+// or operator term (ADR 13): one whose object's namespace an adapter holds or
+// no module does. It also refuses a broader from a core kind: the core module
+// sets a core kind's place (issue #351).
 func checkEnd(ctx context.Context, tx *sql.Tx, m vocab.Mapping, refuse error) error {
 	if m.Predicate == vocab.Broader && model.Core().Valid(model.Kind(m.Subject)) {
-		return fmt.Errorf("%w: %s is a core kind, and the core module sets its place; a broader from it waits on a ruling (issue #351)", refuse, m.Subject)
+		return fmt.Errorf("%w: %s is a core kind, and the core module sets its place: a broader may not re-parent it (issue #351)", refuse, m.Subject)
 	}
+	ns := namespaceOf(m.Object)
 	var owner string
-	err := tx.QueryRowContext(ctx, `SELECT owner FROM prefix WHERE namespace = ?`, namespaceOf(m.Object)).Scan(&owner)
+	err := tx.QueryRowContext(ctx, `SELECT owner FROM prefix WHERE namespace = ?`, ns).Scan(&owner)
 	switch {
+	case errors.Is(err, sql.ErrNoRows) && ns == vocab.CoreNamespace:
+		return nil // the core is always loaded, before its prefix row is written
 	case errors.Is(err, sql.ErrNoRows):
-		return nil
+		return fmt.Errorf("%w: %s is in a namespace no module holds, and a mapping ends at a core or operator term", refuse, model.Clip(m.Object))
 	case err != nil:
 		return fmt.Errorf("prefix: %w", err)
-	case owner == "adapter":
+	case owner != ownerCore && owner != ownerOperator:
 		return fmt.Errorf("%w: %s is an adapter's term, and a mapping ends at a core or operator term", refuse, model.Clip(m.Object))
 	}
 	return nil
@@ -254,8 +285,12 @@ func newestMapping(ctx context.Context, tx *sql.Tx, id string) (storedMapping, e
 
 // openMappings returns the open mapping rows matching f, by id.
 func openMappings(ctx context.Context, db querier, f graph.MappingFilter) ([]storedMapping, error) {
+	limit := any(nil) // LIMIT NULL is no limit
+	if f.Limit > 0 {
+		limit = f.Limit
+	}
 	rows, err := db.QueryContext(ctx, `SELECT `+mappingCols+` FROM mapping WHERE valid_to IS NULL
-		AND (? = '' OR id = ?) AND (? = '' OR status = ?) ORDER BY id`, f.ID, f.ID, string(f.Status), string(f.Status))
+		AND (? = '' OR id = ?) AND (? = '' OR status = ?) ORDER BY id, version LIMIT ?`, f.ID, f.ID, string(f.Status), string(f.Status), limit)
 	if err != nil {
 		return nil, fmt.Errorf("mappings: %w", err)
 	}
@@ -268,17 +303,26 @@ func (s *Store) Mappings(ctx context.Context, f graph.MappingFilter) ([]graph.Ma
 	return read(ctx, s, func(db querier) ([]graph.MappingRow, error) { return openMappings(ctx, db, f) })
 }
 
-// endMapping closes m's open row at at, taking a derives rule out of force:
+// endMapping closes m's open asserted row at at, taking a derives rule out of force:
 // the facts only its versions back close in the same transaction.
 func endMapping(ctx context.Context, tx *sql.Tx, m vocab.Mapping, at time.Time) error {
-	if err := closeMapping(ctx, tx, m.ID, at); err != nil {
-		return err
+	// Only what is in force ends: a proposal beside it still waits.
+	if _, err := tx.ExecContext(ctx, `UPDATE mapping SET valid_to = ? WHERE id = ? AND valid_to IS NULL AND status = 'asserted'`, at, m.ID); err != nil {
+		return fmt.Errorf("close: %w", err)
 	}
 	if m.Predicate != vocab.Derives || m.Proposed {
 		return nil
 	}
 	if _, err := closeRuleFacts(ctx, tx, m.ID, at); err != nil {
 		return fmt.Errorf("close the rule's facts: %w", err)
+	}
+	return nil
+}
+
+// closeProposed closes m's open proposed rows at at.
+func closeProposed(ctx context.Context, tx *sql.Tx, m vocab.Mapping, at time.Time) error {
+	if _, err := tx.ExecContext(ctx, `UPDATE mapping SET valid_to = ? WHERE id = ? AND valid_to IS NULL AND status = 'proposed'`, at, m.ID); err != nil {
+		return fmt.Errorf("close: %w", err)
 	}
 	return nil
 }

@@ -18,6 +18,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -27,6 +28,7 @@ import (
 	"bearing.example/pkg/match"
 	"bearing.example/pkg/model"
 	"bearing.example/pkg/server"
+	"bearing.example/pkg/telemetry"
 	"bearing.example/pkg/vocab"
 )
 
@@ -146,14 +148,19 @@ type RuleSettings struct {
 const settingsAuthor = vocab.SettingsAuthor
 
 // mappings checks the settings' mappings and rules against reg, the booted
-// vocabulary, and returns them with stored names.
-func (s *Settings) mappings(reg *model.Registry) ([]vocab.Mapping, error) {
-	names, err := s.names(loadedNamespaces(reg)...)
-	if err != nil {
-		return nil, fmt.Errorf("boot: settings: mappings: %w", err)
-	}
+// vocabulary, and returns them with stored names. An entry naming a term
+// wait says is in a refused or absent module is held: logged, left out, and
+// its id returned in held, so the store neither refuses nor ends it.
+func (s *Settings) mappings(reg *model.Registry, names *vocab.Names, wait func(string) bool) (out []vocab.Mapping, held []string, err error) {
 	ids := map[string]bool{}
-	var out []vocab.Mapping
+	waits := func(where, id string, written ...string) bool {
+		if wait == nil || !slices.ContainsFunc(written, wait) {
+			return false
+		}
+		telemetry.Logger(pkgName).Warn("a settings mapping names a module that is refused or absent, so it is held until that module loads", "bearing.mapping", model.Clip(id), "bearing.field", where)
+		held = append(held, id)
+		return true
+	}
 	add := func(where string, m vocab.Mapping) error {
 		switch {
 		case !resourceName.MatchString(m.ID):
@@ -172,25 +179,72 @@ func (s *Settings) mappings(reg *model.Registry) ([]vocab.Mapping, error) {
 	}
 	for i, ms := range s.Mappings {
 		where := fmt.Sprintf("mappings[%d]", i)
+		if waits(where, ms.ID, ms.Subject, ms.Object) {
+			continue
+		}
 		m, err := settingsMapping(names, reg, ms)
 		if err != nil {
-			return nil, fmt.Errorf("boot: settings: %s: %w", where, err)
+			return nil, nil, fmt.Errorf("boot: settings: %s: %w", where, err)
 		}
 		if err := add(where, m); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
 	for i, rs := range s.Rules {
 		where := fmt.Sprintf("rules[%d]", i)
+		if waits(where, rs.ID, rs.Kind, rs.Relation, rs.TargetKind) {
+			continue
+		}
 		m, err := settingsRule(names, reg, rs)
 		if err != nil {
-			return nil, fmt.Errorf("boot: settings: %s: %w", where, err)
+			return nil, nil, fmt.Errorf("boot: settings: %s: %w", where, err)
 		}
 		if err := add(where, m); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
-	return out, nil
+	return out, held, nil
+}
+
+// waiting says whether a name, as written, is in a namespace that waits: one
+// a refused or absent adapter holds, or a pinned one, while no loaded module
+// holds it. Its namespace is read through the settings' aliases and short
+// names; any other unknown namespace does not wait, so a typo is still
+// refused. Core names never wait.
+func (s *Settings) waiting(names *vocab.Names, modules []vocab.Module, waitNS map[string]bool) func(string) bool {
+	loaded := map[string]bool{vocab.CoreNamespace: true}
+	for _, m := range modules {
+		loaded[m.Namespace] = true
+	}
+	return func(written string) bool {
+		w, _, ok := strings.Cut(written, ":")
+		if !ok {
+			return false
+		}
+		if stored, err := names.Resolve(written); err == nil {
+			ns := namespaceOf(stored)
+			return !loaded[ns] && waitNS[ns]
+		} else if !errors.Is(err, vocab.ErrUnknownNamespace) {
+			return false
+		}
+		if ns, ok := s.Vocabulary.Aliases[w]; ok {
+			return waitNS[ns]
+		}
+		for ns := range waitNS {
+			if ns == w || strings.HasSuffix(ns, "."+w) {
+				return true
+			}
+		}
+		return false
+	}
+}
+
+// namespaceOf is a stored name's namespace; a bare name is the core's.
+func namespaceOf(name string) string {
+	if ns, _, ok := strings.Cut(name, ":"); ok {
+		return ns
+	}
+	return vocab.CoreNamespace
 }
 
 // settingsMapping resolves a mapping's names and checks that both ends are
@@ -334,13 +388,19 @@ type MatchRule struct {
 }
 
 // config checks the matching settings and returns them as a match.Config.
-func (m MatchingSettings) config(reg *model.Registry, names *vocab.Names) (match.Config, error) {
+// A key wait says names a module that is refused or absent is left out with a
+// warning, so the start goes on without it; nil waits for none.
+func (m MatchingSettings) config(reg *model.Registry, names *vocab.Names, wait func(string) bool) (match.Config, error) {
 	cfg := match.Config{ProposeAt: m.ProposeAt, Floor: m.Floor, ReviewAt: m.ReviewAt, Registry: reg}
 	for _, r := range m.Rules {
 		cfg.Rules = append(cfg.Rules, match.KeyRule{Name: r.Name, A: r.A, B: r.B})
 	}
 	for k, v := range m.HalfLife {
 		kind := model.Kind(k)
+		if wait != nil && wait(k) {
+			telemetry.Logger(pkgName).Warn("a matching half-life names a module that is refused or absent, so it waits for that module", "bearing.kind", model.Clip(k))
+			continue
+		}
 		if names != nil { // nil: the module that names the kinds is not loaded yet
 			stored, err := names.Resolve(k)
 			if err != nil {
@@ -596,6 +656,43 @@ func (s *Settings) pins() (vocab.Pins, error) {
 // names builds the names config may write: the namespaces loaded, the pinned
 // ones (an adapter will publish them), and the operator's aliases.
 func (s *Settings) names(loaded ...string) (*vocab.Names, error) {
+	return s.namesWith(s.Vocabulary.Aliases, loaded)
+}
+
+// namesHolding is names, except that an alias of a namespace in waitNS (a
+// refused or absent adapter's) that no loaded module holds is left out with a
+// warning instead of refused. An alias of any other unknown namespace is
+// still refused.
+func (s *Settings) namesHolding(waitNS map[string]bool, loaded ...string) (*vocab.Names, error) {
+	aliases := map[string]string{}
+	for a, ns := range s.Vocabulary.Aliases {
+		if waitNS[ns] && !slices.Contains(loaded, ns) {
+			telemetry.Logger(pkgName).Warn("an alias names a module that is refused or absent, so it waits for that module", "bearing.alias", model.Clip(a))
+			continue
+		}
+		aliases[a] = ns
+	}
+	return s.namesWith(aliases, loaded)
+}
+
+// namesBeforeAdapters is names before the adapters have described
+// themselves: an alias of a namespace not loaded yet is left out, since an
+// adapter's module may load it. names checks it once they have.
+func (s *Settings) namesBeforeAdapters(loaded ...string) (*vocab.Names, error) {
+	pins, err := s.pins()
+	if err != nil {
+		return nil, err
+	}
+	aliases := map[string]string{}
+	for a, ns := range s.Vocabulary.Aliases {
+		if slices.Contains(loaded, ns) || pins[ns] != "" {
+			aliases[a] = ns
+		}
+	}
+	return s.namesWith(aliases, loaded)
+}
+
+func (s *Settings) namesWith(aliases map[string]string, loaded []string) (*vocab.Names, error) {
 	pins, err := s.pins()
 	if err != nil {
 		return nil, err
@@ -603,25 +700,19 @@ func (s *Settings) names(loaded ...string) (*vocab.Names, error) {
 	for ns := range pins {
 		loaded = append(loaded, ns)
 	}
-	names, err := vocab.NewNames(loaded, s.Vocabulary.Aliases)
+	names, err := vocab.NewNames(loaded, aliases)
 	if err != nil {
 		return nil, fmt.Errorf("boot: settings: vocabulary: %w", err)
 	}
 	return names, nil
 }
 
-// loadedNamespaces are the non-core namespaces reg's kinds and predicates use.
-func loadedNamespaces(reg *model.Registry) []string {
-	var out []string
-	for _, k := range reg.Kinds() {
-		if ns, _, ok := strings.Cut(string(k), ":"); ok {
-			out = append(out, ns)
-		}
-	}
-	for _, p := range reg.Predicates() {
-		if ns, _, ok := strings.Cut(p.Name, ":"); ok {
-			out = append(out, ns)
-		}
+// namespacesOf are the namespaces of the loaded modules, which names config
+// may write (ADR 13).
+func namespacesOf(modules []vocab.Module) []string {
+	out := make([]string, len(modules))
+	for i, m := range modules {
+		out[i] = m.Namespace
 	}
 	return out
 }
@@ -637,7 +728,7 @@ func (s *Settings) Registry(mod *vocab.Module) (*model.Registry, error) {
 	if mod != nil {
 		loaded = append(loaded, mod.Namespace)
 	}
-	names, err := s.names(loaded...)
+	names, err := s.namesBeforeAdapters(loaded...)
 	if err != nil {
 		return nil, err
 	}
@@ -776,7 +867,7 @@ func (s *Settings) check(reg *model.Registry, names *vocab.Names) (*checked, err
 			}
 		}
 	}
-	if _, err := s.Matching.config(reg, names); err != nil {
+	if _, err := s.Matching.config(reg, names, nil); err != nil {
 		return nil, err
 	}
 	return c, nil

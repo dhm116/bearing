@@ -92,11 +92,11 @@ func TestMappingsListsWhatIsOpenAndRefusesAnUnknownStatus(t *testing.T) {
 		t.Fatal(err)
 	}
 	q := &query.Querier{Graph: s}
-	ms, err := q.Mappings(t.Context(), "proposed")
+	ms, err := q.Mappings(t.Context(), "proposed", 0)
 	if err != nil || len(ms) != 1 || ms[0].Rule == nil || ms[0].Rule.Key != "{{ .team }}" || ms[0].Status != "proposed" {
 		t.Fatalf("got %+v, %v, want the proposed rule with its body", ms, err)
 	}
-	if _, err := q.Mappings(t.Context(), "bogus"); !errors.Is(err, query.ErrInvalidRequest) {
+	if _, err := q.Mappings(t.Context(), "bogus", 0); !errors.Is(err, query.ErrInvalidRequest) {
 		t.Errorf("got %v, want ErrInvalidRequest", err)
 	}
 }

@@ -27,6 +27,10 @@ type Module struct {
 	Version   string
 	Source    Source
 	Terms     []Term
+	// Adapter is the settings name of the adapter that published the module
+	// in Describe; empty for the core and operator modules. Boot sets it from
+	// the settings, never from what the adapter sent.
+	Adapter string
 }
 
 // Source is where a module came from.
