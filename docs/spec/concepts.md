@@ -56,7 +56,8 @@ keeps both:
 A `distinct_from` link keeps a pair apart for good: no `same_as` link is
 opened for it. Closing a link splits the entity again, and nothing is lost.
 
-**Which kinds can join.** Two records of one kind, of a kind and its
+**Which kinds can join** ([ADR 15](../adr/0015-kinds-join-through-an-identity-ancestor.md)).
+Two records of one kind, of a kind and its
 ancestor, or of kinds whose nearest shared ancestor carries identity: a
 `com.github:User` and an `io.goauthentik:User` are both a `Person`, so they
 can be one person. Every core kind carries identity; an operator's kind does

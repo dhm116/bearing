@@ -71,8 +71,8 @@ func TestCandidatesSkipKindlessRecords(t *testing.T) {
 // person could not accept is noise.
 func TestCandidatesPairSiblingsOnlyWhereTheirClustersMayJoin(t *testing.T) {
 	reg, err := model.Core().Extend([]model.KindDef{
-		{Name: "com.github:User", Parent: model.KindPerson},
-		{Name: "io.goauthentik:User", Parent: model.KindPerson},
+		{Name: "com.example:User", Parent: model.KindPerson},
+		{Name: "org.example:Account", Parent: model.KindPerson},
 		{Name: "com.acme:Workload", Parent: model.KindComponent},
 		{Name: "io.k8s:Deployment", Parent: "com.acme:Workload"},
 		{Name: "io.k8s:StatefulSet", Parent: "com.acme:Workload"},
@@ -83,7 +83,7 @@ func TestCandidatesPairSiblingsOnlyWhereTheirClustersMayJoin(t *testing.T) {
 	catalog := rec("catalog", "checkout", model.KindComponent)
 	catalog.Cluster = "deploy"
 	recs := []graph.Record{
-		rec("gh", "jane", "com.github:User"), rec("ak", "jane", "io.goauthentik:User"),
+		rec("gh", "jane", "com.example:User"), rec("ak", "jane", "org.example:Account"),
 		rec("deploy", "web", "io.k8s:Deployment"), catalog, rec("stateful", "checkout", "io.k8s:StatefulSet"),
 	}
 	got := Candidates(reg, recs, nil, nil)

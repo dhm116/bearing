@@ -255,11 +255,6 @@ func (a *API) checkDecision(r *http.Request, d *LinkDecision) (int, string) {
 		if ra == rb {
 			return http.StatusBadRequest, "a and b name the same record"
 		}
-		// Applying is asynchronous, so a refusal by the store would only be
-		// dead-lettered: check here, by the clusters' kinds as the store does.
-		if d.Kind == graph.Join && !g.Vocabulary().Joinable(es[0].Kinds(), es[1].Kinds()) {
-			return http.StatusBadRequest, "records of these kinds cannot be joined"
-		}
 		d.A, d.B = string(ra), string(rb)
 		if d.Kind == graph.Split {
 			return 0, ""
@@ -272,6 +267,11 @@ func (a *API) checkDecision(r *http.Request, d *LinkDecision) (int, string) {
 			}
 			es[i] = e
 		}
+	}
+	// Applying is asynchronous, so a refusal by the store would only be
+	// dead-lettered: check here, by the clusters' kinds as the store does.
+	if !g.Vocabulary().Joinable(es[0].Kinds(), es[1].Kinds()) {
+		return http.StatusBadRequest, "a " + string(es[0].Kind) + " and a " + string(es[1].Kind) + " cannot be joined: some of their records' kinds must stay apart"
 	}
 	return blockedJoin(ctx, g, es, ra, rb)
 }

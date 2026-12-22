@@ -188,3 +188,30 @@ func TestIngestNamesARecordTheSameWhicheverNamesItGives(t *testing.T) {
 		}
 	}
 }
+
+// Accepting an exact_match onto name turns an adapter's attribute from a fact
+// into the record's name, so the fact stored before it ends.
+func TestIngestEndsAMappedNamesFactOnceItsExactMatchIsInForce(t *testing.T) {
+	t.Parallel()
+	reg, err := model.Core().Extend(nil, []model.Predicate{{
+		Name: "com.acme:name", Domain: []model.Kind{model.KindTeam}, Type: modelv1alpha1.ValueType_VALUE_TYPE_STRING,
+		Cardinality: modelv1alpha1.Cardinality_CARDINALITY_ONE, Conflict: modelv1alpha1.ConflictPolicy_CONFLICT_POLICY_NONE,
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := newStore(t, Config{})
+	syncOK(t, s, reg, 1)
+	open := func() int {
+		return count(t, s, `SELECT count(*) FROM fact WHERE predicate = 'com.acme:name' AND valid_to IS NULL`)
+	}
+	ingestOK(t, s, "src", obs("o1", 1, "Team", "a:team/1", attrs("com.acme:name", "sre")))
+	if open() != 1 {
+		t.Fatalf("got %d open name facts before the mapping, want 1", open())
+	}
+	putOK(t, s, 2, vocab.Mapping{ID: "n", Version: 1, Subject: "com.acme:name", Predicate: vocab.ExactMatch, Object: "name", Author: vocab.SettingsAuthor, Justification: "its name"})
+	ingestOK(t, s, "src", obs("o2", 3, "Team", "a:team/1", attrs("com.acme:name", "Reliability")))
+	if e, err := s.Entity(t.Context(), "a:team/1"); err != nil || e.Name != "Reliability" || open() != 0 {
+		t.Fatalf("got name %q, %v and %d open name facts, want Reliability and none", e.Name, err, open())
+	}
+}

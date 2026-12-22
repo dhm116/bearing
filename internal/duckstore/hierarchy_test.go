@@ -134,18 +134,17 @@ func TestIngestCompleteSyncOfAKindClosesItsDescendantsToo(t *testing.T) {
 }
 
 // Two adapters' users are one person, whichever was linked first, and stay
-// one while an adapter that is down leaves its kind retired.
-func TestSiblingKindsUnderAnIdentityKindClusterAndSurviveRetirement(t *testing.T) {
+// one while an adapter that is down leaves its kind retired. They part when a
+// kind's broader ends.
+func TestSiblingKindsUnderAnIdentityKindClusterUntilABroaderEnds(t *testing.T) {
 	t.Parallel()
-	gh, ak := model.KindDef{Name: "com.github:User"}, model.KindDef{Name: "io.goauthentik:User"}
+	gh, ak := model.KindDef{Name: "com.example:User"}, model.KindDef{Name: "org.example:Account"}
 	s := newStore(t, Config{Now: func() time.Time { return at(1000) }, NewID: testkit.NewSeqIDs("id-").NewID})
 	syncOK(t, s, withKinds(t, []model.KindDef{gh, ak}), 1)
-	if err := s.PutMappings(t.Context(), []vocab.Mapping{
-		{ID: "gh", Version: 1, Subject: string(gh.Name), Predicate: vocab.Broader, Object: "Person", Author: vocab.SettingsAuthor, Justification: "a user is a person"},
-		{ID: "ak", Version: 1, Subject: string(ak.Name), Predicate: vocab.Broader, Object: "Person", Author: vocab.SettingsAuthor, Justification: "a user is a person"},
-	}, at(1)); err != nil {
-		t.Fatal(err)
+	isPerson := func(id string, k model.KindDef) vocab.Mapping {
+		return vocab.Mapping{ID: id, Version: 1, Subject: string(k.Name), Predicate: vocab.Broader, Object: "Person", Author: vocab.SettingsAuthor, Justification: "a user is a person"}
 	}
+	putOK(t, s, 1, isPerson("gh", gh), isPerson("ak", ak))
 	ingestOK(t, s, "src", obs("o1", 0, string(gh.Name), "g:p/1"), obs("o2", 1, string(ak.Name), "a:p/1"), obs("o3", 2, "Team", "t:t/1"))
 	g, a, team := idOf(t, s, "g:p/1"), idOf(t, s, "a:p/1"), idOf(t, s, "t:t/1")
 	link(t, s, sameAs(g, a, graph.Asserted, "r"), sameAs(a, team, graph.Asserted, "r"))
@@ -161,4 +160,8 @@ func TestSiblingKindsUnderAnIdentityKindClusterAndSurviveRetirement(t *testing.T
 	if e, err := s.Entity(t.Context(), g); err != nil || e.Kind != model.KindPerson {
 		t.Fatalf("with a kind retired: got kind %s, %v, want Person", e.Kind, err)
 	}
+
+	putOK(t, s, 3, isPerson("gh", gh)) // the settings drop the other's broader
+	want["a:p/1"] = graph.EntityID(a)
+	wantClusters(t, s, want)
 }

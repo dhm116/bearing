@@ -49,6 +49,22 @@ func registryOf(s *Settings, yaml string) (*model.Registry, error) {
 	return s.Registry(&m)
 }
 
+func TestSettingsRegistryKeepsAnOperatorKindsIdentity(t *testing.T) {
+	t.Parallel()
+	for yaml, want := range map[string]bool{
+		k8sService: false,
+		strings.Replace(k8sService, "extends: Component", "extends: Component\n    identity: true", 1): true,
+	} {
+		reg, err := registryOf(kindsSettings(), yaml)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := reg.Identity("com.acme:Service"); got != want {
+			t.Errorf("got identity %v, want %v for\n%s", got, want, yaml)
+		}
+	}
+}
+
 func TestSettingsRegistryBuildsTheOperatorModulesTerms(t *testing.T) {
 	t.Parallel()
 	reg, err := registryOf(kindsSettings(), k8sService)

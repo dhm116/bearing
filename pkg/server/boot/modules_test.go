@@ -168,7 +168,7 @@ func TestWithModuleAddsAdapterKindsWithoutParentsAndPredicatesWithTheirShapes(t 
 			Name: "depends_on", Type: modelv1alpha1.TermType_TERM_TYPE_RELATION, Cardinality: modelv1alpha1.Cardinality_CARDINALITY_MANY,
 			Conflict: modelv1alpha1.ConflictPolicy_CONFLICT_POLICY_NONE, Domain: []string{"io.k8s:Deployment"}, Range: []string{"io.k8s:Deployment", "CloudResource"},
 		},
-		{Name: "Deployment", Type: modelv1alpha1.TermType_TERM_TYPE_KIND},
+		{Name: "Deployment", Type: modelv1alpha1.TermType_TERM_TYPE_KIND, Identity: true}, // an adapter's kind never carries it
 	}}
 	reg, err := model.Core().WithModule(m)
 	if err != nil {
@@ -177,6 +177,9 @@ func TestWithModuleAddsAdapterKindsWithoutParentsAndPredicatesWithTheirShapes(t 
 	p, ok := reg.Predicate("io.k8s:depends_on")
 	if !reg.Valid("io.k8s:Deployment") || reg.Parent("io.k8s:Deployment") != "" || !ok || !p.Relation || len(p.Range) != 2 {
 		t.Errorf("got kind %v (parent %q) and %+v, want the kind with no parent and the relation's shape", reg.Valid("io.k8s:Deployment"), reg.Parent("io.k8s:Deployment"), p)
+	}
+	if reg.Identity("io.k8s:Deployment") {
+		t.Error("got an adapter's kind with identity, want it dropped")
 	}
 	m.Terms[0].Range = []string{"io.k8s:Nothing"}
 	if _, err := model.Core().WithModule(m); err == nil {

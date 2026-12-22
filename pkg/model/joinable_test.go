@@ -10,9 +10,9 @@ import (
 func joinRegistry(t *testing.T) *Registry {
 	t.Helper()
 	reg, err := Core().Extend([]KindDef{
-		{Name: "com.github:User"},
-		{Name: "io.goauthentik:User"},
-		{Name: "io.goauthentik:Group"},
+		{Name: "com.example:User"},
+		{Name: "org.example:Account"},
+		{Name: "org.example:Group"},
 		{Name: "com.acme:Workload", Parent: KindComponent},
 		{Name: "io.k8s:Deployment"},
 		{Name: "io.k8s:StatefulSet"},
@@ -23,7 +23,7 @@ func joinRegistry(t *testing.T) *Registry {
 		t.Fatal(err)
 	}
 	return reg.WithMappings(map[Kind]Kind{
-		"com.github:User": KindPerson, "io.goauthentik:User": KindPerson, "io.goauthentik:Group": KindTeam,
+		"com.example:User": KindPerson, "org.example:Account": KindPerson, "org.example:Group": KindTeam,
 		"io.k8s:Deployment": "com.acme:Workload", "io.k8s:StatefulSet": "com.acme:Workload",
 	}, nil)
 }
@@ -31,7 +31,7 @@ func joinRegistry(t *testing.T) *Registry {
 func TestJoinableNeedsAnAncestorOrASharedOneWithIdentity(t *testing.T) {
 	t.Parallel()
 	reg := joinRegistry(t)
-	unmapped := reg.WithMappings(map[Kind]Kind{"com.github:User": "", "io.goauthentik:User": ""}, nil)
+	unmapped := reg.WithMappings(map[Kind]Kind{"com.example:User": "", "org.example:Account": ""}, nil)
 	for _, tt := range []struct {
 		name string
 		reg  *Registry
@@ -40,11 +40,11 @@ func TestJoinableNeedsAnAncestorOrASharedOneWithIdentity(t *testing.T) {
 	}{
 		{"a kind and itself", reg, []Kind{"io.k8s:Deployment"}, []Kind{"io.k8s:Deployment"}, true},
 		{"a kind and its ancestor's ancestor", reg, []Kind{"io.k8s:Deployment"}, []Kind{KindComponent}, true},
-		{"siblings under a kind with identity", reg, []Kind{"com.github:User"}, []Kind{"io.goauthentik:User"}, true},
-		{"siblings with no broader in force", unmapped, []Kind{"com.github:User"}, []Kind{"io.goauthentik:User"}, false},
+		{"siblings under a kind with identity", reg, []Kind{"com.example:User"}, []Kind{"org.example:Account"}, true},
+		{"siblings with no broader in force", unmapped, []Kind{"com.example:User"}, []Kind{"org.example:Account"}, false},
 		{"siblings under a kind without identity, below one with it", reg, []Kind{"io.k8s:Deployment"}, []Kind{"io.k8s:StatefulSet"}, false},
 		{"cousins whose lowest shared ancestor has identity", reg, []Kind{"io.k8s:Deployment"}, []Kind{"com.acme:Api"}, true},
-		{"kinds that share no ancestor", reg, []Kind{"com.github:User"}, []Kind{"io.goauthentik:Group"}, false},
+		{"kinds that share no ancestor", reg, []Kind{"com.example:User"}, []Kind{"org.example:Group"}, false},
 		{"a third kind does not bridge two kept apart", reg, []Kind{KindComponent, "io.k8s:Deployment"}, []Kind{"io.k8s:StatefulSet"}, false},
 		{"a kindless record joins any", reg, []Kind{""}, []Kind{KindTeam}, true},
 		{"a kindless cluster joins any", reg, nil, []Kind{KindTeam}, true},
@@ -68,8 +68,8 @@ func TestClusterKindIsTheSameInAnyOrder(t *testing.T) {
 		{nil, ""},
 		{[]Kind{"", KindTeam, ""}, KindTeam},
 		{[]Kind{KindComponent, "com.acme:Api", "io.k8s:Service"}, "com.acme:Api"},
-		{[]Kind{"com.github:User", "io.goauthentik:User"}, KindPerson},
-		{[]Kind{"com.github:User", "io.goauthentik:User", KindPerson}, KindPerson},
+		{[]Kind{"com.example:User", "org.example:Account"}, KindPerson},
+		{[]Kind{"com.example:User", "org.example:Account", KindPerson}, KindPerson},
 		{[]Kind{"io.k8s:Service", "io.k8s:Deployment", "com.acme:Api"}, KindComponent},
 		{[]Kind{KindTeam, KindPerson}, ""},
 	} {
@@ -101,7 +101,7 @@ func TestEveryCoreKindCarriesIdentityAndAModulesKindsDoNot(t *testing.T) {
 			t.Errorf("%s: got no identity, want it on every core kind", k)
 		}
 	}
-	if joinRegistry(t).Identity("com.github:User") {
-		t.Error("com.github:User: got identity, want none unless its definition sets it")
+	if joinRegistry(t).Identity("com.example:User") {
+		t.Error("com.example:User: got identity, want none unless its definition sets it")
 	}
 }

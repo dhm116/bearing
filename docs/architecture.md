@@ -136,7 +136,7 @@ the relations and attributes that go with them, are the **vocabulary**
   (`github/team-is-team`), until a person accepts them.
 - **Which kinds can join.** Records of two kinds can be one thing when one
   kind is an ancestor of the other, or when their nearest shared ancestor
-  carries identity (ADR 15). GitHub's `com.github:User` and authentik's
+  carries identity ([ADR 15](adr/0015-kinds-join-through-an-identity-ancestor.md)). GitHub's `com.github:User` and authentik's
   `io.goauthentik:User` meet at `Person`, so they can be one person. Every
   core kind carries identity; an operator kind does when its term says
   `identity: true`, and an adapter can't set it. The check covers every kind

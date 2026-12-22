@@ -480,4 +480,21 @@ func TestAPIJoinRefusesAClusterHoldingAKindKeptApart(t *testing.T) {
 	if rec.Code != http.StatusBadRequest || decodeError(t, rec).Code != "invalid_request" {
 		t.Errorf("sibling join: got %d %s, want 400", rec.Code, rec.Body.String())
 	}
+	// So is accepting a proposal between them.
+	sibling, err := w.mem.Entity(t.Context(), "catalog:svc/sibling")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.mem.Link(t.Context(), []graph.Proposal{{
+		A: parent.ID, B: sibling.ID, Kind: graph.SameAs, Status: graph.Proposed, Rule: "matcher/test", Deposit: graph.Deposit{At: w.clk.Now(), Weight: 0.9},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	ls, err := w.mem.Links(t.Context(), graph.LinkFilter{Status: graph.Proposed})
+	if err != nil || len(ls) != 1 {
+		t.Fatalf("got %+v, %v, want the one proposal", ls, err)
+	}
+	if rec := w.decide("admin", `{"decision":"accept","link_id":"`+ls[0].ID+`"}`); rec.Code != http.StatusBadRequest {
+		t.Errorf("sibling accept: got %d %s, want 400", rec.Code, rec.Body.String())
+	}
 }

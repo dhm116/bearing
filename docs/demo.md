@@ -99,10 +99,10 @@ bin/bearing owner github:repo/acme/payments-api --members --server-ca demo-ca.pe
 
 ```
 people on payments […] github:team/acme/payments
-  Jane Doe [io.goauthentik:User …] authentik:user/…: maintainer, since 2026-03-01T00:00:00Z
+  Jane Doe [Person …] authentik:user/…: maintainer, since 2026-03-01T00:00:00Z
     github-acme: observed …
     directory: observed …
-  Raj Patel [io.goauthentik:User …] authentik:user/…: member, since 2025-06-01T00:00:00Z
+  Raj Patel [Person …] authentik:user/…: member, since 2025-06-01T00:00:00Z
     github-acme: observed …
     directory: observed …
 ```
@@ -546,4 +546,4 @@ predicate with a core counterpart is an `exact_match` of it. Two adapters'
 kinds under one core kind can join, because core kinds carry identity, so
 GitHub's user and authentik's user can be one person. The suggestions wait in
 `bearing vocab review`; accepting one the settings already assert is
-refused as a second `broader`, so leave them, or reject them.
+refused as a second mapping of the same term, so leave them, or reject them.

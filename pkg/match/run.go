@@ -30,7 +30,8 @@ type Config struct {
 	HalfLife map[model.Kind]time.Duration
 	// Rules assert links from key patterns.
 	Rules []KeyRule
-	// Registry knows the kind hierarchy; nil means model.Core().
+	// Registry knows the kind hierarchy; nil means model.Core(). Run uses the
+	// graph's own instead when it has a Vocabulary method, as the store does.
 	Registry *model.Registry
 }
 

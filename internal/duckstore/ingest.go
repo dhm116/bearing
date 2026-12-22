@@ -169,7 +169,14 @@ func (g *ingest) observation(ctx context.Context, o *eventv1alpha1.Observation) 
 	}
 	for name, v := range e.GetAttributes() {
 		if g.isName(name) {
-			continue // the record's name, not a fact
+			// The record's name, not a fact. A mapped one may have been stored as
+			// a fact before its exact_match was in force: end it.
+			if name != "name" {
+				if err := g.closeWhere(ctx, `subject_id = ? AND predicate = ? AND source = ?`, g.entity, name, g.source); err != nil {
+					return fmt.Errorf("attribute %s: %w", name, err)
+				}
+			}
+			continue
 		}
 		if err := g.attribute(ctx, name, v, nil, nil, 1, false); err != nil {
 			return fmt.Errorf("attribute %s: %w", name, err)
