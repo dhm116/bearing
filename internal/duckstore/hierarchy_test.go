@@ -9,15 +9,18 @@ import (
 	"bearing.example/internal/testkit"
 	"bearing.example/pkg/graph"
 	"bearing.example/pkg/model"
+	"bearing.example/pkg/vocab"
 )
 
 // hierarchyStore is a store whose vocabulary has io.k8s:Service and
-// io.systemd:Unit under Component, and com.acme:Api under io.k8s:Service.
+// io.systemd:Unit under com.acme:Workload, a Component with no identity, and
+// com.acme:Api under io.k8s:Service.
 func hierarchyStore(t *testing.T) *Store {
 	t.Helper()
 	reg, err := model.Core().Extend([]model.KindDef{
-		{Name: "io.k8s:Service", Parent: model.KindComponent},
-		{Name: "io.systemd:Unit", Parent: model.KindComponent},
+		{Name: "com.acme:Workload", Parent: model.KindComponent},
+		{Name: "io.k8s:Service", Parent: "com.acme:Workload"},
+		{Name: "io.systemd:Unit", Parent: "com.acme:Workload"},
 		{Name: "com.acme:Api", Parent: "io.k8s:Service"},
 	}, nil)
 	if err != nil {
@@ -32,7 +35,7 @@ func idOf(t *testing.T, s *Store, key string) string {
 	return string(clusterOf(t, s, key))
 }
 
-func TestLinkClustersKindsOnOneLineOfDescentAndSkipsOneOffIt(t *testing.T) {
+func TestLinkNeverBridgesTwoKindsKeptApartThroughAThird(t *testing.T) {
 	t.Parallel()
 	s := hierarchyStore(t)
 	ingestOK(t, s, "src",
@@ -45,14 +48,15 @@ func TestLinkClustersKindsOnOneLineOfDescentAndSkipsOneOffIt(t *testing.T) {
 	link(t, s, sameAs(c, k, graph.Asserted, "r"))
 	wantClusters(t, s, map[string]graph.EntityID{"c:a/1": graph.EntityID(c), "k:a/1": graph.EntityID(c)})
 
-	// The cluster is now a io.k8s:Service line: a io.systemd:Unit is off it, an com.acme:Api below it.
-	link(t, s, sameAs(k, u, graph.Asserted, "r"), sameAs(k, a, graph.Asserted, "r"))
+	// The Component record alone may join the io.systemd:Unit; its cluster,
+	// which holds an io.k8s:Service, may not.
+	link(t, s, sameAs(c, u, graph.Asserted, "r"), sameAs(k, a, graph.Asserted, "r"))
 	wantClusters(t, s, map[string]graph.EntityID{
 		"c:a/1": graph.EntityID(c), "k:a/1": graph.EntityID(c), "a:a/1": graph.EntityID(c), "u:a/1": graph.EntityID(u),
 	})
 }
 
-func TestDecideJoinRefusesAClusterOffTheLineButJoinsAParentAndChild(t *testing.T) {
+func TestDecideJoinRefusesAClusterHoldingAKindKeptApart(t *testing.T) {
 	t.Parallel()
 	s := hierarchyStore(t)
 	ingestOK(t, s, "src",
@@ -62,7 +66,7 @@ func TestDecideJoinRefusesAClusterOffTheLineButJoinsAParentAndChild(t *testing.T
 	c, k, u := idOf(t, s, "c:a/1"), idOf(t, s, "k:a/1"), idOf(t, s, "u:a/1")
 
 	decide(t, s, graph.Decision{ID: "e1", Kind: graph.Join, A: c, B: k})
-	_, err := s.Decide(t.Context(), graph.Decision{ID: "e2", Kind: graph.Join, A: k, B: u, Actor: "local:501"})
+	_, err := s.Decide(t.Context(), graph.Decision{ID: "e2", Kind: graph.Join, A: c, B: u, Actor: "local:501"})
 	if !errors.Is(err, graph.ErrInvalidDecision) {
 		t.Fatalf("got %v, want ErrInvalidDecision for a io.systemd:Unit joining a io.k8s:Service cluster", err)
 	}
@@ -126,5 +130,35 @@ func TestIngestCompleteSyncOfAKindClosesItsDescendantsToo(t *testing.T) {
 	r = ingestReq(t, s, graph.IngestRequest{Source: "k8s", Complete: []model.Kind{"Component"}, SyncStarted: at(20)})
 	if r.Closed != 1 {
 		t.Fatalf("got %+v, want the io.systemd:Unit fact closed by a complete Component sync", r)
+	}
+}
+
+// Two adapters' users are one person, whichever was linked first, and stay
+// one while an adapter that is down leaves its kind retired.
+func TestSiblingKindsUnderAnIdentityKindClusterAndSurviveRetirement(t *testing.T) {
+	t.Parallel()
+	gh, ak := model.KindDef{Name: "com.github:User"}, model.KindDef{Name: "io.goauthentik:User"}
+	s := newStore(t, Config{Now: func() time.Time { return at(1000) }, NewID: testkit.NewSeqIDs("id-").NewID})
+	syncOK(t, s, withKinds(t, []model.KindDef{gh, ak}), 1)
+	if err := s.PutMappings(t.Context(), []vocab.Mapping{
+		{ID: "gh", Version: 1, Subject: string(gh.Name), Predicate: vocab.Broader, Object: "Person", Author: vocab.SettingsAuthor, Justification: "a user is a person"},
+		{ID: "ak", Version: 1, Subject: string(ak.Name), Predicate: vocab.Broader, Object: "Person", Author: vocab.SettingsAuthor, Justification: "a user is a person"},
+	}, at(1)); err != nil {
+		t.Fatal(err)
+	}
+	ingestOK(t, s, "src", obs("o1", 0, string(gh.Name), "g:p/1"), obs("o2", 1, string(ak.Name), "a:p/1"), obs("o3", 2, "Team", "t:t/1"))
+	g, a, team := idOf(t, s, "g:p/1"), idOf(t, s, "a:p/1"), idOf(t, s, "t:t/1")
+	link(t, s, sameAs(g, a, graph.Asserted, "r"), sameAs(a, team, graph.Asserted, "r"))
+	want := map[string]graph.EntityID{"g:p/1": graph.EntityID(g), "a:p/1": graph.EntityID(g), "t:t/1": graph.EntityID(team)}
+	wantClusters(t, s, want)
+	if e, err := s.Entity(t.Context(), g); err != nil || e.Kind != model.KindPerson {
+		t.Fatalf("got kind %s, %v, want Person, the kind both users share", e.Kind, err)
+	}
+
+	syncOK(t, s, withKinds(t, []model.KindDef{gh}), 2)
+	link(t, s, sameAs(g, a, graph.Asserted, "r2")) // reclusters the pair
+	wantClusters(t, s, want)
+	if e, err := s.Entity(t.Context(), g); err != nil || e.Kind != model.KindPerson {
+		t.Fatalf("with a kind retired: got kind %s, %v, want Person", e.Kind, err)
 	}
 }

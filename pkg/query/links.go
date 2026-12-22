@@ -168,7 +168,7 @@ func (q *Querier) scorer(at time.Time) scorer {
 // link is l as a person reviews it, with both records and its evidence.
 func (s scorer) link(l graph.Link, record func(graph.EntityID) LinkRecord) Link {
 	a, b := record(l.A), record(l.B)
-	sc := match.ScoreOf(l.Deposits, s.at, s.halfLife(s.reg.Deeper(model.Kind(a.Kind), model.Kind(b.Kind))))
+	sc := match.ScoreOf(l.Deposits, s.at, s.halfLife(s.reg.ClusterKind([]model.Kind{model.Kind(a.Kind), model.Kind(b.Kind)})))
 	o := Link{
 		ID: l.ID, Kind: string(l.Kind), Status: string(l.Status), Rule: l.Rule, A: a, B: b, ValidFrom: l.ValidFrom,
 		Score:    LinkScore{Strength: sc.Strength, Certainty: sc.Certainty, Support: sc.Support, Contrary: sc.Contrary},

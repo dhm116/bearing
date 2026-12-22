@@ -759,7 +759,7 @@ func (s *Settings) Registry(mod *vocab.Module) (*model.Registry, error) {
 			if err != nil {
 				return nil, fmt.Errorf("boot: operator module: %s: extends: %w", full, err)
 			}
-			defs = append(defs, model.KindDef{Name: model.Kind(full), Parent: model.Kind(parent)})
+			defs = append(defs, model.KindDef{Name: model.Kind(full), Parent: model.Kind(parent), Identity: t.Identity})
 			continue
 		}
 		p := model.Predicate{

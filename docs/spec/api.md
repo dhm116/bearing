@@ -223,7 +223,8 @@ strongest first. The first `kind` that applies:
 1. `distinct`: an asserted `distinct_from` says they are not the same; any
    proposal is listed after it, as contrary evidence.
 2. `asserted_not_joined`: an asserted `same_as` names them as one, but the
-   store did not join them; `reason` is `kinds_differ` or `distinct_from`.
+   store did not join them; `reason` is `kinds_differ` (the clusters
+   hold kinds that can't join) or `distinct_from`.
 3. `likely_same` or `likely_distinct`: only proposals relate them; the
    strongest is a `same_as` or a `distinct_from`.
 

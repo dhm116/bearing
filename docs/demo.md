@@ -382,6 +382,12 @@ under its full name, `com.acme:Workload`, and each one's row records the
 repository, commit, checksum and which check passed. A namespace ending in
 `core` is the core module's alone.
 
+A kind can also say `identity: true`: two records of different kinds under
+it can then be one thing. Leave it out for a kind that only groups others,
+such as `Workload` above, and records of two kinds under it (a Deployment and
+a StatefulSet) are never joined. It is fixed once the server has stored the
+kind; to change it, use a new name.
+
 Three more settings go beside it, under `vocabulary`:
 
 ```json
@@ -537,7 +543,7 @@ the core's. `demo/settings.json` asserts those mappings so the five questions
 answer from the first start: each adapter kind is `broader` than a core kind
 (`com.github:User` and `io.goauthentik:User` are both a `Person`), and each
 predicate with a core counterpart is an `exact_match` of it. Two adapters'
-kinds under one core kind are one line of descent, so GitHub's user and
-authentik's user can be one person. The suggestions wait in
+kinds under one core kind can join, because core kinds carry identity, so
+GitHub's user and authentik's user can be one person. The suggestions wait in
 `bearing vocab review`; accepting one the settings already assert is
 refused as a second `broader`, so leave them, or reject them.

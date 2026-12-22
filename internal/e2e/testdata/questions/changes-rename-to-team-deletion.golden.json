@@ -80,7 +80,7 @@
       "fact": {
         "confidence": 1,
         "object": {
-          "cluster_kind": "com.github:Team",
+          "cluster_kind": "Team",
           "key": "github:team/acme/payments",
           "keys": [
             "github:team/acme/payments"
@@ -131,7 +131,7 @@
       "fact": {
         "confidence": 1,
         "object": {
-          "cluster_kind": "com.github:Team",
+          "cluster_kind": "Team",
           "key": "github:team/acme/platform",
           "keys": [
             "github:team/acme/platform"

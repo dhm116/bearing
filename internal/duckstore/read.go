@@ -93,7 +93,6 @@ func entities(ctx context.Context, db querier, reg *model.Registry, clusters []s
 	for _, r := range recs { // oldest first
 		e := out[string(r.Cluster)]
 		e.ID = r.Cluster
-		e.Kind = reg.Deeper(e.Kind, r.Kind) // the cluster's kind is its deepest, as recluster keeps it
 		e.Keys = append(e.Keys, r.Keys...)
 		e.Records = append(e.Records, r)
 		out[string(r.Cluster)] = e
@@ -101,6 +100,7 @@ func entities(ctx context.Context, db querier, reg *model.Registry, clusters []s
 	// A kindless record is a placeholder named after its key's tail ("jdoe"),
 	// so the oldest described record's name ("Jane Doe") wins over it.
 	for id, e := range out {
+		e.Kind = reg.ClusterKind(e.Kinds())
 		e.Name = e.Records[0].Name
 		for _, r := range e.Records {
 			if r.Kind != "" && r.Name != "" {

@@ -134,11 +134,13 @@ the relations and attributes that go with them, are the **vocabulary**
   point, not at the first check.
 - **Suggestions** are stored as proposed, under the adapter's name
   (`github/team-is-team`), until a person accepts them.
-- **Adapter kinds and lines of descent.** An adapter's kind is its view of
-  the term it is `broader` than, so two adapters' kinds under one term lie on
-  one line of descent: GitHub's `com.github:User` and authentik's
-  `io.goauthentik:User`, both broader than `Person`, can be joined as one
-  person. Matching and record names read an adapter's predicates through
+- **Which kinds can join.** Records of two kinds can be one thing when one
+  kind is an ancestor of the other, or when their nearest shared ancestor
+  carries identity (ADR 15). GitHub's `com.github:User` and authentik's
+  `io.goauthentik:User` meet at `Person`, so they can be one person. Every
+  core kind carries identity; an operator kind does when its term says
+  `identity: true`, and an adapter can't set it. The check covers every kind
+  in both clusters. Matching and record names read an adapter's predicates through
   `exact_match`, as answers do.
 - **A parent** (`extends`) says what a configured kind is a kind of: a
   `io.k8s:Service` extending `Component` is a `Component`. A question about a

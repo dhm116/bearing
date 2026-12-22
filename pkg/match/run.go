@@ -217,7 +217,7 @@ func Run(ctx context.Context, g IdentityGraph, cfg Config) (Result, error) {
 				prev, at = graph.Deposit{}, laterOf(at, u)
 			}
 			if j.Score < cfg.ProposeAt || at.IsZero() || !at.After(prev.At) ||
-				maps.Equal(f, prev.Features) && at.Sub(prev.At) < cfg.halfLife(reg.Deeper(c.A.Kind, c.B.Kind)) {
+				maps.Equal(f, prev.Features) && at.Sub(prev.At) < cfg.halfLife(reg.ClusterKind([]model.Kind{c.A.Kind, c.B.Kind})) {
 				continue
 			}
 			ps = append(ps, graph.Proposal{
@@ -247,7 +247,7 @@ func Run(ctx context.Context, g IdentityGraph, cfg Config) (Result, error) {
 		kinds[r.ID] = r.Kind
 	}
 	for _, l := range open {
-		s := ScoreOf(l.Deposits, now, cfg.halfLife(reg.Deeper(kinds[l.A], kinds[l.B])))
+		s := ScoreOf(l.Deposits, now, cfg.halfLife(reg.ClusterKind([]model.Kind{kinds[l.A], kinds[l.B]})))
 		switch {
 		case s.Strength < cfg.Floor:
 			if err := g.CloseLink(ctx, l.ID, now); err != nil {

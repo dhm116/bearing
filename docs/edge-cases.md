@@ -473,7 +473,7 @@ Each entry:
 
 - **Found in:** [dhm116/bearing#308](https://github.com/dhm116/bearing/pull/308) review (`pkg/server/apilinks.go`)
 - **Area:** API, identity
-- **Example:** a person asks to join two records. The API checks that their kinds lie on one line of descent and accepts; before the worker applies the decision, a sync gives one record a kind off that line.
+- **Example:** a person asks to join two records. The API checks that their clusters' kinds can join and accepts; before the worker applies the decision, a sync gives one record a kind that can't.
 - **Impact:** the store refuses the join when it applies it, and because applying is asynchronous the decision is dead-lettered, not answered to the person who made it. Rare: a record's kind seldom changes.
 - **Proposed fix:** accept it, or report a dead-lettered decision back through the link's status.
 

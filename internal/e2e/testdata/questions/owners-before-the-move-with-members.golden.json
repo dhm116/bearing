@@ -5,7 +5,7 @@
       "fact": {
         "confidence": 1,
         "object": {
-          "cluster_kind": "com.github:Team",
+          "cluster_kind": "Team",
           "key": "github:team/acme/platform",
           "keys": [
             "github:team/acme/platform"
@@ -59,7 +59,7 @@
           "fact": {
             "confidence": 1,
             "object": {
-              "cluster_kind": "com.github:Team",
+              "cluster_kind": "Team",
               "key": "github:team/acme/payments",
               "keys": [
                 "github:team/acme/payments"
@@ -109,7 +109,7 @@
       "fact": {
         "confidence": 1,
         "object": {
-          "cluster_kind": "com.github:Team",
+          "cluster_kind": "Team",
           "key": "github:team/acme/payments",
           "keys": [
             "github:team/acme/payments"
@@ -168,7 +168,7 @@
           },
           "predicate": "com.github:approves_changes",
           "to": {
-            "cluster_kind": "com.github:Team",
+            "cluster_kind": "Team",
             "key": "github:team/acme/payments",
             "keys": [
               "github:team/acme/payments"
@@ -212,7 +212,7 @@
       "members": [
         {
           "key": "authentik:user/7f3c2a9e-1b4d-4c8e-9a0f-2d6e8b1c5a74",
-          "kind": "com.github:User",
+          "kind": "Person",
           "name": "Jane Doe",
           "role": "maintainer",
           "since": "2026-03-01T00:00:00Z",
@@ -242,7 +242,7 @@
         },
         {
           "key": "authentik:user/0d1e2f3a-4b5c-4d6e-8f70-8192a3b4c5d6",
-          "kind": "com.github:User",
+          "kind": "Person",
           "name": "Raj Patel",
           "role": "member",
           "since": "2025-06-01T00:00:00Z",
@@ -272,7 +272,7 @@
         }
       ],
       "team": {
-        "cluster_kind": "com.github:Team",
+        "cluster_kind": "Team",
         "key": "github:team/acme/payments",
         "keys": [
           "github:team/acme/payments"

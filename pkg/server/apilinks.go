@@ -256,10 +256,9 @@ func (a *API) checkDecision(r *http.Request, d *LinkDecision) (int, string) {
 			return http.StatusBadRequest, "a and b name the same record"
 		}
 		// Applying is asynchronous, so a refusal by the store would only be
-		// dead-lettered: check here, along one line of descent as the store does.
-		ka, kb := es[0].Kind, es[1].Kind // each cluster's deepest kind
-		if d.Kind == graph.Join && ka != "" && kb != "" && !g.Vocabulary().OneLine(ka, kb) {
-			return http.StatusBadRequest, "records of different kinds cannot be joined"
+		// dead-lettered: check here, by the clusters' kinds as the store does.
+		if d.Kind == graph.Join && !g.Vocabulary().Joinable(es[0].Kinds(), es[1].Kinds()) {
+			return http.StatusBadRequest, "records of these kinds cannot be joined"
 		}
 		d.A, d.B = string(ra), string(rb)
 		if d.Kind == graph.Split {

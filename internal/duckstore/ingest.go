@@ -216,6 +216,12 @@ func nullIfEmpty(s string) any {
 	return s
 }
 
+// isName reports whether attr names its record: the core's name, or an
+// adapter's attribute an exact_match in force maps onto it (ADR 13).
+func (g *ingest) isName(attr string) bool {
+	return slices.Contains(g.s.registry().Matching("name"), attr)
+}
+
 // resolve finds or creates the record the observation is about and binds its
 // keys. Keys and aliases already bound to other records are not moved: each
 // such record gets a same_as link (shared_key) to this one, asserted when the
@@ -224,12 +230,6 @@ func nullIfEmpty(s string) any {
 // record still lists that alias), and
 // each linked ID one to the record its key names (linked_ids), asserted when
 // the source vouches for that key type.
-// isName reports whether attr names its record: the core's name, or an
-// adapter's attribute an exact_match in force maps onto it (ADR 13).
-func (g *ingest) isName(attr string) bool {
-	return slices.Contains(g.s.registry().Matching("name"), attr)
-}
-
 func (g *ingest) resolve(ctx context.Context, e *modelv1alpha1.Entity) (string, error) {
 	keys := []string{e.GetKey()}
 	for _, k := range e.GetAliases() {
@@ -267,9 +267,12 @@ func (g *ingest) resolve(ctx context.Context, e *modelv1alpha1.Entity) (string, 
 
 	name := tail(e.GetKey())
 	nameGiven := false
-	for attr, v := range e.GetAttributes() {
-		if s, ok := v.GetKind().(*structpb.Value_StringValue); ok && g.isName(attr) {
+	// The core's name first, then the mapped ones in order, so a record that
+	// gives several is always named the same.
+	for _, attr := range append([]string{"name"}, g.s.registry().Matching("name")...) {
+		if s, ok := e.GetAttributes()[attr].GetKind().(*structpb.Value_StringValue); ok {
 			name, nameGiven = s.StringValue, true
+			break
 		}
 	}
 

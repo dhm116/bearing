@@ -55,6 +55,7 @@ type term struct {
 	Conflict    string   `yaml:"conflict"`
 	Domain      []string `yaml:"domain"`
 	Range       []string `yaml:"range"`
+	Identity    bool     `yaml:"identity"`
 }
 
 // render checks the core module and returns core_gen.go's source.
@@ -111,7 +112,14 @@ func (t term) goLiteral() (string, error) {
 		if t.Type != "" || t.Cardinality != "" || t.Conflict != "" || t.Domain != nil || t.Range != nil {
 			return "", errors.New("a kind has no type, cardinality, conflict, domain or range")
 		}
+		if !t.Identity {
+			return "", errors.New("every core kind carries identity: set identity: true")
+		}
+		fields = append(fields, "Identity: true")
 		return "{" + strings.Join(fields, ", ") + "},\n", nil
+	}
+	if t.Identity {
+		return "", errors.New("only a kind carries identity")
 	}
 	if (t.Is == "relation") != (t.Type == "") {
 		return "", errors.New("an attribute needs a type, and a relation has none")

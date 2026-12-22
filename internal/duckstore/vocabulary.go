@@ -26,8 +26,8 @@ const (
 // SyncVocabulary writes the vocabulary the server booted with to the prefix
 // and term tables, in one transaction (ADR 13). A term only grows: it
 // refuses, wrapping store.ErrVocabularyChanged and naming the term, a
-// predicate whose shape changed or whose domain or range narrowed, and a
-// core term the core module dropped. It inserts new rows, retires
+// predicate whose shape changed or whose domain or range narrowed, a kind
+// whose identity changed, and a core term the core module dropped. It inserts new rows, retires
 // configured kinds reg no longer has at now, and un-retires those it has
 // again.
 //
@@ -196,9 +196,10 @@ func origin(core bool) string {
 func syncKinds(ctx context.Context, tx *sql.Tx, reg *model.Registry, now time.Time, mods map[string]vocab.Module) ([]model.KindDef, error) {
 	type row struct {
 		origin, parent string
+		identity       bool
 		retired        sql.NullTime
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT name, origin, coalesce(parent, ''), retired_at FROM term WHERE type = ?`, termKind)
+	rows, err := tx.QueryContext(ctx, `SELECT name, origin, coalesce(parent, ''), coalesce(identity, false), retired_at FROM term WHERE type = ?`, termKind)
 	if err != nil {
 		return nil, fmt.Errorf("read kinds: %w", err)
 	}
@@ -206,7 +207,7 @@ func syncKinds(ctx context.Context, tx *sql.Tx, reg *model.Registry, now time.Ti
 	for rows.Next() {
 		var name string
 		var r row
-		if err := rows.Scan(&name, &r.origin, &r.parent, &r.retired); err != nil {
+		if err := rows.Scan(&name, &r.origin, &r.parent, &r.identity, &r.retired); err != nil {
 			_ = rows.Close()
 			return nil, fmt.Errorf("read kinds: %w", err)
 		}
@@ -216,12 +217,15 @@ func syncKinds(ctx context.Context, tx *sql.Tx, reg *model.Registry, now time.Ti
 		return nil, fmt.Errorf("read kinds: %w", err)
 	}
 	for _, k := range reg.Kinds() {
+		if old, ok := stored[k]; ok && old.identity != reg.Identity(k) {
+			return nil, fmt.Errorf("kind %s: %w: its identity is stored as %t: restore it, or use a new name (a kind's identity never changes)", k, store.ErrVocabularyChanged, old.identity)
+		}
 		// Re-adding clears retired_at. parent is the latest extends, kept for a
 		// kind the config drops later; the broader rows keep its history.
-		if _, err := tx.ExecContext(ctx, `INSERT INTO term (name, namespace, type, origin, parent, added_at, module_version, commit_sha, sha256, verified_by)
-			VALUES (?, ?, ?, ?, nullif(?, ''), ?, nullif(?, ''), nullif(?, ''), nullif(?, ''), nullif(?, ''))
+		if _, err := tx.ExecContext(ctx, `INSERT INTO term (name, namespace, type, origin, parent, identity, added_at, module_version, commit_sha, sha256, verified_by)
+			VALUES (?, ?, ?, ?, nullif(?, ''), ?, ?, nullif(?, ''), nullif(?, ''), nullif(?, ''), nullif(?, ''))
 			ON CONFLICT (name) DO UPDATE SET origin = excluded.origin, parent = excluded.parent, retired_at = NULL`,
-			append([]any{string(k), namespaceOf(string(k)), termKind, origin(model.Core().Valid(k)), string(reg.Parent(k)), now}, provenance(mods, string(k))...)...); err != nil {
+			append([]any{string(k), namespaceOf(string(k)), termKind, origin(model.Core().Valid(k)), string(reg.Parent(k)), reg.Identity(k), now}, provenance(mods, string(k))...)...); err != nil {
 			return nil, fmt.Errorf("kind %s: %w", k, err)
 		}
 	}
@@ -239,7 +243,7 @@ func syncKinds(ctx context.Context, tx *sql.Tx, reg *model.Registry, now time.Ti
 		} else if _, err := tx.ExecContext(ctx, `UPDATE term SET retired_at = ? WHERE name = ?`, now, string(k)); err != nil {
 			return nil, fmt.Errorf("retire kind %s: %w", k, err)
 		}
-		retired = append(retired, model.KindDef{Name: k, Parent: model.Kind(r.parent), Retired: at})
+		retired = append(retired, model.KindDef{Name: k, Parent: model.Kind(r.parent), Identity: r.identity, Retired: at})
 	}
 	slices.SortFunc(retired, func(a, b model.KindDef) int { return cmp.Compare(a.Name, b.Name) })
 	return retired, nil
