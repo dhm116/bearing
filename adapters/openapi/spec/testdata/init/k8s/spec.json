@@ -1,0 +1,198 @@
+{
+  "definitions": {
+    "io.k8s.api.apps.v1.Deployment": {
+      "properties": {
+        "metadata": {
+          "$ref": "#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.ObjectMeta"
+        },
+        "spec": {
+          "properties": {
+            "replicas": {
+              "type": "integer"
+            },
+            "template": {
+              "properties": {
+                "spec": {
+                  "properties": {
+                    "containers": {
+                      "items": {
+                        "$ref": "#/definitions/io.k8s.api.core.v1.Container"
+                      },
+                      "type": "array"
+                    },
+                    "serviceAccountName": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "io.k8s.api.apps.v1.DeploymentList": {
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/definitions/io.k8s.api.apps.v1.Deployment"
+          },
+          "type": "array"
+        },
+        "metadata": {
+          "$ref": "#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.ListMeta"
+        }
+      }
+    },
+    "io.k8s.api.core.v1.Container": {
+      "properties": {
+        "args": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "env": {
+          "items": {
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "value": {
+                "type": "string"
+              }
+            }
+          },
+          "type": "array"
+        },
+        "image": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
+      }
+    },
+    "io.k8s.api.core.v1.Namespace": {
+      "properties": {
+        "metadata": {
+          "$ref": "#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.ObjectMeta"
+        },
+        "status": {
+          "properties": {
+            "phase": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "io.k8s.api.core.v1.NamespaceList": {
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/definitions/io.k8s.api.core.v1.Namespace"
+          },
+          "type": "array"
+        },
+        "metadata": {
+          "$ref": "#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.ListMeta"
+        }
+      }
+    },
+    "io.k8s.apimachinery.pkg.apis.meta.v1.ListMeta": {
+      "properties": {
+        "continue": {
+          "type": "string"
+        },
+        "resourceVersion": {
+          "type": "string"
+        }
+      }
+    },
+    "io.k8s.apimachinery.pkg.apis.meta.v1.ObjectMeta": {
+      "properties": {
+        "annotations": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "type": "object"
+        },
+        "creationTimestamp": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "labels": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "type": "object"
+        },
+        "name": {
+          "type": "string"
+        },
+        "namespace": {
+          "type": "string"
+        },
+        "uid": {
+          "type": "string"
+        }
+      }
+    }
+  },
+  "info": {
+    "title": "Kubernetes",
+    "version": "v1.31.0"
+  },
+  "paths": {
+    "/api/v1/namespaces": {
+      "get": {
+        "parameters": [
+          {
+            "in": "query",
+            "name": "continue",
+            "type": "string"
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "type": "integer"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "$ref": "#/definitions/io.k8s.api.core.v1.NamespaceList"
+            }
+          }
+        }
+      }
+    },
+    "/apis/apps/v1/namespaces/{namespace}/deployments": {
+      "get": {
+        "parameters": [
+          {
+            "in": "query",
+            "name": "continue",
+            "type": "string"
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "type": "integer"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "$ref": "#/definitions/io.k8s.api.apps.v1.DeploymentList"
+            }
+          }
+        }
+      }
+    }
+  },
+  "swagger": "2.0"
+}

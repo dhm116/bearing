@@ -284,29 +284,27 @@ func TestEndingARuleClosesTheFactsOnlyItBacks(t *testing.T) {
 	)
 }
 
-// An adapter module's suggestions are stored proposed, and do not run until
-// accepted. A changed body at a stored id@version refuses the whole module,
-// naming it, and leaves what is stored alone.
+// An adapter's suggestions are stored proposed, and do not run until
+// accepted. A changed body at a stored id@version refuses all of them,
+// naming the adapter, and leaves what is stored alone.
 func TestPutSuggestionsRefusesAChangedBodyAsAModule(t *testing.T) {
 	t.Parallel()
 	s := ingestStore(t)
-	suggest := func(m vocab.Mapping) vocab.Mapping { m.Author = "io.k8s"; return m }
-	if err := s.PutSuggestions(t.Context(), "io.k8s@0.4.0", []vocab.Mapping{suggest(ownerRule("k8s-team", 1, ownerOf, false))}, at(0)); err != nil {
+	if err := s.PutSuggestions(t.Context(), "kubernetes", []vocab.Mapping{ownerRule("k8s-team", 1, ownerOf, false)}, at(0)); err != nil {
 		t.Fatal(err)
 	}
 	ingestOK(t, s, "gh", obs("o1", 1, "Component", apiKey, team("payments")))
 	wantOwners(t, s)
-	other := suggest(broader(1, "Component"))
-	err := s.PutSuggestions(t.Context(), "io.k8s@0.5.0",
-		[]vocab.Mapping{other, suggest(ownerRule("k8s-team", 1, "k:team/{{ .owner }}", false))}, at(2))
-	if !errors.Is(err, store.ErrVocabularyChanged) || !strings.Contains(err.Error(), "io.k8s@0.5.0") || !strings.Contains(err.Error(), "k8s-team@1") {
-		t.Fatalf("got %v, want a refusal naming the module and k8s-team@1", err)
+	err := s.PutSuggestions(t.Context(), "kubernetes",
+		[]vocab.Mapping{broader(1, "Component"), ownerRule("k8s-team", 1, "k:team/{{ .owner }}", false)}, at(2))
+	if !errors.Is(err, store.ErrVocabularyChanged) || !strings.Contains(err.Error(), "adapter kubernetes") || !strings.Contains(err.Error(), "kubernetes/k8s-team@1") {
+		t.Fatalf("got %v, want a refusal naming the adapter and kubernetes/k8s-team@1", err)
 	}
-	if got := mappingRows(t, s, "svc-is-component"); len(got) != 0 {
-		t.Errorf("the module's other suggestion: got %v, want no rows", got)
+	if got := mappingRows(t, s, "kubernetes/svc-is-component"); len(got) != 0 {
+		t.Errorf("the adapter's other suggestion: got %v, want no rows", got)
 	}
 	var key, status string
-	if err := s.db.QueryRow(`SELECT key_template, status FROM mapping WHERE id = 'k8s-team'`).Scan(&key, &status); err != nil || key != ownerOf || status != "proposed" {
+	if err := s.db.QueryRow(`SELECT key_template, status FROM mapping WHERE id = 'kubernetes/k8s-team'`).Scan(&key, &status); err != nil || key != ownerOf || status != "proposed" {
 		t.Errorf("got %q %q %v, want the first body, proposed", key, status, err)
 	}
 }
@@ -469,12 +467,10 @@ func rulesWorld(t *testing.T) *Store {
 	t.Helper()
 	s := ingestStore(t)
 	putOK(t, s, 0, ownerRule("team-copy", 1, `k:team/{{ .backup }}`, false))
-	label := ownerRule("team-label", 1, ownerOf, false)
-	label.Author = "io.k8s"
-	if err := s.PutSuggestions(t.Context(), "io.k8s@1.0.0", []vocab.Mapping{label}, at(0)); err != nil {
+	if err := s.PutSuggestions(t.Context(), "kubernetes", []vocab.Mapping{ownerRule("team-label", 1, ownerOf, false)}, at(0)); err != nil {
 		t.Fatal(err)
 	}
-	decideOK(t, s, "accept", graph.MappingAccept, "team-label", 0)
+	decideOK(t, s, "accept", graph.MappingAccept, "kubernetes/team-label", 0)
 	ingestOK(t, s, "gh",
 		obs("o1", 1, "Component", apiKey, attrs("team", "payments", "backup", "platform")),
 		obs("o2", 2, "Component", "k:component/db", attrs("team", "platform"), rel("owned_by", "k:team/platform", false)),
@@ -483,12 +479,15 @@ func rulesWorld(t *testing.T) *Store {
 	return s
 }
 
-// What is left after team-label leaves force at minute 8.
-var afterTeamLabelEnds = []string{
-	"api payments asserted [1,8) o1:team-label@1",   // only team-label backs it
-	"api platform asserted [1,open) o1:team-copy@1", // another rule's
-	"db platform asserted [2,open) o2:stated,team-label@1",
-	"web web asserted [3,open) o3:team-copy@1,team-label@1",
+// afterTeamLabelEnds is what is left after the team-label rule, stored as
+// id, leaves force at minute 8.
+func afterTeamLabelEnds(id string) []string {
+	return []string{
+		"api payments asserted [1,8) o1:" + id + "@1",   // only team-label backs it
+		"api platform asserted [1,open) o1:team-copy@1", // another rule's
+		"db platform asserted [2,open) o2:stated," + id + "@1",
+		"web web asserted [3,open) o3:" + strings.Join(slices.Sorted(slices.Values([]string{id + "@1", "team-copy@1"})), ","),
+	}
 }
 
 func TestDecideMappingEndingOrRejectingAnAcceptedRuleClosesTheFactsOnlyItBacks(t *testing.T) {
@@ -497,8 +496,8 @@ func TestDecideMappingEndingOrRejectingAnAcceptedRuleClosesTheFactsOnlyItBacks(t
 		t.Run(string(kind), func(t *testing.T) {
 			t.Parallel()
 			s := rulesWorld(t)
-			decideOK(t, s, "out", kind, "team-label", 8)
-			wantOwners(t, s, afterTeamLabelEnds...)
+			decideOK(t, s, "out", kind, "kubernetes/team-label", 8)
+			wantOwners(t, s, afterTeamLabelEnds("kubernetes/team-label")...)
 		})
 	}
 }
@@ -513,5 +512,5 @@ func TestPutMappingsDroppingASettingsRuleClosesTheFactsOnlyItBacks(t *testing.T)
 		obs("o3", 3, "Component", "k:component/web", attrs("team", "web", "backup", "web")),
 	)
 	putOK(t, s, 8, ownerRule("team-copy", 1, `k:team/{{ .backup }}`, false)) // team-label dropped from the settings
-	wantOwners(t, s, afterTeamLabelEnds...)
+	wantOwners(t, s, afterTeamLabelEnds("team-label")...)
 }

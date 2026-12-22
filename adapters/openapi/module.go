@@ -1,10 +1,12 @@
 package openapi
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"slices"
+	"strings"
 
 	adapterv1alpha1 "bearing.example/gen/go/bearing/adapter/v1alpha1"
-	configv1alpha1 "bearing.example/gen/go/bearing/config/v1alpha1"
 	modelv1alpha1 "bearing.example/gen/go/bearing/model/v1alpha1"
 )
 
@@ -60,7 +62,45 @@ func (a *Adapter) Module() *adapterv1alpha1.VocabularyModule {
 }
 
 // Suggestions returns the ADR 13 mappings the adapter mapping proposes, which
-// reach the operator as proposed mappings.
-func (a *Adapter) Suggestions() []*configv1alpha1.Suggestion {
-	return slices.Clone(a.m.pb.GetSpec().GetSuggestions())
+// reach the operator as proposed mappings. Each id is its whole body (the
+// full subject, predicate and object) at version 1, with a fixed
+// justification, so a changed suggestion is a new id rather than an edit the
+// store would refuse.
+func (a *Adapter) Suggestions() []*adapterv1alpha1.MappingSuggestion {
+	var out []*adapterv1alpha1.MappingSuggestion
+	for _, sg := range a.m.pb.GetSpec().GetSuggestions() {
+		pred := strings.ToLower(strings.TrimPrefix(sg.GetPredicate().String(), "MAPPING_PREDICATE_"))
+		subject := a.m.ns + ":" + sg.GetTerm()
+		out = append(out, &adapterv1alpha1.MappingSuggestion{
+			Id: suggestionID(subject + " " + pred + " " + sg.GetObject()), Version: 1,
+			Subject: subject, Predicate: pred, Object: sg.GetObject(),
+			Justification: "suggested by the adapter mapping",
+		})
+	}
+	return out
+}
+
+// suggestionID is body as a mapping id: lower case, each run of other
+// characters one "-". One longer than 63 bytes keeps its first 54 and adds 8
+// hex digits of body's sha256, so two that start alike stay apart.
+func suggestionID(body string) string {
+	var b strings.Builder
+	dash := false
+	for _, r := range strings.ToLower(body) {
+		ok := r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '_'
+		switch {
+		case ok:
+			b.WriteRune(r)
+			dash = false
+		case !dash && b.Len() > 0:
+			b.WriteByte('-')
+			dash = true
+		}
+	}
+	id := strings.TrimRight(b.String(), "-")
+	if len(id) > 63 {
+		sum := sha256.Sum256([]byte(body))
+		id = strings.TrimRight(id[:54], "-") + "-" + hex.EncodeToString(sum[:4])
+	}
+	return id
 }
