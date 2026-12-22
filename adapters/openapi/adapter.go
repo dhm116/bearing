@@ -89,6 +89,11 @@ type Adapter struct {
 	m    *mapping
 	spec *specDoc
 	mw   map[string][]Middleware
+	// OnDropped, if set, is told how many fields of a kind the allow-list
+	// dropped, by schema-path label, never by response text. `bearing adapter
+	// test --explain` uses it. It runs on the goroutine that is syncing and
+	// must not block.
+	OnDropped func(kind, label string, n int)
 	// takesMapping is set by Open: only an adapter that reads a directory the
 	// Source names says so in Describe (ADR 14).
 	takesMapping bool
@@ -425,6 +430,9 @@ func (a *Adapter) page(ctx context.Context, f *fetcher, cfg *Config, base *url.U
 	observationsSent.Add(ctx, int64(len(obs)), metric.WithAttributes(attrKind.String(k.full)))
 	for label, n := range dropped {
 		fieldsDropped.Add(ctx, int64(n), metric.WithAttributes(attrKind.String(k.full), attrField.String(label)))
+		if a.OnDropped != nil {
+			a.OnDropped(k.full, label, n)
+		}
 	}
 	next, v := nextPage(f, r, u, body, resp)
 	if v != nil {
