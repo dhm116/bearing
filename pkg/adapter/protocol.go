@@ -25,6 +25,7 @@ import (
 	"strconv"
 	"strings"
 
+	adapterv1alpha1 "bearing.example/gen/go/bearing/adapter/v1alpha1"
 	eventv1alpha1 "bearing.example/gen/go/bearing/event/v1alpha1"
 	modelv1alpha1 "bearing.example/gen/go/bearing/model/v1alpha1"
 	"bearing.example/pkg/model"
@@ -69,6 +70,13 @@ type DescribeResult struct {
 	// in adapter_mapping and any other Source must not. Boot refuses a Source
 	// that gets it wrong.
 	TakesAdapterMapping bool `json:"takes_adapter_mapping,omitempty"`
+	// Module is the terms the adapter publishes in its own namespace (ADR
+	// 13); nil while it still emits core terms. Every source of the adapter
+	// publishes the same module, and its observations name its version.
+	Module *adapterv1alpha1.VocabularyModule `json:"module,omitempty"`
+	// Suggestions are mappings and rules from the module's terms to core
+	// terms. The core stores them proposed, under the adapter's name.
+	Suggestions []*adapterv1alpha1.MappingSuggestion `json:"suggestions,omitempty"`
 }
 
 // WebhookSignature is the JSON form of the declaration's WebhookSignature

@@ -156,7 +156,10 @@ func New(f spec.Files) (*Adapter, error) {
 
 // Describe implements adapter.Adapter.
 func (a *Adapter) Describe(context.Context) (adapter.DescribeResult, error) {
-	res := adapter.DescribeResult{Name: "openapi", Version: Version, ConfigSchema: json.RawMessage(configSchema), TakesAdapterMapping: a.takesMapping}
+	res := adapter.DescribeResult{
+		Name: "openapi", Version: Version, ConfigSchema: json.RawMessage(configSchema), TakesAdapterMapping: a.takesMapping,
+		Module: a.Module(), Suggestions: a.Suggestions(),
+	}
 	for _, k := range a.m.kinds {
 		res.Emits = append(res.Emits, model.Kind(k.full))
 		for _, r := range k.routes {

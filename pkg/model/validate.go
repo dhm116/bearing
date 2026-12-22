@@ -547,7 +547,7 @@ func (c *checker) observationData(path string, d *modelv1alpha1.ObservationData,
 				if len(preds) > 1 {
 					c.add(codeMalformed, pp, `"*" must be the only predicate`)
 				}
-			case !ValidAttributeName(p):
+			case !ValidPredicateName(p):
 				c.add(codeMalformed, pp, "%q is not a predicate name", clip(p))
 			case s.GetDirection() == modelv1alpha1.Direction_DIRECTION_IN:
 				if reg, ok := c.reg.Predicate(p); ok && !reg.Relation {
@@ -697,7 +697,7 @@ func (c *checker) attributeName(path string, entity Kind, name string) (Predicat
 	case ok && c.reg.Valid(entity) && !c.reg.InDomain(reg, entity):
 		c.add(codeDomainMismatch, path, "%q is not an attribute of %s", clip(name), clip(string(entity)))
 		return reg, false
-	case !ok && !ValidAttributeName(name):
+	case !ok && !ValidPredicateName(name):
 		c.add(codeMalformed, path, "%q is not an attribute name", clip(name))
 	}
 	return reg, ok

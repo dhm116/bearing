@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -231,7 +232,7 @@ func TestNoCoreTermIsEmittedAndViewsMergeIntoOneKind(t *testing.T) {
 	}
 }
 
-func TestModuleIsBuiltFromTheMappingInItsOwnNamespace(t *testing.T) {
+func TestDescribePublishesTheModuleBuiltFromTheMappingAndItsSuggestions(t *testing.T) {
 	t.Parallel()
 	const ns = "io.test.module"
 	a, _, _ := svcRig(t, ns, svcHandler)
@@ -265,12 +266,16 @@ func TestModuleIsBuiltFromTheMappingInItsOwnNamespace(t *testing.T) {
 	if o := got["owner"]; len(o.GetRange()) != 1 || o.GetRange()[0] != ns+":Team" || o.GetDomain()[0] != ns+":Service" {
 		t.Errorf("owner = %v, want Service to Team in full names", o)
 	}
-	if s := a.Suggestions(); len(s) != 1 || s[0].GetTerm() != "Service" || s[0].GetObject() != "Component" {
-		t.Errorf("suggestions = %v, want Service broader Component", s)
-	}
 	d, err := a.Describe(t.Context())
 	if err != nil || len(d.Emits) != 2 || string(d.Emits[0]) != ns+":Team" {
 		t.Errorf("Describe = %+v, %v; want the two kinds in full names", d, err)
+	}
+	if !proto.Equal(d.Module, mod) {
+		t.Errorf("Describe published module %v, want Module()'s %v", d.Module, mod)
+	}
+	if s := d.Suggestions; len(s) != 1 || s[0].GetSubject() != ns+":Service" || s[0].GetPredicate() != "broader" || s[0].GetObject() != "Component" ||
+		s[0].GetId() != "io-test-module-service-broader-component" || s[0].GetVersion() != 1 {
+		t.Errorf("Describe suggestions = %v, want io-test-module-service-broader-component@1: Service broader Component", s)
 	}
 }
 
@@ -625,5 +630,20 @@ func TestAPagingLoopOfAnyLengthEnds(t *testing.T) {
 	_, res := syncAll(t, a, Config{BaseURL: srv.URL})
 	if !res.Done || n.Load() > 5 {
 		t.Errorf("done = %v after %d requests to /services, want the loop ended within 5", res.Done, n.Load())
+	}
+}
+
+// Two long suggestions that start alike keep apart, and every id is a
+// settings id the store takes.
+func TestSuggestionIDsAreWholeBodiesAndKeepApartWhenTruncated(t *testing.T) {
+	t.Parallel()
+	long := "io.example.a.very.long.namespace.for.an.api:" + strings.Repeat("Widget", 8)
+	a, b := suggestionID(long+"A broader Component"), suggestionID(long+"B broader Component")
+	valid := regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,62}$`)
+	if a == b || !valid.MatchString(a) || !valid.MatchString(b) {
+		t.Errorf("got %q and %q, want two different settings ids", a, b)
+	}
+	if suggestionID(long+"A broader Component") != a {
+		t.Error("got another id for the same body, want it stable")
 	}
 }

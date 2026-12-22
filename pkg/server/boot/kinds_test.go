@@ -124,10 +124,11 @@ func TestSettingsRegistryResolvesShortNamesAliasesAndCoreNames(t *testing.T) {
 	if p, _ := reg.Predicate("com.acme:exposes"); !slices.Equal(p.Range, []model.Kind{model.KindComponent, "com.acme:Service", "com.acme:Service"}) {
 		t.Errorf("exposes range got %v, want [Component com.acme:Service com.acme:Service]", p.Range)
 	}
-	// An alias that names no loaded namespace is refused.
+	// An alias of a namespace not loaded yet waits for the adapters' modules
+	// (Assemble refuses it if none loads it), so a name using it is unknown.
 	s.Vocabulary.Aliases = map[string]string{"svc": "io.nowhere"}
-	if _, err := registryOf(s, yaml); err == nil || !strings.Contains(err.Error(), "not a loaded namespace") {
-		t.Errorf("got %v, want an alias for an unloaded namespace refused", err)
+	if _, err := registryOf(s, yaml); err == nil || !strings.Contains(err.Error(), `unknown namespace "svc"`) {
+		t.Errorf("got %v, want svc unknown", err)
 	}
 }
 

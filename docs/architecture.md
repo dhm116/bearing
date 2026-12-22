@@ -113,6 +113,27 @@ the relations and attributes that go with them, are the **vocabulary**
   kind by a short name, `acme:Workload`, while only one namespace ends in
   `acme`; once a second does, the short name is refused, naming both, unless
   an alias in `vocabulary.aliases` settles it.
+- **Adapter terms** come from each adapter's module, which it publishes in
+  `Describe`: kinds, relations and attributes in the adapter's own namespace
+  (`com.github:Team`), plus the mappings it suggests. The first adapter to
+  publish a namespace holds it; another adapter may take it over only when
+  the settings pin the namespace to it (`vocabulary.namespaces`). The core's
+  and the operator module's namespaces are never an adapter's.
+- **Start order.** Bearing starts every configured source's adapter (so its
+  secrets must resolve) and asks it to `Describe` itself before it builds the
+  vocabulary, since the modules decide it. Then it checks the modules, then
+  the declarations, the settings' mappings and the sources' active kinds. A
+  source whose adapter does not answer, or whose module is refused (it
+  defines core terms, sits in another owner's namespace, or narrows a stored
+  term), is logged with the reason and stays idle until the next start; the
+  rest of Bearing starts as usual. Settings that name such a module's terms
+  (mappings, rules, aliases, half-lives) are held with a warning: not stored,
+  not refused, and not ended, so they are in force again once the module is
+  back. Pins and aliases of an adapter's namespace resolve only after
+  `Describe`, so an alias of a namespace no adapter publishes fails at that
+  point, not at the first check.
+- **Suggestions** are stored as proposed, under the adapter's name
+  (`github/team-is-team`), until a person accepts them.
 - **A parent** (`extends`) says what a configured kind is a kind of: a
   `io.k8s:Service` extending `Component` is a `Component`. A question about a
   kind also covers its descendants, so question 1 about components answers
@@ -145,9 +166,11 @@ Where each rule is checked:
 | --- | --- | --- |
 | Start | The operator module is pinned to a full commit and verified; its names, parents and shapes are valid; a required declared kind exists | `pkg/vocab/operator.go`, `pkg/server/boot` |
 | Start | A term only grows: a changed shape, a narrowed domain or range, or a core term the core module dropped refuses the start, naming the term | `Store.SyncVocabulary`, `internal/duckstore/vocabulary.go` |
+| Start | An adapter's module holds only its own terms, in a namespace no one else holds (unless pinned to it), and narrows nothing stored; a refused module idles its sources and Bearing boots | `Store.CheckModules`, `internal/duckstore/modules.go`, `pkg/server/boot/modules.go` |
 | Start, and each mapping decision | One `broader` per kind, no cycle, every mapping ends at a core or operator term, an `exact_match` has one shape at both ends | `Store.PutMappings`, `Store.DecideMapping`, `internal/duckstore/mapping.go` |
 | Each page | Observations of kinds the source does not keep are dropped | `adapter.DropInactive`, `server.StoreApplier` |
 | Each page | What is left is validated against the vocabulary | `pkg/model` |
+| Each page | A source whose adapter published a module names only that module's terms, at the version it published; a source with no module names no adapter's terms | `server.StoreApplier` |
 | Complete sync | Only active kinds close what the source stopped listing | `internal/duckstore/ingest.go` |
 
 A refused start names the kind, predicate or mapping. If an attribute's shape

@@ -51,16 +51,21 @@ func (s *Store) DecideMapping(ctx context.Context, d graph.MappingDecision) erro
 }
 
 func (s *Store) decideMapping(ctx context.Context, tx *sql.Tx, d graph.MappingDecision, at time.Time) error {
-	m, err := newestMapping(ctx, tx, d.MappingID)
+	m, err := openVersion(ctx, tx, d.MappingID, d.Version)
 	switch {
-	case errors.Is(err, sql.ErrNoRows) || err == nil && !m.ValidTo.IsZero():
+	case errors.Is(err, sql.ErrNoRows):
+		var open string
+		if err := tx.QueryRowContext(ctx, `SELECT coalesce(string_agg(version::VARCHAR, ' and ' ORDER BY version), '') FROM mapping WHERE id = ? AND valid_to IS NULL`, d.MappingID).Scan(&open); err != nil {
+			return err
+		}
+		if open != "" {
+			return fmt.Errorf("%w: version %s is open, not %d: review it again", graph.ErrInvalidDecision, open, d.Version)
+		}
 		return fmt.Errorf("%w: no version is open", graph.ErrNotFound)
 	case err != nil:
 		return err
 	case m.Author == vocab.SettingsAuthor:
 		return fmt.Errorf("%w: it is in the settings, and changes only when they do", graph.ErrInvalidDecision)
-	case m.Version != d.Version:
-		return fmt.Errorf("%w: version %d is open, not %d: review it again", graph.ErrInvalidDecision, m.Version, d.Version)
 	case at.Before(m.ValidFrom):
 		return fmt.Errorf("%w: the decision is dated before the open version, %s", graph.ErrInvalidDecision, m.ValidFrom.Format(time.RFC3339Nano))
 	}
@@ -84,13 +89,23 @@ func (s *Store) decideMapping(ctx context.Context, tx *sql.Tx, d graph.MappingDe
 		}
 		fallthrough
 	case graph.MappingReject:
-		if err := endMapping(ctx, tx, m.Mapping, at); err != nil {
+		end := endMapping
+		if m.Proposed {
+			end = closeProposed // an accepted version beside it stays in force
+		}
+		if err := end(ctx, tx, m.Mapping, at); err != nil {
 			return err
 		}
 	default:
 		return fmt.Errorf("%w: decision must be accept, reject or end, not %q", graph.ErrInvalidDecision, model.Clip(string(d.Kind)))
 	}
 	return s.noteDecision(ctx, tx, d.ID, m.Mapping, d.Kind, d.Actor, d.Reason, at)
+}
+
+// openVersion is id's open row at version, or sql.ErrNoRows. An id may have
+// two open rows: the version in force and a newer proposal beside it.
+func openVersion(ctx context.Context, tx *sql.Tx, id string, version int) (storedMapping, error) {
+	return scanMapping(tx.QueryRowContext(ctx, `SELECT `+mappingCols+` FROM mapping WHERE id = ? AND version = ? AND valid_to IS NULL`, id, version))
 }
 
 // MappingChanges implements graph.Graph.

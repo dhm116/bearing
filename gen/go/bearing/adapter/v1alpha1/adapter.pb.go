@@ -97,8 +97,12 @@ type DescribeResponse struct {
 	// other adapter has to leave it unset; boot refuses either mismatch,
 	// naming both.
 	TakesAdapterMapping bool `protobuf:"varint,10,opt,name=takes_adapter_mapping,json=takesAdapterMapping,proto3" json:"takes_adapter_mapping,omitempty"`
-	unknownFields       protoimpl.UnknownFields
-	sizeCache           protoimpl.SizeCache
+	// Mappings and derives rules from the module's terms to core or operator
+	// terms (ADR 13). They arrive proposed, and run or answer only once the
+	// operator accepts them.
+	Suggestions   []*MappingSuggestion `protobuf:"bytes,11,rep,name=suggestions,proto3" json:"suggestions,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *DescribeResponse) Reset() {
@@ -201,6 +205,138 @@ func (x *DescribeResponse) GetTakesAdapterMapping() bool {
 	return false
 }
 
+func (x *DescribeResponse) GetSuggestions() []*MappingSuggestion {
+	if x != nil {
+		return x.Suggestions
+	}
+	return nil
+}
+
+// MappingSuggestion is one ADR 13 mapping or derives rule an adapter
+// suggests. The core names it after the adapter that sent it, so one adapter
+// can never take another's id or a settings id, and sets its author the same
+// way: neither comes from the adapter.
+type MappingSuggestion struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Names the suggestion across its versions, within the adapter: lowercase
+	// letters, digits, "-" and "_". Required.
+	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	// The version, from 1. A changed body is a new version. Required.
+	Version uint32 `protobuf:"varint,2,opt,name=version,proto3" json:"version,omitempty"`
+	// A term of the adapter's module, by full name ("com.github:Team"). For
+	// derives, the kind the rule reads. Required.
+	Subject string `protobuf:"bytes,3,opt,name=subject,proto3" json:"subject,omitempty"`
+	// "broader", "exact_match", "close_match" or "derives". Required.
+	Predicate string `protobuf:"bytes,4,opt,name=predicate,proto3" json:"predicate,omitempty"`
+	// A core term by its bare name ("Team"), or an operator term by full name.
+	// For derives, the relation the rule makes. Required.
+	Object string `protobuf:"bytes,5,opt,name=object,proto3" json:"object,omitempty"`
+	// Why, shown with the suggestion while it waits for a decision.
+	Justification string `protobuf:"bytes,6,opt,name=justification,proto3" json:"justification,omitempty"`
+	// For derives: the kind of the record the relation points at.
+	TargetKind string `protobuf:"bytes,7,opt,name=target_kind,json=targetKind,proto3" json:"target_kind,omitempty"`
+	// For derives: a Go template over the observation's fields that renders
+	// the target's key.
+	Key string `protobuf:"bytes,8,opt,name=key,proto3" json:"key,omitempty"`
+	// For derives: the rule guesses, so its facts are only proposed.
+	Guess         bool `protobuf:"varint,9,opt,name=guess,proto3" json:"guess,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *MappingSuggestion) Reset() {
+	*x = MappingSuggestion{}
+	mi := &file_bearing_adapter_v1alpha1_adapter_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MappingSuggestion) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MappingSuggestion) ProtoMessage() {}
+
+func (x *MappingSuggestion) ProtoReflect() protoreflect.Message {
+	mi := &file_bearing_adapter_v1alpha1_adapter_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MappingSuggestion.ProtoReflect.Descriptor instead.
+func (*MappingSuggestion) Descriptor() ([]byte, []int) {
+	return file_bearing_adapter_v1alpha1_adapter_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *MappingSuggestion) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *MappingSuggestion) GetVersion() uint32 {
+	if x != nil {
+		return x.Version
+	}
+	return 0
+}
+
+func (x *MappingSuggestion) GetSubject() string {
+	if x != nil {
+		return x.Subject
+	}
+	return ""
+}
+
+func (x *MappingSuggestion) GetPredicate() string {
+	if x != nil {
+		return x.Predicate
+	}
+	return ""
+}
+
+func (x *MappingSuggestion) GetObject() string {
+	if x != nil {
+		return x.Object
+	}
+	return ""
+}
+
+func (x *MappingSuggestion) GetJustification() string {
+	if x != nil {
+		return x.Justification
+	}
+	return ""
+}
+
+func (x *MappingSuggestion) GetTargetKind() string {
+	if x != nil {
+		return x.TargetKind
+	}
+	return ""
+}
+
+func (x *MappingSuggestion) GetKey() string {
+	if x != nil {
+		return x.Key
+	}
+	return ""
+}
+
+func (x *MappingSuggestion) GetGuess() bool {
+	if x != nil {
+		return x.Guess
+	}
+	return false
+}
+
 // VocabularyModule is the terms one owner publishes in one namespace, at one
 // version (ADR 13). A term only grows: a later version may add terms, never
 // change or narrow one.
@@ -222,7 +358,7 @@ type VocabularyModule struct {
 
 func (x *VocabularyModule) Reset() {
 	*x = VocabularyModule{}
-	mi := &file_bearing_adapter_v1alpha1_adapter_proto_msgTypes[2]
+	mi := &file_bearing_adapter_v1alpha1_adapter_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -234,7 +370,7 @@ func (x *VocabularyModule) String() string {
 func (*VocabularyModule) ProtoMessage() {}
 
 func (x *VocabularyModule) ProtoReflect() protoreflect.Message {
-	mi := &file_bearing_adapter_v1alpha1_adapter_proto_msgTypes[2]
+	mi := &file_bearing_adapter_v1alpha1_adapter_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -247,7 +383,7 @@ func (x *VocabularyModule) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use VocabularyModule.ProtoReflect.Descriptor instead.
 func (*VocabularyModule) Descriptor() ([]byte, []int) {
-	return file_bearing_adapter_v1alpha1_adapter_proto_rawDescGZIP(), []int{2}
+	return file_bearing_adapter_v1alpha1_adapter_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *VocabularyModule) GetNamespace() string {
@@ -295,7 +431,7 @@ type ModuleSource struct {
 
 func (x *ModuleSource) Reset() {
 	*x = ModuleSource{}
-	mi := &file_bearing_adapter_v1alpha1_adapter_proto_msgTypes[3]
+	mi := &file_bearing_adapter_v1alpha1_adapter_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -307,7 +443,7 @@ func (x *ModuleSource) String() string {
 func (*ModuleSource) ProtoMessage() {}
 
 func (x *ModuleSource) ProtoReflect() protoreflect.Message {
-	mi := &file_bearing_adapter_v1alpha1_adapter_proto_msgTypes[3]
+	mi := &file_bearing_adapter_v1alpha1_adapter_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -320,7 +456,7 @@ func (x *ModuleSource) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ModuleSource.ProtoReflect.Descriptor instead.
 func (*ModuleSource) Descriptor() ([]byte, []int) {
-	return file_bearing_adapter_v1alpha1_adapter_proto_rawDescGZIP(), []int{3}
+	return file_bearing_adapter_v1alpha1_adapter_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *ModuleSource) GetRepo() string {
@@ -376,7 +512,7 @@ type VocabularyTerm struct {
 
 func (x *VocabularyTerm) Reset() {
 	*x = VocabularyTerm{}
-	mi := &file_bearing_adapter_v1alpha1_adapter_proto_msgTypes[4]
+	mi := &file_bearing_adapter_v1alpha1_adapter_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -388,7 +524,7 @@ func (x *VocabularyTerm) String() string {
 func (*VocabularyTerm) ProtoMessage() {}
 
 func (x *VocabularyTerm) ProtoReflect() protoreflect.Message {
-	mi := &file_bearing_adapter_v1alpha1_adapter_proto_msgTypes[4]
+	mi := &file_bearing_adapter_v1alpha1_adapter_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -401,7 +537,7 @@ func (x *VocabularyTerm) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use VocabularyTerm.ProtoReflect.Descriptor instead.
 func (*VocabularyTerm) Descriptor() ([]byte, []int) {
-	return file_bearing_adapter_v1alpha1_adapter_proto_rawDescGZIP(), []int{4}
+	return file_bearing_adapter_v1alpha1_adapter_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *VocabularyTerm) GetName() string {
@@ -470,7 +606,7 @@ type WebhookSignature struct {
 
 func (x *WebhookSignature) Reset() {
 	*x = WebhookSignature{}
-	mi := &file_bearing_adapter_v1alpha1_adapter_proto_msgTypes[5]
+	mi := &file_bearing_adapter_v1alpha1_adapter_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -482,7 +618,7 @@ func (x *WebhookSignature) String() string {
 func (*WebhookSignature) ProtoMessage() {}
 
 func (x *WebhookSignature) ProtoReflect() protoreflect.Message {
-	mi := &file_bearing_adapter_v1alpha1_adapter_proto_msgTypes[5]
+	mi := &file_bearing_adapter_v1alpha1_adapter_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -495,7 +631,7 @@ func (x *WebhookSignature) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WebhookSignature.ProtoReflect.Descriptor instead.
 func (*WebhookSignature) Descriptor() ([]byte, []int) {
-	return file_bearing_adapter_v1alpha1_adapter_proto_rawDescGZIP(), []int{5}
+	return file_bearing_adapter_v1alpha1_adapter_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *WebhookSignature) GetScheme() string {
@@ -538,7 +674,7 @@ type SyncRequest struct {
 
 func (x *SyncRequest) Reset() {
 	*x = SyncRequest{}
-	mi := &file_bearing_adapter_v1alpha1_adapter_proto_msgTypes[6]
+	mi := &file_bearing_adapter_v1alpha1_adapter_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -550,7 +686,7 @@ func (x *SyncRequest) String() string {
 func (*SyncRequest) ProtoMessage() {}
 
 func (x *SyncRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_bearing_adapter_v1alpha1_adapter_proto_msgTypes[6]
+	mi := &file_bearing_adapter_v1alpha1_adapter_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -563,7 +699,7 @@ func (x *SyncRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SyncRequest.ProtoReflect.Descriptor instead.
 func (*SyncRequest) Descriptor() ([]byte, []int) {
-	return file_bearing_adapter_v1alpha1_adapter_proto_rawDescGZIP(), []int{6}
+	return file_bearing_adapter_v1alpha1_adapter_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *SyncRequest) GetConfig() []byte {
@@ -604,7 +740,7 @@ type SyncResponse struct {
 
 func (x *SyncResponse) Reset() {
 	*x = SyncResponse{}
-	mi := &file_bearing_adapter_v1alpha1_adapter_proto_msgTypes[7]
+	mi := &file_bearing_adapter_v1alpha1_adapter_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -616,7 +752,7 @@ func (x *SyncResponse) String() string {
 func (*SyncResponse) ProtoMessage() {}
 
 func (x *SyncResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_bearing_adapter_v1alpha1_adapter_proto_msgTypes[7]
+	mi := &file_bearing_adapter_v1alpha1_adapter_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -629,7 +765,7 @@ func (x *SyncResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SyncResponse.ProtoReflect.Descriptor instead.
 func (*SyncResponse) Descriptor() ([]byte, []int) {
-	return file_bearing_adapter_v1alpha1_adapter_proto_rawDescGZIP(), []int{7}
+	return file_bearing_adapter_v1alpha1_adapter_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *SyncResponse) GetObservations() []*v1alpha11.Observation {
@@ -677,7 +813,7 @@ type HandleRequest struct {
 
 func (x *HandleRequest) Reset() {
 	*x = HandleRequest{}
-	mi := &file_bearing_adapter_v1alpha1_adapter_proto_msgTypes[8]
+	mi := &file_bearing_adapter_v1alpha1_adapter_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -689,7 +825,7 @@ func (x *HandleRequest) String() string {
 func (*HandleRequest) ProtoMessage() {}
 
 func (x *HandleRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_bearing_adapter_v1alpha1_adapter_proto_msgTypes[8]
+	mi := &file_bearing_adapter_v1alpha1_adapter_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -702,7 +838,7 @@ func (x *HandleRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HandleRequest.ProtoReflect.Descriptor instead.
 func (*HandleRequest) Descriptor() ([]byte, []int) {
-	return file_bearing_adapter_v1alpha1_adapter_proto_rawDescGZIP(), []int{8}
+	return file_bearing_adapter_v1alpha1_adapter_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *HandleRequest) GetConfig() []byte {
@@ -744,7 +880,7 @@ type HeaderValues struct {
 
 func (x *HeaderValues) Reset() {
 	*x = HeaderValues{}
-	mi := &file_bearing_adapter_v1alpha1_adapter_proto_msgTypes[9]
+	mi := &file_bearing_adapter_v1alpha1_adapter_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -756,7 +892,7 @@ func (x *HeaderValues) String() string {
 func (*HeaderValues) ProtoMessage() {}
 
 func (x *HeaderValues) ProtoReflect() protoreflect.Message {
-	mi := &file_bearing_adapter_v1alpha1_adapter_proto_msgTypes[9]
+	mi := &file_bearing_adapter_v1alpha1_adapter_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -769,7 +905,7 @@ func (x *HeaderValues) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HeaderValues.ProtoReflect.Descriptor instead.
 func (*HeaderValues) Descriptor() ([]byte, []int) {
-	return file_bearing_adapter_v1alpha1_adapter_proto_rawDescGZIP(), []int{9}
+	return file_bearing_adapter_v1alpha1_adapter_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *HeaderValues) GetValues() []string {
@@ -790,7 +926,7 @@ type HandleResponse struct {
 
 func (x *HandleResponse) Reset() {
 	*x = HandleResponse{}
-	mi := &file_bearing_adapter_v1alpha1_adapter_proto_msgTypes[10]
+	mi := &file_bearing_adapter_v1alpha1_adapter_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -802,7 +938,7 @@ func (x *HandleResponse) String() string {
 func (*HandleResponse) ProtoMessage() {}
 
 func (x *HandleResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_bearing_adapter_v1alpha1_adapter_proto_msgTypes[10]
+	mi := &file_bearing_adapter_v1alpha1_adapter_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -815,7 +951,7 @@ func (x *HandleResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HandleResponse.ProtoReflect.Descriptor instead.
 func (*HandleResponse) Descriptor() ([]byte, []int) {
-	return file_bearing_adapter_v1alpha1_adapter_proto_rawDescGZIP(), []int{10}
+	return file_bearing_adapter_v1alpha1_adapter_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *HandleResponse) GetObservations() []*v1alpha11.Observation {
@@ -830,7 +966,7 @@ var File_bearing_adapter_v1alpha1_adapter_proto protoreflect.FileDescriptor
 const file_bearing_adapter_v1alpha1_adapter_proto_rawDesc = "" +
 	"\n" +
 	"&bearing/adapter/v1alpha1/adapter.proto\x12\x18bearing.adapter.v1alpha1\x1a\"bearing/event/v1alpha1/event.proto\x1a\"bearing/model/v1alpha1/enums.proto\x1a(bearing/model/v1alpha1/observation.proto\"\x11\n" +
-	"\x0fDescribeRequest\"\xb3\x03\n" +
+	"\x0fDescribeRequest\"\x82\x04\n" +
 	"\x10DescribeResponse\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x18\n" +
 	"\aversion\x18\x02 \x01(\tR\aversion\x12\x14\n" +
@@ -844,7 +980,19 @@ const file_bearing_adapter_v1alpha1_adapter_proto_rawDesc = "" +
 	"vocabulary\x18\t \x01(\v2*.bearing.adapter.v1alpha1.VocabularyModuleR\n" +
 	"vocabulary\x122\n" +
 	"\x15takes_adapter_mapping\x18\n" +
-	" \x01(\bR\x13takesAdapterMapping\"\xca\x01\n" +
+	" \x01(\bR\x13takesAdapterMapping\x12M\n" +
+	"\vsuggestions\x18\v \x03(\v2+.bearing.adapter.v1alpha1.MappingSuggestionR\vsuggestions\"\xfc\x01\n" +
+	"\x11MappingSuggestion\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x18\n" +
+	"\aversion\x18\x02 \x01(\rR\aversion\x12\x18\n" +
+	"\asubject\x18\x03 \x01(\tR\asubject\x12\x1c\n" +
+	"\tpredicate\x18\x04 \x01(\tR\tpredicate\x12\x16\n" +
+	"\x06object\x18\x05 \x01(\tR\x06object\x12$\n" +
+	"\rjustification\x18\x06 \x01(\tR\rjustification\x12\x1f\n" +
+	"\vtarget_kind\x18\a \x01(\tR\n" +
+	"targetKind\x12\x10\n" +
+	"\x03key\x18\b \x01(\tR\x03key\x12\x14\n" +
+	"\x05guess\x18\t \x01(\bR\x05guess\"\xca\x01\n" +
 	"\x10VocabularyModule\x12\x1c\n" +
 	"\tnamespace\x18\x01 \x01(\tR\tnamespace\x12\x18\n" +
 	"\aversion\x18\x02 \x01(\tR\aversion\x12>\n" +
@@ -907,52 +1055,54 @@ func file_bearing_adapter_v1alpha1_adapter_proto_rawDescGZIP() []byte {
 	return file_bearing_adapter_v1alpha1_adapter_proto_rawDescData
 }
 
-var file_bearing_adapter_v1alpha1_adapter_proto_msgTypes = make([]protoimpl.MessageInfo, 12)
+var file_bearing_adapter_v1alpha1_adapter_proto_msgTypes = make([]protoimpl.MessageInfo, 13)
 var file_bearing_adapter_v1alpha1_adapter_proto_goTypes = []any{
 	(*DescribeRequest)(nil),       // 0: bearing.adapter.v1alpha1.DescribeRequest
 	(*DescribeResponse)(nil),      // 1: bearing.adapter.v1alpha1.DescribeResponse
-	(*VocabularyModule)(nil),      // 2: bearing.adapter.v1alpha1.VocabularyModule
-	(*ModuleSource)(nil),          // 3: bearing.adapter.v1alpha1.ModuleSource
-	(*VocabularyTerm)(nil),        // 4: bearing.adapter.v1alpha1.VocabularyTerm
-	(*WebhookSignature)(nil),      // 5: bearing.adapter.v1alpha1.WebhookSignature
-	(*SyncRequest)(nil),           // 6: bearing.adapter.v1alpha1.SyncRequest
-	(*SyncResponse)(nil),          // 7: bearing.adapter.v1alpha1.SyncResponse
-	(*HandleRequest)(nil),         // 8: bearing.adapter.v1alpha1.HandleRequest
-	(*HeaderValues)(nil),          // 9: bearing.adapter.v1alpha1.HeaderValues
-	(*HandleResponse)(nil),        // 10: bearing.adapter.v1alpha1.HandleResponse
-	nil,                           // 11: bearing.adapter.v1alpha1.HandleRequest.HeadersEntry
-	(v1alpha1.TermType)(0),        // 12: bearing.model.v1alpha1.TermType
-	(v1alpha1.ValueType)(0),       // 13: bearing.model.v1alpha1.ValueType
-	(v1alpha1.Cardinality)(0),     // 14: bearing.model.v1alpha1.Cardinality
-	(v1alpha1.ConflictPolicy)(0),  // 15: bearing.model.v1alpha1.ConflictPolicy
-	(*v1alpha11.Observation)(nil), // 16: bearing.event.v1alpha1.Observation
-	(*v1alpha1.CompleteSync)(nil), // 17: bearing.model.v1alpha1.CompleteSync
+	(*MappingSuggestion)(nil),     // 2: bearing.adapter.v1alpha1.MappingSuggestion
+	(*VocabularyModule)(nil),      // 3: bearing.adapter.v1alpha1.VocabularyModule
+	(*ModuleSource)(nil),          // 4: bearing.adapter.v1alpha1.ModuleSource
+	(*VocabularyTerm)(nil),        // 5: bearing.adapter.v1alpha1.VocabularyTerm
+	(*WebhookSignature)(nil),      // 6: bearing.adapter.v1alpha1.WebhookSignature
+	(*SyncRequest)(nil),           // 7: bearing.adapter.v1alpha1.SyncRequest
+	(*SyncResponse)(nil),          // 8: bearing.adapter.v1alpha1.SyncResponse
+	(*HandleRequest)(nil),         // 9: bearing.adapter.v1alpha1.HandleRequest
+	(*HeaderValues)(nil),          // 10: bearing.adapter.v1alpha1.HeaderValues
+	(*HandleResponse)(nil),        // 11: bearing.adapter.v1alpha1.HandleResponse
+	nil,                           // 12: bearing.adapter.v1alpha1.HandleRequest.HeadersEntry
+	(v1alpha1.TermType)(0),        // 13: bearing.model.v1alpha1.TermType
+	(v1alpha1.ValueType)(0),       // 14: bearing.model.v1alpha1.ValueType
+	(v1alpha1.Cardinality)(0),     // 15: bearing.model.v1alpha1.Cardinality
+	(v1alpha1.ConflictPolicy)(0),  // 16: bearing.model.v1alpha1.ConflictPolicy
+	(*v1alpha11.Observation)(nil), // 17: bearing.event.v1alpha1.Observation
+	(*v1alpha1.CompleteSync)(nil), // 18: bearing.model.v1alpha1.CompleteSync
 }
 var file_bearing_adapter_v1alpha1_adapter_proto_depIdxs = []int32{
-	5,  // 0: bearing.adapter.v1alpha1.DescribeResponse.webhook_signature:type_name -> bearing.adapter.v1alpha1.WebhookSignature
-	2,  // 1: bearing.adapter.v1alpha1.DescribeResponse.vocabulary:type_name -> bearing.adapter.v1alpha1.VocabularyModule
-	3,  // 2: bearing.adapter.v1alpha1.VocabularyModule.source:type_name -> bearing.adapter.v1alpha1.ModuleSource
-	4,  // 3: bearing.adapter.v1alpha1.VocabularyModule.terms:type_name -> bearing.adapter.v1alpha1.VocabularyTerm
-	12, // 4: bearing.adapter.v1alpha1.VocabularyTerm.type:type_name -> bearing.model.v1alpha1.TermType
-	13, // 5: bearing.adapter.v1alpha1.VocabularyTerm.value_type:type_name -> bearing.model.v1alpha1.ValueType
-	14, // 6: bearing.adapter.v1alpha1.VocabularyTerm.cardinality:type_name -> bearing.model.v1alpha1.Cardinality
-	15, // 7: bearing.adapter.v1alpha1.VocabularyTerm.conflict:type_name -> bearing.model.v1alpha1.ConflictPolicy
-	16, // 8: bearing.adapter.v1alpha1.SyncResponse.observations:type_name -> bearing.event.v1alpha1.Observation
-	17, // 9: bearing.adapter.v1alpha1.SyncResponse.complete_sync:type_name -> bearing.model.v1alpha1.CompleteSync
-	11, // 10: bearing.adapter.v1alpha1.HandleRequest.headers:type_name -> bearing.adapter.v1alpha1.HandleRequest.HeadersEntry
-	16, // 11: bearing.adapter.v1alpha1.HandleResponse.observations:type_name -> bearing.event.v1alpha1.Observation
-	9,  // 12: bearing.adapter.v1alpha1.HandleRequest.HeadersEntry.value:type_name -> bearing.adapter.v1alpha1.HeaderValues
-	0,  // 13: bearing.adapter.v1alpha1.AdapterService.Describe:input_type -> bearing.adapter.v1alpha1.DescribeRequest
-	6,  // 14: bearing.adapter.v1alpha1.AdapterService.Sync:input_type -> bearing.adapter.v1alpha1.SyncRequest
-	8,  // 15: bearing.adapter.v1alpha1.AdapterService.Handle:input_type -> bearing.adapter.v1alpha1.HandleRequest
-	1,  // 16: bearing.adapter.v1alpha1.AdapterService.Describe:output_type -> bearing.adapter.v1alpha1.DescribeResponse
-	7,  // 17: bearing.adapter.v1alpha1.AdapterService.Sync:output_type -> bearing.adapter.v1alpha1.SyncResponse
-	10, // 18: bearing.adapter.v1alpha1.AdapterService.Handle:output_type -> bearing.adapter.v1alpha1.HandleResponse
-	16, // [16:19] is the sub-list for method output_type
-	13, // [13:16] is the sub-list for method input_type
-	13, // [13:13] is the sub-list for extension type_name
-	13, // [13:13] is the sub-list for extension extendee
-	0,  // [0:13] is the sub-list for field type_name
+	6,  // 0: bearing.adapter.v1alpha1.DescribeResponse.webhook_signature:type_name -> bearing.adapter.v1alpha1.WebhookSignature
+	3,  // 1: bearing.adapter.v1alpha1.DescribeResponse.vocabulary:type_name -> bearing.adapter.v1alpha1.VocabularyModule
+	2,  // 2: bearing.adapter.v1alpha1.DescribeResponse.suggestions:type_name -> bearing.adapter.v1alpha1.MappingSuggestion
+	4,  // 3: bearing.adapter.v1alpha1.VocabularyModule.source:type_name -> bearing.adapter.v1alpha1.ModuleSource
+	5,  // 4: bearing.adapter.v1alpha1.VocabularyModule.terms:type_name -> bearing.adapter.v1alpha1.VocabularyTerm
+	13, // 5: bearing.adapter.v1alpha1.VocabularyTerm.type:type_name -> bearing.model.v1alpha1.TermType
+	14, // 6: bearing.adapter.v1alpha1.VocabularyTerm.value_type:type_name -> bearing.model.v1alpha1.ValueType
+	15, // 7: bearing.adapter.v1alpha1.VocabularyTerm.cardinality:type_name -> bearing.model.v1alpha1.Cardinality
+	16, // 8: bearing.adapter.v1alpha1.VocabularyTerm.conflict:type_name -> bearing.model.v1alpha1.ConflictPolicy
+	17, // 9: bearing.adapter.v1alpha1.SyncResponse.observations:type_name -> bearing.event.v1alpha1.Observation
+	18, // 10: bearing.adapter.v1alpha1.SyncResponse.complete_sync:type_name -> bearing.model.v1alpha1.CompleteSync
+	12, // 11: bearing.adapter.v1alpha1.HandleRequest.headers:type_name -> bearing.adapter.v1alpha1.HandleRequest.HeadersEntry
+	17, // 12: bearing.adapter.v1alpha1.HandleResponse.observations:type_name -> bearing.event.v1alpha1.Observation
+	10, // 13: bearing.adapter.v1alpha1.HandleRequest.HeadersEntry.value:type_name -> bearing.adapter.v1alpha1.HeaderValues
+	0,  // 14: bearing.adapter.v1alpha1.AdapterService.Describe:input_type -> bearing.adapter.v1alpha1.DescribeRequest
+	7,  // 15: bearing.adapter.v1alpha1.AdapterService.Sync:input_type -> bearing.adapter.v1alpha1.SyncRequest
+	9,  // 16: bearing.adapter.v1alpha1.AdapterService.Handle:input_type -> bearing.adapter.v1alpha1.HandleRequest
+	1,  // 17: bearing.adapter.v1alpha1.AdapterService.Describe:output_type -> bearing.adapter.v1alpha1.DescribeResponse
+	8,  // 18: bearing.adapter.v1alpha1.AdapterService.Sync:output_type -> bearing.adapter.v1alpha1.SyncResponse
+	11, // 19: bearing.adapter.v1alpha1.AdapterService.Handle:output_type -> bearing.adapter.v1alpha1.HandleResponse
+	17, // [17:20] is the sub-list for method output_type
+	14, // [14:17] is the sub-list for method input_type
+	14, // [14:14] is the sub-list for extension type_name
+	14, // [14:14] is the sub-list for extension extendee
+	0,  // [0:14] is the sub-list for field type_name
 }
 
 func init() { file_bearing_adapter_v1alpha1_adapter_proto_init() }
@@ -966,7 +1116,7 @@ func file_bearing_adapter_v1alpha1_adapter_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_bearing_adapter_v1alpha1_adapter_proto_rawDesc), len(file_bearing_adapter_v1alpha1_adapter_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   12,
+			NumMessages:   13,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

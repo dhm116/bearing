@@ -12,7 +12,10 @@ import (
 	"testing"
 
 	"connectrpc.com/connect"
+	"google.golang.org/protobuf/proto"
 
+	adapterv1alpha1 "bearing.example/gen/go/bearing/adapter/v1alpha1"
+	modelv1alpha1 "bearing.example/gen/go/bearing/model/v1alpha1"
 	"bearing.example/internal/testkit"
 	"bearing.example/pkg/model"
 )
@@ -191,6 +194,31 @@ type versioned struct{ pager }
 
 func (versioned) Describe(context.Context) (DescribeResult, error) {
 	return DescribeResult{Name: "pager", Version: "test", ProtocolVersion: 9}, nil
+}
+
+// published is pager publishing a vocabulary module and a suggestion.
+type published struct{ pager }
+
+var (
+	publishedModule = &adapterv1alpha1.VocabularyModule{Namespace: "io.example", Version: "0.1.0", Terms: []*adapterv1alpha1.VocabularyTerm{
+		{Name: "Page", Type: modelv1alpha1.TermType_TERM_TYPE_KIND},
+	}}
+	publishedSuggestion = &adapterv1alpha1.MappingSuggestion{Id: "page-is-document", Version: 1, Subject: "io.example:Page", Predicate: "broader", Object: "Document"}
+)
+
+func (published) Describe(context.Context) (DescribeResult, error) {
+	return DescribeResult{Name: "pager", Module: publishedModule, Suggestions: []*adapterv1alpha1.MappingSuggestion{publishedSuggestion}}, nil
+}
+
+func TestDescribeCarriesTheModuleAndItsSuggestions(t *testing.T) {
+	t.Parallel()
+	d, err := dialed(t, published{}).Describe(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !proto.Equal(d.Module, publishedModule) || len(d.Suggestions) != 1 || !proto.Equal(d.Suggestions[0], publishedSuggestion) {
+		t.Fatalf("got module %v and suggestions %v, want %v and [%v]", d.Module, d.Suggestions, publishedModule, publishedSuggestion)
+	}
 }
 
 func TestServeAnswersTheProtocolVersionWhateverTheAdapterSays(t *testing.T) {

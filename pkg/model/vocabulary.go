@@ -6,7 +6,6 @@ import (
 	"maps"
 	"regexp"
 	"slices"
-	"strings"
 	"time"
 
 	modelv1alpha1 "bearing.example/gen/go/bearing/model/v1alpha1"
@@ -164,14 +163,8 @@ func (r *Registry) addPredicate(p Predicate) error {
 	if IsCorePredicate(p.Name) || p.Name == PredicateExists {
 		return fmt.Errorf("%w: only the core claims it", ErrPredicateName)
 	}
-	if ns, bare, ok := strings.Cut(p.Name, ":"); ok {
-		// A namespaced predicate is a module's (<namespace>:<name>); the core's
-		// stay bare.
-		if !vocab.ValidNamespace(ns) || ns == vocab.CoreNamespace || vocab.CoreLast(ns) || !ValidAttributeName(bare) {
-			return fmt.Errorf("%w: want <namespace>:<name> with a reverse domain that does not end in core, and lowercase letters, digits and underscores in the name", ErrPredicateName)
-		}
-	} else if !ValidAttributeName(p.Name) {
-		return fmt.Errorf("%w: lowercase letters, digits and underscores, no '.'", ErrPredicateName)
+	if !ValidPredicateName(p.Name) {
+		return fmt.Errorf("%w: want lowercase letters, digits and underscores, after <namespace>: for a module's, with a reverse domain that does not end in core", ErrPredicateName)
 	}
 	for _, k := range slices.Concat(p.Domain, p.Range) {
 		if _, ok := r.kinds[k]; !ok {
