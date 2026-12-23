@@ -5,32 +5,44 @@
 #
 # is: kind, relation or attribute. type (attributes only): string, float,
 # bool, time or json. cardinality: one or many. conflict: none, one or set.
-# domain and range list kinds; absent means any kind.
+# domain and range list kinds; absent means any kind. identity (kinds only,
+# ADR 15): two records under the kind can be one thing; every core kind is.
 namespace: com.dougmccall.bearing.core
 version: 1.0.0
 terms:
     - name: Change
       is: kind
+      identity: true
     - name: CloudResource
       is: kind
+      identity: true
     - name: Component
       is: kind
+      identity: true
     - name: Document
       is: kind
+      identity: true
     - name: Environment
       is: kind
+      identity: true
     - name: Incident
       is: kind
+      identity: true
     - name: Package
       is: kind
+      identity: true
     - name: Person
       is: kind
+      identity: true
     - name: Repository
       is: kind
+      identity: true
     - name: Schedule
       is: kind
+      identity: true
     - name: Team
       is: kind
+      identity: true
     - name: account
       is: attribute
       type: string

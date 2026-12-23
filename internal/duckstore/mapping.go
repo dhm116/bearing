@@ -563,8 +563,8 @@ func movedKinds(was, now map[model.Kind]model.Kind) []model.Kind {
 }
 
 // reclusterBelow recomputes, with reg, the clusters of every record of a
-// moved kind or of a kind below one, under old or reg: ADR 7's
-// line-of-descent rule reads them.
+// moved kind or of a kind below one, under old or reg: which
+// kinds may join (ADR 15) reads them.
 func reclusterBelow(ctx context.Context, tx *sql.Tx, old, reg *model.Registry, moved []model.Kind) error {
 	var kinds []model.Kind
 	for _, k := range moved {

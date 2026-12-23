@@ -28,6 +28,30 @@
       "env": ["SSL_CERT_FILE"]
     }
   ],
+  "mappings": [
+    {"id": "github-repository", "version": 1, "subject": "com.github:Repository", "predicate": "broader", "object": "Repository", "justification": "A GitHub repository is a repository."},
+    {"id": "github-team", "version": 1, "subject": "com.github:Team", "predicate": "broader", "object": "Team", "justification": "A GitHub team is how Acme writes down its teams."},
+    {"id": "github-user", "version": 1, "subject": "com.github:User", "predicate": "broader", "object": "Person", "justification": "A GitHub user in the acme org is an Acme person."},
+    {"id": "authentik-user", "version": 1, "subject": "io.goauthentik:User", "predicate": "broader", "object": "Person", "justification": "Every Acme person signs in through authentik."},
+    {"id": "authentik-group", "version": 1, "subject": "io.goauthentik:Group", "predicate": "broader", "object": "Team", "justification": "Acme's directory groups are its teams."},
+    {"id": "github-name", "version": 1, "subject": "com.github:name", "predicate": "exact_match", "object": "name", "justification": "GitHub's name is the core's."},
+    {"id": "github-full-name", "version": 1, "subject": "com.github:full_name", "predicate": "exact_match", "object": "full_name", "justification": "GitHub's full_name is the core's."},
+    {"id": "github-url", "version": 1, "subject": "com.github:url", "predicate": "exact_match", "object": "url", "justification": "GitHub's url is the core's."},
+    {"id": "github-default-branch", "version": 1, "subject": "com.github:default_branch", "predicate": "exact_match", "object": "default_branch", "justification": "GitHub's default_branch is the core's."},
+    {"id": "github-language", "version": 1, "subject": "com.github:language", "predicate": "exact_match", "object": "language", "justification": "GitHub's language is the core's."},
+    {"id": "github-topics", "version": 1, "subject": "com.github:topics", "predicate": "exact_match", "object": "topics", "justification": "GitHub's topics is the core's."},
+    {"id": "github-archived", "version": 1, "subject": "com.github:archived", "predicate": "exact_match", "object": "archived", "justification": "GitHub's archived is the core's."},
+    {"id": "github-description", "version": 1, "subject": "com.github:description", "predicate": "exact_match", "object": "description", "justification": "GitHub's description is the core's."},
+    {"id": "github-runtime", "version": 1, "subject": "com.github:runtime", "predicate": "exact_match", "object": "runtime", "justification": "GitHub's runtime is the core's."},
+    {"id": "github-slug", "version": 1, "subject": "com.github:slug", "predicate": "exact_match", "object": "slug", "justification": "GitHub's slug is the core's."},
+    {"id": "github-login", "version": 1, "subject": "com.github:login", "predicate": "exact_match", "object": "login", "justification": "GitHub's login is the core's."},
+    {"id": "github-verified-email", "version": 1, "subject": "com.github:verified_email", "predicate": "exact_match", "object": "verified_email", "justification": "GitHub's verified_email is the core's."},
+    {"id": "github-approves-changes", "version": 1, "subject": "com.github:approves_changes", "predicate": "exact_match", "object": "approves_changes", "justification": "GitHub's approves_changes is the core's."},
+    {"id": "github-member-of", "version": 1, "subject": "com.github:member_of", "predicate": "exact_match", "object": "member_of", "justification": "GitHub's member_of is the core's."},
+    {"id": "authentik-name", "version": 1, "subject": "io.goauthentik:name", "predicate": "exact_match", "object": "name", "justification": "authentik's name is the core's."},
+    {"id": "authentik-email", "version": 1, "subject": "io.goauthentik:email", "predicate": "exact_match", "object": "email", "justification": "authentik's email is the core's."},
+    {"id": "authentik-member-of", "version": 1, "subject": "io.goauthentik:member_of", "predicate": "exact_match", "object": "member_of", "justification": "authentik's member_of is the core's."}
+  ],
   "matching": {
     "rules": [
       { "name": "directory-group-is-github-team", "a": "authentik:group_name/{name}", "b": "github:team/acme/{name}" },

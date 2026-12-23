@@ -2,6 +2,7 @@ package boot
 
 import (
 	"net/http"
+	"os"
 	"strings"
 	"testing"
 
@@ -19,6 +20,14 @@ import (
 func TestAStartedGitHubAdapterHandlesAVerifiedDelivery(t *testing.T) {
 	gh := fakes.NewGitHub(t, fakes.NewOrg(testkit.NewClock(fakes.Start)), fakes.GitHubOptions{Token: "canary-token"})
 	w := newWorld(t, func(s *Settings) {
+		// The real adapter publishes its com.github module and declares its terms.
+		decl, err := os.ReadFile("../../../testdata/declarations/github.json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(s.Adapters[0].Declaration, decl, 0o600); err != nil { //nolint:gosec // G703: a path under the test directory
+			t.Fatal(err)
+		}
 		s.Adapters[0].Env = []string{githubEnv}
 		s.Sources[0] = []byte(`{"apiVersion": "bearing/v1alpha1", "kind": "Source", "metadata": {"name": "github-acme"},
 		  "spec": {"adapter": "github", "schedule": "PT1H",

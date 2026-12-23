@@ -195,8 +195,8 @@ func (c *checker) field(path string, kind Kind, f *modelv1alpha1.FieldDeclaratio
 	if in && (!registered || !pred.Relation) {
 		c.add(codeMalformed, path+".direction", "only relations can be declared in")
 	}
-	if f.GetMatch() == modelv1alpha1.MatchMethod_MATCH_METHOD_MEMBERS && (name != string(RelMemberOf) || !in) {
-		c.add(codeMalformed, path+".match", "members applies only to member_of with direction in")
+	if _, bare, _ := strings.Cut(name, ":"); f.GetMatch() == modelv1alpha1.MatchMethod_MATCH_METHOD_MEMBERS && (name != string(RelMemberOf) && bare != string(RelMemberOf) || !in) {
+		c.add(codeMalformed, path+".match", "members applies only to member_of, or a module's member_of, with direction in")
 	}
 }
 

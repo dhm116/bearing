@@ -326,12 +326,11 @@ func (s *Store) CloseLink(ctx context.Context, id string, at time.Time) error {
 
 // recluster recomputes cluster_id for every record connected to seeds by
 // open asserted same_as links. Links join records oldest link first
-// (valid_from, then ID); one that would put a kind off the cluster's line of
-// descent, or join two records with
-// an open asserted distinct_from between them, is skipped. Each cluster's ID
-// is its oldest record's (created_at, then ID), so the result depends only
-// on the links, not on the order they were written in. It returns the
-// records whose cluster changed.
+// (valid_from, then ID); one that would put two kinds that may not join in one
+// cluster (ADR 15), or join two records with an open asserted distinct_from
+// between them, is skipped. Each cluster's ID is its oldest record's
+// (created_at, then ID), so the result depends only on the links, not on the
+// order they were written in. It returns the records whose cluster changed.
 func recluster(ctx context.Context, tx *sql.Tx, reg *model.Registry, seeds []string) (moved []string, err error) {
 	if len(seeds) == 0 {
 		return nil, nil
@@ -406,9 +405,12 @@ func recluster(ctx context.Context, tx *sql.Tx, reg *model.Registry, seeds []str
 
 	// Union-find whose root is always the set's oldest record.
 	parent := map[string]string{}
-	kind := map[string]string{} // root -> the set's kind, empty while kindless
+	kinds := map[string][]model.Kind{} // root -> the set's distinct kinds
 	for _, id := range order {
-		parent[id], kind[id] = id, recs[id].kind
+		parent[id] = id
+		if k := recs[id].kind; k != "" {
+			kinds[id] = []model.Kind{model.Kind(k)}
+		}
 	}
 	var find func(string) string
 	find = func(x string) string {
@@ -419,7 +421,7 @@ func recluster(ctx context.Context, tx *sql.Tx, reg *model.Registry, seeds []str
 	}
 	for _, l := range links {
 		ra, rb := find(l[0]), find(l[1])
-		if ra == rb || (kind[ra] != "" && kind[rb] != "" && !reg.OneLine(model.Kind(kind[ra]), model.Kind(kind[rb]))) {
+		if ra == rb || !reg.Joinable(kinds[ra], kinds[rb]) {
 			continue
 		}
 		if slices.ContainsFunc(apart, func(p [2]string) bool {
@@ -432,7 +434,11 @@ func recluster(ctx context.Context, tx *sql.Tx, reg *model.Registry, seeds []str
 			ra, rb = rb, ra
 		}
 		parent[rb] = ra
-		kind[ra] = string(reg.Deeper(model.Kind(kind[ra]), model.Kind(kind[rb]))) // the non-empty, deeper one
+		for _, k := range kinds[rb] {
+			if !slices.Contains(kinds[ra], k) {
+				kinds[ra] = append(kinds[ra], k)
+			}
+		}
 	}
 	for _, id := range order {
 		if c := find(id); c != recs[id].cluster {

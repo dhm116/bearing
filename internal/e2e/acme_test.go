@@ -10,6 +10,7 @@ import (
 
 	"bearing.example/adapters/authentik"
 	"bearing.example/adapters/github"
+	adapterv1alpha1 "bearing.example/gen/go/bearing/adapter/v1alpha1"
 	eventv1alpha1 "bearing.example/gen/go/bearing/event/v1alpha1"
 	modelv1alpha1 "bearing.example/gen/go/bearing/model/v1alpha1"
 	"bearing.example/internal/duckstore"
@@ -20,6 +21,8 @@ import (
 	"bearing.example/pkg/match"
 	"bearing.example/pkg/model"
 	"bearing.example/pkg/query"
+	"bearing.example/pkg/server/boot"
+	"bearing.example/pkg/vocab"
 )
 
 type world struct {
@@ -46,6 +49,7 @@ func newWorld(t *testing.T) *world {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = store.Close() })
+	bootDemoVocabulary(t, store, clock.Now())
 	a := &github.Adapter{HTTP: srv.Client(), Now: clock.Now, Getenv: func(string) string { return "tok" }}
 	return &world{t: t, clock: clock, org: org, gh: srv, a: a, cfg: cfg, store: store}
 }
@@ -98,10 +102,52 @@ func (w *world) syncDirectory() graph.IngestResult {
 	return graph.IngestResult{}
 }
 
+// bootDemoVocabulary gives store what pkg/server/boot gives the demo's: the
+// core, the modules the GitHub and authentik adapters publish, and
+// demo/settings.json's mappings, asserted.
+func bootDemoVocabulary(t *testing.T, store *duckstore.Store, now time.Time) {
+	t.Helper()
+	reg := model.Core()
+	var mods []vocab.Module
+	for _, a := range []struct {
+		name string
+		pb   *adapterv1alpha1.VocabularyModule
+	}{{"github", github.Module()}, {"authentik", authentik.Module()}} {
+		m, err := adapter.ModuleOf(a.name, a.pb)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if reg, err = reg.WithModule(m); err != nil {
+			t.Fatal(err)
+		}
+		mods = append(mods, m)
+	}
+	read, err := store.SyncVocabulary(t.Context(), reg, now, nil, mods...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile("../../demo/settings.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := boot.Parse(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ms, err := s.StoredMappings(reg, mods...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.PutMappings(t.Context(), ms, now); err != nil {
+		t.Fatal(err)
+	}
+	store.SetRegistry(read)
+}
+
 func (w *world) ingest(source string, obs []*eventv1alpha1.Observation) graph.IngestResult {
 	w.t.Helper()
 	for _, o := range obs {
-		if err := model.ValidateObservation(model.Core(), o); err != nil {
+		if err := model.ValidateObservation(w.store.Vocabulary(), o); err != nil {
 			w.t.Fatalf("%s: %v", o.GetId(), err)
 		}
 	}
@@ -335,7 +381,7 @@ func TestAcmeStoryRenamesAndMovesOwnership(t *testing.T) {
 	var closed, opened []string
 	for _, c := range cs {
 		switch {
-		case c.Fact.Predicate != "approves_changes":
+		case c.Fact.Predicate != "com.github:approves_changes": // the store keeps the stored name
 		case c.Kind == graph.Closed:
 			closed = append(closed, string(c.Fact.Object))
 		default:

@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	adapterv1alpha1 "bearing.example/gen/go/bearing/adapter/v1alpha1"
-	modelv1alpha1 "bearing.example/gen/go/bearing/model/v1alpha1"
 	"bearing.example/pkg/adapter"
 	"bearing.example/pkg/model"
 	"bearing.example/pkg/vocab"
@@ -37,7 +36,7 @@ func adapterModules(s *Settings, plans []sourcePlan, described []adapter.Describ
 		if pb == nil || refused[name] != nil {
 			continue
 		}
-		m, err := moduleOf(name, pb)
+		m, err := adapter.ModuleOf(name, pb)
 		if err != nil {
 			refused[name] = fmt.Errorf("source %s: adapter %s's module refused: %w", p.name, name, err)
 			delete(by, name)
@@ -102,61 +101,6 @@ func unionKinds(a, b []string) []string {
 // still counts as the same term's newer version.
 func sameTerm(a, b vocab.Term) bool {
 	return a.Type == b.Type && a.ValueType == b.ValueType && a.Cardinality == b.Cardinality && a.Conflict == b.Conflict
-}
-
-// moduleOf is the module adapter sent, checked. Its Adapter is the settings
-// name, never anything the adapter said.
-func moduleOf(adapter string, pb *adapterv1alpha1.VocabularyModule) (vocab.Module, error) {
-	m := vocab.Module{Namespace: pb.GetNamespace(), Version: pb.GetVersion(), Adapter: adapter}
-	if src := pb.GetSource(); src != nil {
-		m.Source = vocab.Source{Repo: src.GetRepo(), Path: src.GetPath(), Commit: src.GetCommit(), SHA256: src.GetSha256()}
-		if m.Source != (vocab.Source{}) {
-			m.Source.VerifiedBy = vocab.SelfReported // nothing checked it
-		}
-	}
-	for _, t := range pb.GetTerms() {
-		m.Terms = append(m.Terms, vocab.Term{
-			Name: t.GetName(), Type: t.GetType(), ValueType: t.GetValueType(), Cardinality: t.GetCardinality(), Conflict: t.GetConflict(),
-			Domain: t.GetDomain(), Range: t.GetRange(),
-		})
-	}
-	return m, m.Check()
-}
-
-// withModule is reg with m's terms: kinds without a parent, since a kind's
-// place is a broader mapping, and predicates with the shapes m gives them.
-func withModule(reg *model.Registry, m vocab.Module) (*model.Registry, error) {
-	var kinds []model.KindDef
-	var preds []model.Predicate
-	for _, t := range m.Terms {
-		full := vocab.Full(m.Namespace, t.Name)
-		if t.Type == modelv1alpha1.TermType_TERM_TYPE_KIND {
-			kinds = append(kinds, model.KindDef{Name: model.Kind(full)})
-			continue
-		}
-		preds = append(preds, model.Predicate{
-			Name: full, Relation: t.Type == modelv1alpha1.TermType_TERM_TYPE_RELATION,
-			Type: t.ValueType, Cardinality: t.Cardinality, Conflict: t.Conflict, Domain: kindsOf(t.Domain), Range: kindsOf(t.Range),
-		})
-	}
-	// Kinds first, so a domain or range may name a kind defined later.
-	out, err := reg.Extend(kinds, nil)
-	if err == nil {
-		out, err = out.Extend(nil, preds)
-	}
-	return out, err
-}
-
-// kindsOf is a domain or range as sent; empty is any kind.
-func kindsOf(names []string) []model.Kind {
-	if len(names) == 0 {
-		return nil
-	}
-	out := make([]model.Kind, len(names))
-	for i, n := range names {
-		out[i] = model.Kind(n)
-	}
-	return out
 }
 
 // maxJustification bounds a suggestion's justification, which is shown with

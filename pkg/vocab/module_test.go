@@ -33,6 +33,7 @@ func TestModuleCheckRefusesCoreTermsAndMalformedTerms(t *testing.T) {
 		{"a name with a namespace", mod("com.github", with(kind, func(t *Term) { t.Name = "core:Team" })), "capital letter"},
 		{"a term twice", mod("com.github", kind, kind), "defined twice"},
 		{"a kind with a shape", mod("com.github", with(kind, func(t *Term) { t.Cardinality = attr.Cardinality })), "a kind has no type"},
+		{"a kind with identity", mod("com.github", with(kind, func(t *Term) { t.Identity = true })), "set identity"},
 		{"an attribute without a type", mod("com.github", with(attr, func(t *Term) { t.ValueType = 0 })), "needs a value type"},
 		{"a relation with a type", mod("com.github", with(rel, func(t *Term) { t.ValueType = attr.ValueType })), "needs a value type"},
 		{"no conflict policy", mod("com.github", with(rel, func(t *Term) { t.Conflict = 0 })), "conflict policy"},

@@ -131,11 +131,12 @@ credentials; the server never sends it any.
   strictly (`application/json`, known keys once each). See
   [the API spec](../spec/api.md#limits).
 - **C-API-7** Errors carry a code, a generic message and a request ID. Details
-  go to the logs, never the answer. One exception: a refused mapping
+  go to the logs, never the answer. Two exceptions. A refused mapping
   decision's 400 says what the mapping needs (`it needs a mapping
   io.k8s:Namespace broader Environment first`), so it names stored mapping
   ids and terms, the operator's own vocabulary. It never repeats the
-  caller's text beyond the `mapping_id` it sent.
+  caller's text beyond the `mapping_id` it sent. A refused join or accept's
+  400 may name the kinds of the two entities.
 - **C-API-8** Who may decide identity links and vocabulary mappings is
   `api.link_decisions`: `socket`
   (the default) takes decisions only from callers on the Unix socket,
@@ -144,7 +145,9 @@ credentials; the server never sends it any.
   A decision is an assertion of identity that ownership answers then rest on,
   so by default only a person on the server's host makes one. The same gate
   fits a mapping decision: accepting or ending a mapping changes what every
-  answer means (a `broader` decides which records are one thing, an
+  answer means (a `broader` decides which records are one thing, so
+  accepting one can at once apply asserted links that were skipped until
+  then; an
   `exact_match` which facts answer a question), so by default only a person
   on the host decides that too. In `socket`
   mode that means any process running as the service user or root: the
@@ -224,7 +227,10 @@ credentials; the server never sends it any.
   pass as, or take the id of, a settings mapping or another adapter's. At
   ingest a source whose adapter published a module may name only that
   module's terms at the version it published; one without a module may name
-  only core terms and the operator module's registered terms.
+  only core terms and the operator module's registered terms. An adapter's
+  kinds never carry identity: only the core and the operator module set it,
+  and the store keeps it for good. Two entities join only when every kind in
+  one may join every kind in the other (ADR 15).
 
 **Secrets**
 

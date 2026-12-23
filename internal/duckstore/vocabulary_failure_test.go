@@ -19,7 +19,7 @@ func TestSyncVocabularyReportsAFailingStepAndReturnsNoRegistry(t *testing.T) {
 		{"term table missing", []string{`DROP TABLE term`}, "read kinds"},
 		{"unreadable kind row", []string{
 			`DROP TABLE term`,
-			`CREATE TABLE term (name VARCHAR PRIMARY KEY, namespace VARCHAR NOT NULL, type VARCHAR NOT NULL, origin VARCHAR NOT NULL, parent VARCHAR, value_type VARCHAR, cardinality VARCHAR, conflict VARCHAR, domain VARCHAR[], range VARCHAR[], added_at TIMESTAMPTZ NOT NULL, module_version VARCHAR, commit_sha VARCHAR, sha256 VARCHAR, verified_by VARCHAR, retired_at VARCHAR)`,
+			`CREATE TABLE term (name VARCHAR PRIMARY KEY, namespace VARCHAR NOT NULL, type VARCHAR NOT NULL, origin VARCHAR NOT NULL, parent VARCHAR, identity BOOLEAN, value_type VARCHAR, cardinality VARCHAR, conflict VARCHAR, domain VARCHAR[], range VARCHAR[], added_at TIMESTAMPTZ NOT NULL, module_version VARCHAR, commit_sha VARCHAR, sha256 VARCHAR, verified_by VARCHAR, retired_at VARCHAR)`,
 			`INSERT INTO term (name, namespace, type, origin, added_at, retired_at) VALUES ('x:Old', 'x', 'TERM_TYPE_KIND', 'configured', now(), 'not a time')`,
 		}, "read kinds"},
 		{"unreadable predicate row", []string{
@@ -27,16 +27,16 @@ func TestSyncVocabularyReportsAFailingStepAndReturnsNoRegistry(t *testing.T) {
 		}, "read predicates"},
 		{"kind insert refused", []string{
 			`DROP TABLE term`,
-			`CREATE TABLE term (name VARCHAR PRIMARY KEY, namespace VARCHAR NOT NULL, type VARCHAR NOT NULL, origin VARCHAR NOT NULL, parent VARCHAR, value_type VARCHAR, cardinality VARCHAR, conflict VARCHAR, domain VARCHAR[], range VARCHAR[], added_at TIMESTAMPTZ NOT NULL, module_version VARCHAR, commit_sha VARCHAR, sha256 VARCHAR, verified_by VARCHAR, retired_at TIMESTAMPTZ, CHECK (name = 'zzz'))`,
+			`CREATE TABLE term (name VARCHAR PRIMARY KEY, namespace VARCHAR NOT NULL, type VARCHAR NOT NULL, origin VARCHAR NOT NULL, parent VARCHAR, identity BOOLEAN, value_type VARCHAR, cardinality VARCHAR, conflict VARCHAR, domain VARCHAR[], range VARCHAR[], added_at TIMESTAMPTZ NOT NULL, module_version VARCHAR, commit_sha VARCHAR, sha256 VARCHAR, verified_by VARCHAR, retired_at TIMESTAMPTZ, CHECK (name = 'zzz'))`,
 		}, "kind Change:"},
 		{"retirement refused", []string{
 			`DROP TABLE term`,
-			`CREATE TABLE term (name VARCHAR PRIMARY KEY, namespace VARCHAR NOT NULL, type VARCHAR NOT NULL, origin VARCHAR NOT NULL, parent VARCHAR, value_type VARCHAR, cardinality VARCHAR, conflict VARCHAR, domain VARCHAR[], range VARCHAR[], added_at TIMESTAMPTZ NOT NULL, module_version VARCHAR, commit_sha VARCHAR, sha256 VARCHAR, verified_by VARCHAR, retired_at TIMESTAMPTZ, CHECK (retired_at IS NULL))`,
+			`CREATE TABLE term (name VARCHAR PRIMARY KEY, namespace VARCHAR NOT NULL, type VARCHAR NOT NULL, origin VARCHAR NOT NULL, parent VARCHAR, identity BOOLEAN, value_type VARCHAR, cardinality VARCHAR, conflict VARCHAR, domain VARCHAR[], range VARCHAR[], added_at TIMESTAMPTZ NOT NULL, module_version VARCHAR, commit_sha VARCHAR, sha256 VARCHAR, verified_by VARCHAR, retired_at TIMESTAMPTZ, CHECK (retired_at IS NULL))`,
 			`INSERT INTO term (name, namespace, type, origin, added_at) VALUES ('x:Old', 'x', 'TERM_TYPE_KIND', 'configured', now())`,
 		}, "retire kind x:Old"},
 		{"predicate insert refused", []string{
 			`DROP TABLE term`,
-			`CREATE TABLE term (name VARCHAR PRIMARY KEY, namespace VARCHAR NOT NULL, type VARCHAR NOT NULL, origin VARCHAR NOT NULL, parent VARCHAR, value_type VARCHAR, cardinality VARCHAR, conflict VARCHAR, domain VARCHAR[], range VARCHAR[], added_at TIMESTAMPTZ NOT NULL, module_version VARCHAR, commit_sha VARCHAR, sha256 VARCHAR, verified_by VARCHAR, retired_at TIMESTAMPTZ, CHECK (type = 'TERM_TYPE_KIND'))`,
+			`CREATE TABLE term (name VARCHAR PRIMARY KEY, namespace VARCHAR NOT NULL, type VARCHAR NOT NULL, origin VARCHAR NOT NULL, parent VARCHAR, identity BOOLEAN, value_type VARCHAR, cardinality VARCHAR, conflict VARCHAR, domain VARCHAR[], range VARCHAR[], added_at TIMESTAMPTZ NOT NULL, module_version VARCHAR, commit_sha VARCHAR, sha256 VARCHAR, verified_by VARCHAR, retired_at TIMESTAMPTZ, CHECK (type = 'TERM_TYPE_KIND'))`,
 		}, "predicate account:"},
 	}
 	for _, tc := range tests {

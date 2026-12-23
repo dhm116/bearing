@@ -143,6 +143,15 @@ type Entity struct {
 	Records []Record
 }
 
+// Kinds are the kinds of e's records, one per record.
+func (e Entity) Kinds() []model.Kind {
+	out := make([]model.Kind, len(e.Records))
+	for i, r := range e.Records {
+		out[i] = r.Kind
+	}
+	return out
+}
+
 // Record is one thing as one source described it: a key and its aliases,
 // under one entity ID. Records joined by asserted same_as links form an
 // Entity.

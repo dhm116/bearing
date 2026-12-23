@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 	"time"
 
 	"bearing.example/pkg/graph"
@@ -190,7 +191,7 @@ func (s *Store) decide(ctx context.Context, tx *sql.Tx, w *writes, d graph.Decis
 			if sameAs && !distinct {
 				return res, checkJoined(ctx, tx, a, b) // already asserted
 			}
-			if err := checkSameKind(ctx, tx, s.registry(), a, b); err != nil {
+			if err := checkKinds(ctx, tx, s.registry(), a, b); err != nil {
 				return res, err
 			}
 			return res, join(a, b)
@@ -248,41 +249,45 @@ func recordOf(ctx context.Context, tx *sql.Tx, ref string) (string, error) {
 	return id, wrapErr("record "+ref, err)
 }
 
-// checkSameKind refuses a join of two records whose clusters are of
-// kinds off one line of descent, which clusters never hold; a kindless cluster joins any.
-// A kindless record takes its cluster's kind.
-func checkSameKind(ctx context.Context, tx *sql.Tx, reg *model.Registry, a, b string) error {
-	ka, err := clusterKind(ctx, tx, reg, a)
+// checkKinds refuses a join of two records whose clusters hold kinds that
+// may not join (ADR 15), since recluster would skip the link. A kindless
+// record takes its cluster's kinds.
+func checkKinds(ctx context.Context, tx *sql.Tx, reg *model.Registry, a, b string) error {
+	ka, err := clusterKinds(ctx, tx, a)
 	if err != nil {
 		return err
 	}
-	kb, err := clusterKind(ctx, tx, reg, b)
+	kb, err := clusterKinds(ctx, tx, b)
 	if err != nil {
 		return err
 	}
-	if ka != "" && kb != "" && !reg.OneLine(ka, kb) {
-		return fmt.Errorf("%w: %s is in a %s cluster and %s in a %s cluster", graph.ErrInvalidDecision, a, ka, b, kb)
+	if !reg.Joinable(ka, kb) {
+		return fmt.Errorf("%w: %s is in a %s cluster and %s in a %s cluster", graph.ErrInvalidDecision, a, joinKinds(ka), b, joinKinds(kb))
 	}
 	return nil
 }
 
-// clusterKind is the deepest kind in the cluster of record id, or "" for a
-// kindless cluster.
-func clusterKind(ctx context.Context, tx *sql.Tx, reg *model.Registry, id string) (model.Kind, error) {
+// joinKinds lists kinds for a message: "Component, io.k8s:Service".
+func joinKinds(ks []model.Kind) string {
+	out := make([]string, len(ks))
+	for i, k := range ks {
+		out[i] = string(k)
+	}
+	return strings.Join(out, ", ")
+}
+
+// clusterKinds are the distinct kinds in the cluster of record id, sorted.
+func clusterKinds(ctx context.Context, tx *sql.Tx, id string) ([]model.Kind, error) {
 	rows, err := tx.QueryContext(ctx, `SELECT DISTINCT kind FROM entity WHERE kind <> '' AND cluster_id = (SELECT cluster_id FROM entity WHERE id = ?) ORDER BY kind`, id)
 	if err != nil {
-		return "", wrapErr("kind", err)
+		return nil, wrapErr("kind", err)
 	}
 	kinds, err := collect(rows, func(sc scanner) (model.Kind, error) {
 		var k string
 		err := sc.Scan(&k)
 		return model.Kind(k), err
 	})
-	var deepest model.Kind
-	for _, k := range kinds {
-		deepest = reg.Deeper(deepest, k)
-	}
-	return deepest, wrapErr("kind", err)
+	return kinds, wrapErr("kind", err)
 }
 
 // pairDistinct returns the open distinct_from between a and b, or "".

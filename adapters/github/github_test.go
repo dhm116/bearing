@@ -184,7 +184,7 @@ func checkGolden(t *testing.T, name string, obs adapter.Observations) {
 		if err := model.DecodeJSON(l, o); err != nil {
 			t.Fatalf("%s:%d: %v", path, i+1, err)
 		}
-		if err := model.ValidateAdapterObservation(model.Core(), o); err != nil {
+		if err := model.ValidateAdapterObservation(registry(t), o); err != nil {
 			t.Errorf("%s:%d: %v", path, i+1, err)
 		}
 		if !proto.Equal(o, obs[i]) {
@@ -273,10 +273,10 @@ func TestSyncFirstFollowsTheFictionalOrg(t *testing.T) {
 	checkGolden(t, "sync-first.golden.jsonl", obs)
 	checkDeclared(t, obs)
 
-	if got, want := last.CompleteSync.GetKinds(), []string{"Repository", "Team"}; !slices.Equal(got, want) {
+	if got, want := last.CompleteSync.GetKinds(), []string{kindRepository, kindTeam}; !slices.Equal(got, want) {
 		t.Errorf("complete_sync kinds = %v, want %v", got, want)
 	}
-	if b, _ := json.Marshal(last); !strings.Contains(string(b), `"complete_sync":{"kinds":["Repository","Team"]}`) {
+	if b, _ := json.Marshal(last); !strings.Contains(string(b), `"complete_sync":{"kinds":["com.github:Repository","com.github:Team"]}`) {
 		t.Errorf("last page JSON lacks complete_sync: %s", b)
 	}
 	for i, req := range r.srv.Requests() {
@@ -289,16 +289,16 @@ func TestSyncFirstFollowsTheFictionalOrg(t *testing.T) {
 
 	repos := map[string][]string{
 		// Line 2: line 1 is a comment. A name key is an alias, the node ID the key.
-		"github:repo/acme/payments-api": {"approves_changes to github:team/acme/payments .github/CODEOWNERS:2 *"},
+		"github:repo/acme/payments-api": {"com.github:approves_changes to github:team/acme/payments .github/CODEOWNERS:2 *"},
 		"github:repo/acme/web": {
-			"approves_changes to github:team/acme/platform CODEOWNERS:1 *",
-			"approves_changes to github:user/jdoe CODEOWNERS:2 /docs/",
+			"com.github:approves_changes to github:team/acme/platform CODEOWNERS:1 *",
+			"com.github:approves_changes to github:user/jdoe CODEOWNERS:2 /docs/",
 		},
 		// The stale root file is ignored: .github/ wins.
-		"github:repo/acme/ops-scripts": {"approves_changes to github:team/acme/legacy-ops .github/CODEOWNERS:1 *"},
+		"github:repo/acme/ops-scripts": {"com.github:approves_changes to github:team/acme/legacy-ops .github/CODEOWNERS:1 *"},
 		"github:repo/acme/handbook": {
-			"approves_changes to github:team/acme/platform docs/CODEOWNERS:1 /guides/",
-			"approves_changes to github:team/acme/sre docs/CODEOWNERS:2 /runbooks/",
+			"com.github:approves_changes to github:team/acme/platform docs/CODEOWNERS:1 /guides/",
+			"com.github:approves_changes to github:team/acme/sre docs/CODEOWNERS:2 /runbooks/",
 		},
 		"github:repo/acme/sandbox": nil,
 	}
@@ -307,22 +307,22 @@ func TestSyncFirstFollowsTheFictionalOrg(t *testing.T) {
 		if got := links(d); !slices.Equal(got, want) {
 			t.Errorf("%s: got %q, want %q", alias, got, want)
 		}
-		if s := d.GetSnapshots(); len(s) != 1 || s[0].GetDirection() != modelv1alpha1.Direction_DIRECTION_OUT || !slices.Equal(s[0].GetPredicates(), []string{"approves_changes"}) {
+		if s := d.GetSnapshots(); len(s) != 1 || s[0].GetDirection() != modelv1alpha1.Direction_DIRECTION_OUT || !slices.Equal(s[0].GetPredicates(), []string{relApprovesChanges}) {
 			t.Errorf("%s: snapshots = %v, want the approves_changes scope even with no CODEOWNERS", alias, s)
 		}
 	}
 	sandbox := get(t, obs, "github:repo/acme/sandbox").GetEntity().GetAttributes()
-	if !isNull(sandbox["codeowners_rules"]) || !isNull(sandbox["description"]) || !isNull(sandbox["language"]) ||
-		sandbox["default_branch"].GetStringValue() != "trunk" || !isEmptyList(sandbox["topics"]) {
+	if !isNull(sandbox[term("codeowners_rules")]) || !isNull(sandbox[term("description")]) || !isNull(sandbox[term("language")]) ||
+		sandbox[term("default_branch")].GetStringValue() != "trunk" || !isEmptyList(sandbox[term("topics")]) {
 		t.Errorf("sandbox attributes = %v: want codeowners_rules, description and language null, topics [] and branch trunk", sandbox)
 	}
-	if n := get(t, obs, "github:repo/acme/web").GetEntity().GetAttributes()["codeowners_rules"].GetNumberValue(); n != 2 {
+	if n := get(t, obs, "github:repo/acme/web").GetEntity().GetAttributes()[term("codeowners_rules")].GetNumberValue(); n != 2 {
 		t.Errorf("web codeowners_rules = %v, want 2", n)
 	}
 	nodeOf := func(alias string) string { return get(t, obs, alias).GetEntity().GetKey() }
 	engineering := links(get(t, obs, "github:team/acme/engineering"))
 	for _, child := range []string{"payments", "platform", "sre"} {
-		if want := "member_of from " + nodeOf("github:team/acme/"+child); !slices.Contains(engineering, want) {
+		if want := "com.github:member_of from " + nodeOf("github:team/acme/"+child); !slices.Contains(engineering, want) {
 			t.Errorf("engineering: %q missing from %q", want, engineering)
 		}
 	}
@@ -330,7 +330,7 @@ func TestSyncFirstFollowsTheFictionalOrg(t *testing.T) {
 		t.Errorf("engineering lists %q: want its three child teams and no people (jdoe is in payments only)", engineering)
 	}
 	payments := links(get(t, obs, "github:team/acme/payments"))
-	want := []string{"member_of from " + nodeOf("github:user/jdoe") + " :0 ", "member_of from " + nodeOf("github:user/rpatel") + " :0 "}
+	want := []string{"com.github:member_of from " + nodeOf("github:user/jdoe") + " :0 ", "com.github:member_of from " + nodeOf("github:user/rpatel") + " :0 "}
 	if !slices.Equal(payments, want) {
 		t.Errorf("payments members = %q, want %q", payments, want)
 	}
@@ -341,12 +341,12 @@ func TestSyncFirstFollowsTheFictionalOrg(t *testing.T) {
 	if roles[nodeOf("github:user/jdoe")] != "maintainer" || roles[nodeOf("github:user/rpatel")] != "member" {
 		t.Errorf("payments member roles = %v, want jdoe maintainer and rpatel member", roles)
 	}
-	if m := get(t, obs, "github:user/meichen").GetEntity().GetAttributes(); m["login"].GetStringValue() != "meichen" || m["name"].GetStringValue() != "Mei Chen" ||
-		!slices.Equal(listOf(m["verified_email"]), []string{"mchen@acme.example"}) {
+	if m := get(t, obs, "github:user/meichen").GetEntity().GetAttributes(); m[term("login")].GetStringValue() != "meichen" || m[term("name")].GetStringValue() != "Mei Chen" ||
+		!slices.Equal(listOf(m[term("verified_email")]), []string{"mchen@acme.example"}) {
 		t.Errorf("meichen = %v", m)
 	}
-	if m := get(t, obs, "github:user/sokafor-ext").GetEntity().GetAttributes(); !isEmptyList(m["verified_email"]) {
-		t.Errorf("sokafor-ext verified_email = %v, want []", m["verified_email"])
+	if m := get(t, obs, "github:user/sokafor-ext").GetEntity().GetAttributes(); !isEmptyList(m[term("verified_email")]) {
+		t.Errorf("sokafor-ext verified_email = %v, want []", m[term("verified_email")])
 	}
 	for _, o := range obs {
 		if strings.Contains(o.GetData().GetEntity().GetKey(), "lfischer") || slices.Contains(o.GetData().GetEntity().GetAliases(), "github:user/lfischer") {

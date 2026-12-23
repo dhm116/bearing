@@ -177,15 +177,6 @@ func TestRegistryHierarchy(t *testing.T) {
 	if got, want := reg.Descendants("io.k8s:Service"), []Kind{"com.acme:Api", "io.k8s:Service"}; !slices.Equal(got, want) {
 		t.Errorf("Descendants(io.k8s:Service) got %v, want %v", got, want)
 	}
-	if !reg.OneLine("com.acme:Api", KindComponent) || !reg.OneLine(KindComponent, "com.acme:Api") || reg.OneLine("io.k8s:Service", "io.systemd:Unit") {
-		t.Error("OneLine must hold along a line of descent and fail across branches")
-	}
-	if got := reg.Deeper(KindComponent, "io.k8s:Service"); got != "io.k8s:Service" {
-		t.Errorf("Deeper got %s, want io.k8s:Service", got)
-	}
-	if got := reg.Deeper("", KindTeam); got != KindTeam {
-		t.Errorf("Deeper with an empty kind got %q, want Team", got)
-	}
 }
 
 func TestRegistryInDomainAndRangeAcceptDescendants(t *testing.T) {

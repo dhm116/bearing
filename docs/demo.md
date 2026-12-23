@@ -69,17 +69,21 @@ bin/bearing owner github:repo/acme/payments-api --server-ca demo-ca.pem
 ```
 
 ```
-owners of payments-api [Repository …] github:repo/acme/payments-api
+owners of payments-api [com.github:Repository …] github:repo/acme/payments-api
 as of now
 
-github-acme says payments-api (Repository) approves_changes payments.
-  approves_changes payments […] github:team/acme/payments (file .github/CODEOWNERS, line 2, pattern *): asserted 100% valid from …
+github-acme says payments-api (com.github:Repository) com.github:approves_changes payments.
+  com.github:approves_changes payments […] github:team/acme/payments (file .github/CODEOWNERS, line 2, pattern *): asserted 100% valid from …
     github-acme: observed …
       evidence https://github.com/acme/payments-api/blob/main/.github/CODEOWNERS
 ```
 
 The answer is a claim: a fact from CODEOWNERS, with the file, the line and
-the observation it came from. It names GitHub's own record of the team,
+the observation it came from. It reads GitHub's own terms
+(`com.github:Repository`, `com.github:approves_changes`): adapters never
+speak for the core. The demo's settings map them onto the core's
+(`com.github:approves_changes` is an `exact_match` of `approves_changes`),
+which is how the question about owners finds it. It names GitHub's own record of the team,
 `github:team/acme/payments`, whatever another source calls it. The directory
 knows the team as a group, joined to GitHub's by a rule in the settings. When
 two sources name owners that may be the same team, the answer gives each
@@ -119,7 +123,7 @@ bin/bearing runtimes --language go --below 1.22 --server-ca demo-ca.pem
 go below 1.22
 
 below
-  payments-api [Repository …] github:repo/acme/payments-api: 1.21 (go.mod)
+  payments-api [com.github:Repository …] github:repo/acme/payments-api: 1.21 (go.mod)
 
 1 at or above
 ```
@@ -200,11 +204,11 @@ bin/bearing owner github:repo/acme/payments-api --server-ca demo-ca.pem
 ```
 
 ```
-owners of payments [Repository …] github:repo/acme/payments
+owners of payments [com.github:Repository …] github:repo/acme/payments
 as of now
 
-github-acme says payments (Repository) approves_changes platform.
-  approves_changes platform […] github:team/acme/platform (file .github/CODEOWNERS, line 2, pattern *): asserted 100% valid from …
+github-acme says payments (com.github:Repository) com.github:approves_changes platform.
+  com.github:approves_changes platform […] github:team/acme/platform (file .github/CODEOWNERS, line 2, pattern *): asserted 100% valid from …
     github-acme: observed …
       evidence https://github.com/acme/payments/blob/main/.github/CODEOWNERS
 ```
@@ -223,13 +227,13 @@ bin/bearing changes --since 10m github:repo/acme/payments-api --server-ca demo-c
 changes of github:repo/acme/payments-api from … to …
 
 … closed
-  payments [Repository …] approves_changes payments […] github:team/acme/payments (file .github/CODEOWNERS, line 2, pattern *): … until …
+  payments [com.github:Repository …] com.github:approves_changes payments […] github:team/acme/payments (file .github/CODEOWNERS, line 2, pattern *): … until …
 … opened
-  payments [Repository …] approves_changes platform […] github:team/acme/platform (file .github/CODEOWNERS, line 2, pattern *): …
+  payments [com.github:Repository …] com.github:approves_changes platform […] github:team/acme/platform (file .github/CODEOWNERS, line 2, pattern *): …
 … closed
-  payments [Repository …] url "https://github.com/acme/payments-api": …
+  payments [com.github:Repository …] com.github:url "https://github.com/acme/payments-api": …
 … opened
-  payments [Repository …] url "https://github.com/acme/payments": …
+  payments [com.github:Repository …] com.github:url "https://github.com/acme/payments": …
 ```
 
 The ownership change is one fact closed and one opened, each with the
@@ -253,8 +257,8 @@ bin/bearing links --proposed --server-ca demo-ca.pem
 1 proposed identity links, strongest first
 
   01a1…  same_as proposed by linked_ids  strength 50%, certainty 50%
-    a: Tom Becker [Person …] authentik:user/6c7d8e9f-… (directory)
-    b: tbecker [Person …] github:user/tbecker
+    a: Tom Becker [io.goauthentik:User …] authentik:user/6c7d8e9f-… (directory)
+    b: tbecker [com.github:User …] github:user/tbecker
 ```
 
 The directory records Tom Becker's GitHub login, but the GitHub user
@@ -378,6 +382,12 @@ under its full name, `com.acme:Workload`, and each one's row records the
 repository, commit, checksum and which check passed. A namespace ending in
 `core` is the core module's alone.
 
+A kind can also say `identity: true`: two records of different kinds under
+it can then be one thing. Leave it out for a kind that only groups others,
+such as `Workload` above, and records of two kinds under it (a Deployment and
+a StatefulSet) are never joined. It is fixed once the server has stored the
+kind; to change it, use a new name.
+
 Three more settings go beside it, under `vocabulary`:
 
 ```json
@@ -488,7 +498,7 @@ To change an entry, raise its `version`: the new version replaces the old
 from that start on, and the old one stays on record with the time it ended.
 Editing an entry without raising its version, or lowering a version, stops
 the start and names the entry. An `id` names one entry across mappings and
-rules. Removing an entry records nothing yet; ending it comes with stream M.
+rules. Removing an entry ends it at the next start.
 
 Rules run as each observation arrives, inside the same write. What a
 `key` template can read:
@@ -523,4 +533,17 @@ closes, as one the adapter stopped sending would. An answer names the rule
 behind each fact: `catalog-acme says pay (Component) owned_by payments
 (Team), by rule team-label@1.`
 
-Answers don't read mappings yet.
+Answers read the mappings in force when they are asked.
+
+### The demo's mappings
+
+GitHub and authentik publish their own terms in `Describe`, in their own
+namespaces (`com.github`, `io.goauthentik`), and suggest how they map onto
+the core's. `demo/settings.json` asserts those mappings so the five questions
+answer from the first start: each adapter kind is `broader` than a core kind
+(`com.github:User` and `io.goauthentik:User` are both a `Person`), and each
+predicate with a core counterpart is an `exact_match` of it. Two adapters'
+kinds under one core kind can join, because core kinds carry identity, so
+GitHub's user and authentik's user can be one person. The suggestions wait in
+`bearing vocab review`; accepting one the settings already assert is
+refused as a second mapping of the same term, so leave them, or reject them.

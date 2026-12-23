@@ -56,7 +56,7 @@ func TestSyncEmitsRuntimeClaims(t *testing.T) {
 	got := map[string][]string{}
 	for _, o := range obs {
 		e := o.GetData().GetEntity()
-		if rt, ok := e.GetAttributes()["runtime"]; ok {
+		if rt, ok := e.GetAttributes()[term("runtime")]; ok {
 			got[e.GetAliases()[0]] = nil
 			for _, v := range rt.GetListValue().GetValues() {
 				f := v.GetStructValue().GetFields()

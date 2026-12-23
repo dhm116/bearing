@@ -66,3 +66,28 @@ func TestCandidatesSkipKindlessRecords(t *testing.T) {
 		t.Fatalf("got %v, want no pairs of kindless records", got)
 	}
 }
+
+// A pair is worth scoring only when their clusters may join: a proposal a
+// person could not accept is noise.
+func TestCandidatesPairSiblingsOnlyWhereTheirClustersMayJoin(t *testing.T) {
+	reg, err := model.Core().Extend([]model.KindDef{
+		{Name: "com.example:User", Parent: model.KindPerson},
+		{Name: "org.example:Account", Parent: model.KindPerson},
+		{Name: "com.acme:Workload", Parent: model.KindComponent},
+		{Name: "io.k8s:Deployment", Parent: "com.acme:Workload"},
+		{Name: "io.k8s:StatefulSet", Parent: "com.acme:Workload"},
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	catalog := rec("catalog", "checkout", model.KindComponent)
+	catalog.Cluster = "deploy"
+	recs := []graph.Record{
+		rec("gh", "jane", "com.example:User"), rec("ak", "jane", "org.example:Account"),
+		rec("deploy", "web", "io.k8s:Deployment"), catalog, rec("stateful", "checkout", "io.k8s:StatefulSet"),
+	}
+	got := Candidates(reg, recs, nil, nil)
+	if len(got) != 1 || got[0].A.ID != "ak" || got[0].B.ID != "gh" {
+		t.Fatalf("got %v, want only the two users: the catalog record's cluster holds a Deployment", got)
+	}
+}

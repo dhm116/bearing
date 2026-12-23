@@ -193,6 +193,32 @@ func TestRelationsFollowTheFirstRuleThatApplies(t *testing.T) {
 	}
 }
 
+// The two linked records may join, but one's cluster already holds a kind the
+// other must stay apart from, so the reason is kinds, not a distinct_from.
+func TestNotJoinedNamesKindsWhenOnlyTheClusterForbidsIt(t *testing.T) {
+	t.Parallel()
+	w := newRecordWorld(t)
+	reg, err := model.Core().Extend([]model.KindDef{
+		{Name: "com.acme:Group", Parent: model.KindTeam}, // no identity: its kinds stay apart
+		{Name: "com.acme:Squad", Parent: "com.acme:Group"}, {Name: "com.acme:Guild", Parent: "com.acme:Group"},
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.s.SetRegistry(reg)
+	w.ingest("a", ob("a1", 1, "com.acme:Squad", "a:squad/1"), ob("a2", 1, "Team", "a:team/1"), ob("a3", 1, "com.acme:Guild", "a:guild/1"),
+		ob("a4", 1, "Repository", "a:repo/x", rel("owned_by", "a:team/1", false), rel("owned_by", "a:guild/1", false)))
+	w.link("a:team/1", "a:squad/1", graph.SameAs, graph.Asserted, 2, nil)
+	w.link("a:team/1", "a:guild/1", graph.SameAs, graph.Asserted, 3, nil)
+	o, err := w.q.Owners(t.Context(), "a:repo/x", time.Time{}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(o.Relations) != 1 || o.Relations[0].Kind != query.RelationAssertedNotJoined || o.Relations[0].Reason != query.ReasonKinds {
+		t.Fatalf("got relations %+v, want one asserted_not_joined for kinds_differ", o.Relations)
+	}
+}
+
 // TestSameAsHopListsOnlyTheLinksTheStoreApplied asserts b same_as c, which a
 // distinct_from between a and c refuses: a's hop to b names only the link
 // that joined them, and c stays a cluster of its own.

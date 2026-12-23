@@ -48,11 +48,11 @@ func TestSyncObservedAtIsWhenTheRequestWasSent(t *testing.T) {
 	for _, o := range obs {
 		at := o.GetTime().AsTime().Sub(fakes.Start)
 		switch o.GetData().GetEntity().GetKind() {
-		case string(model.KindRepository):
+		case kindRepository:
 			repos = append(repos, at)
-		case string(model.KindTeam):
+		case kindTeam:
 			teamAt = append(teamAt, at)
-		case string(model.KindPerson):
+		case kindUser:
 			personAt = append(personAt, at)
 		}
 	}
@@ -174,10 +174,24 @@ func TestSyncRejectsBadParams(t *testing.T) {
 	}
 }
 
+// registry is the core with the adapter's module, as boot builds it.
+func registry(t *testing.T) *model.Registry {
+	t.Helper()
+	m, err := adapter.ModuleOf("github", Module())
+	if err != nil {
+		t.Fatal(err)
+	}
+	reg, err := model.Core().WithModule(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return reg
+}
+
 func TestSyncAllAcceptsEverySyncObservation(t *testing.T) {
 	r := newRig(t)
 	var n int
-	sum, err := adapter.SyncAll(context.Background(), model.Core(), r.a, r.cfg, 50, func(*eventv1alpha1.Observation) error { n++; return nil })
+	sum, err := adapter.SyncAll(context.Background(), registry(t), r.a, r.cfg, 50, func(*eventv1alpha1.Observation) error { n++; return nil })
 	if err != nil || n == 0 || sum.RejectedObservations+sum.RejectedClaims != 0 {
 		t.Fatalf("SyncAll: %d observations, %+v, %v: want a clean sync", n, sum, err)
 	}
@@ -204,7 +218,7 @@ func TestSyncDoesNotEndApprovalsOfAnUnreadableCodeowners(t *testing.T) {
 				t.Fatalf("got %v, %v", res.Observations, err)
 			}
 			d := res.Observations[0].GetData()
-			if len(d.GetSnapshots()) != 0 || len(d.GetRelations()) != 0 || d.GetEntity().GetAttributes()["codeowners_rules"] != nil {
+			if len(d.GetSnapshots()) != 0 || len(d.GetRelations()) != 0 || d.GetEntity().GetAttributes()[term("codeowners_rules")] != nil {
 				t.Fatalf("got snapshots %v, relations %v, attributes %v: want no scope, no claims and codeowners_rules unread",
 					d.GetSnapshots(), d.GetRelations(), d.GetEntity().GetAttributes())
 			}
@@ -227,7 +241,7 @@ func TestSyncPassesOverADirectoryNamedCodeowners(t *testing.T) {
 		t.Fatalf("got %v, %v", res.Observations, err)
 	}
 	d := res.Observations[0].GetData()
-	if got, want := links(d), []string{"approves_changes to github:team/acme/a CODEOWNERS:1 *"}; !slices.Equal(got, want) || len(d.GetSnapshots()) != 1 {
+	if got, want := links(d), []string{"com.github:approves_changes to github:team/acme/a CODEOWNERS:1 *"}; !slices.Equal(got, want) || len(d.GetSnapshots()) != 1 {
 		t.Fatalf("got %q with %d scopes, want %q with one", got, len(d.GetSnapshots()), want)
 	}
 }

@@ -14,7 +14,6 @@ import (
 
 	"bearing.example/internal/fakes"
 	"bearing.example/pkg/adapter"
-	"bearing.example/pkg/model"
 )
 
 // TestStoryWebhooksMatchSync plays the fictional org's story. After each
@@ -70,10 +69,10 @@ func TestStoryWebhooksMatchSync(t *testing.T) {
 		t.Errorf("deleted keys = %v, want only legacy-ops %s", deletedKeys, legacyOps)
 	}
 	payments := get(t, final, "github:repo/acme/payments")
-	if got := links(payments); len(got) != 1 || !strings.HasPrefix(got[0], "approves_changes to github:team/acme/platform .github/CODEOWNERS:2") {
+	if got := links(payments); len(got) != 1 || !strings.HasPrefix(got[0], "com.github:approves_changes to github:team/acme/platform .github/CODEOWNERS:2") {
 		t.Errorf("payments after the story: %q, want only platform approving", got)
 	}
-	if reliability := get(t, final, "github:team/acme/reliability").GetEntity(); reliability.GetAttributes()["name"].GetStringValue() != "Reliability" {
+	if reliability := get(t, final, "github:team/acme/reliability").GetEntity(); reliability.GetAttributes()[term("name")].GetStringValue() != "Reliability" {
 		t.Errorf("renamed team = %v", reliability)
 	}
 }
@@ -115,7 +114,7 @@ func TestHandleIgnoresDeliveriesThatChangeNothingItReads(t *testing.T) {
 
 	r := newRig(t)
 	res, err := r.handle("push", []byte(push("refs/heads/main", "docs/CODEOWNERS")))
-	if err != nil || len(res.Observations) != 1 || res.Observations[0].GetData().GetEntity().GetKind() != string(model.KindRepository) {
+	if err != nil || len(res.Observations) != 1 || res.Observations[0].GetData().GetEntity().GetKind() != kindRepository {
 		t.Fatalf("push of a CODEOWNERS file: got %v, %v; want one repository observation", res.Observations, err)
 	}
 }

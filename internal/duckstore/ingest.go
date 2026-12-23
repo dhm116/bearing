@@ -168,7 +168,14 @@ func (g *ingest) observation(ctx context.Context, o *eventv1alpha1.Observation) 
 		}
 	}
 	for name, v := range e.GetAttributes() {
-		if name == "name" {
+		if g.isName(name) {
+			// The record's name, not a fact. A mapped one may have been stored as
+			// a fact before its exact_match was in force: end it.
+			if name != "name" {
+				if err := g.closeWhere(ctx, `subject_id = ? AND predicate = ? AND source = ?`, g.entity, name, g.source); err != nil {
+					return fmt.Errorf("attribute %s: %w", name, err)
+				}
+			}
 			continue
 		}
 		if err := g.attribute(ctx, name, v, nil, nil, 1, false); err != nil {
@@ -216,6 +223,12 @@ func nullIfEmpty(s string) any {
 	return s
 }
 
+// isName reports whether attr names its record: the core's name, or an
+// adapter's attribute an exact_match in force maps onto it (ADR 13).
+func (g *ingest) isName(attr string) bool {
+	return slices.Contains(g.s.registry().Matching("name"), attr)
+}
+
 // resolve finds or creates the record the observation is about and binds its
 // keys. Keys and aliases already bound to other records are not moved: each
 // such record gets a same_as link (shared_key) to this one, asserted when the
@@ -261,9 +274,12 @@ func (g *ingest) resolve(ctx context.Context, e *modelv1alpha1.Entity) (string, 
 
 	name := tail(e.GetKey())
 	nameGiven := false
-	if v, ok := e.GetAttributes()["name"]; ok {
-		if s, ok := v.GetKind().(*structpb.Value_StringValue); ok {
+	// The core's name first, then the mapped ones in order, so a record that
+	// gives several is always named the same.
+	for _, attr := range append([]string{"name"}, g.s.registry().Matching("name")...) {
+		if s, ok := e.GetAttributes()[attr].GetKind().(*structpb.Value_StringValue); ok {
 			name, nameGiven = s.StringValue, true
+			break
 		}
 	}
 

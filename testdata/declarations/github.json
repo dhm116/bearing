@@ -8,50 +8,49 @@
   },
   "kinds": [
     {
-      "kind": "Repository",
+      "kind": "com.github:Repository",
       "keys": [
         { "key_type": "repo_node", "class": "KEY_CLASS_ID" },
         { "key_type": "repo", "class": "KEY_CLASS_NAME", "per_subject": "PER_SUBJECT_ONE", "redirects": true, "case": "KEY_CASE_INSENSITIVE" }
       ],
       "fields": [
-        { "predicate": "approves_changes", "authority": { "authoritative": true } },
-        { "predicate": "default_branch", "authority": { "authoritative": true } },
-        { "predicate": "name" },
-        { "predicate": "full_name" },
-        { "predicate": "url" },
-        { "predicate": "language" },
-        { "predicate": "topics" },
-        { "predicate": "archived" },
-        { "predicate": "description" },
-        { "predicate": "codeowners_rules", "type": "VALUE_TYPE_FLOAT", "cardinality": "CARDINALITY_ONE" },
-        { "predicate": "runtime", "type": "VALUE_TYPE_JSON", "cardinality": "CARDINALITY_MANY" }
+        { "predicate": "com.github:approves_changes", "authority": { "authoritative": true } },
+        { "predicate": "com.github:default_branch", "authority": { "authoritative": true } },
+        { "predicate": "com.github:name" },
+        { "predicate": "com.github:full_name" },
+        { "predicate": "com.github:url" },
+        { "predicate": "com.github:language" },
+        { "predicate": "com.github:topics" },
+        { "predicate": "com.github:archived" },
+        { "predicate": "com.github:description" },
+        { "predicate": "com.github:codeowners_rules", "type": "VALUE_TYPE_FLOAT", "cardinality": "CARDINALITY_ONE" },
+        { "predicate": "com.github:runtime", "type": "VALUE_TYPE_JSON", "cardinality": "CARDINALITY_MANY" }
       ]
     },
     {
-      "kind": "Team",
+      "kind": "com.github:Team",
       "keys": [
         { "key_type": "team_node", "class": "KEY_CLASS_ID" },
         { "key_type": "team", "class": "KEY_CLASS_NAME", "per_subject": "PER_SUBJECT_ONE", "case": "KEY_CASE_INSENSITIVE" }
       ],
       "fields": [
-        { "predicate": "name", "match": "MATCH_METHOD_NAME" },
-        { "predicate": "slug" },
-        { "predicate": "description" },
-        { "predicate": "member_of", "direction": "DIRECTION_IN", "match": "MATCH_METHOD_MEMBERS", "authority": { "authoritative": true } }
+        { "predicate": "com.github:name", "match": "MATCH_METHOD_NAME" },
+        { "predicate": "com.github:slug" },
+        { "predicate": "com.github:description" },
+        { "predicate": "com.github:member_of", "direction": "DIRECTION_IN", "match": "MATCH_METHOD_MEMBERS", "authority": { "authoritative": true } }
       ]
     },
     {
-      "kind": "Person",
+      "kind": "com.github:User",
       "keys": [
         { "key_type": "user_node", "class": "KEY_CLASS_ID" },
         { "key_type": "user", "class": "KEY_CLASS_NAME", "per_subject": "PER_SUBJECT_ONE", "case": "KEY_CASE_INSENSITIVE" }
       ],
       "fields": [
-        { "predicate": "name", "match": "MATCH_METHOD_NAME" },
-        { "predicate": "verified_email", "match": "MATCH_METHOD_EMAIL" },
-        { "predicate": "commit_email", "match": "MATCH_METHOD_EMAIL" },
-        { "predicate": "login" },
-        { "predicate": "member_of" }
+        { "predicate": "com.github:name", "match": "MATCH_METHOD_NAME" },
+        { "predicate": "com.github:verified_email", "match": "MATCH_METHOD_EMAIL" },
+        { "predicate": "com.github:login" },
+        { "predicate": "com.github:member_of" }
       ],
       "links": [
         { "issuer_type": "saml", "key_type": "name_id", "authority": { "authoritative": true } }
