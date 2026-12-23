@@ -44,7 +44,7 @@ const (
 
 // Why an asserted same_as did not join its records.
 const (
-	// ReasonKinds means the records' kinds are on different lines of descent.
+	// ReasonKinds means the clusters hold kinds that may not join (ADR 15).
 	ReasonKinds = "kinds_differ"
 	// ReasonDistinct means an asserted distinct_from keeps the clusters apart.
 	ReasonDistinct = "distinct_from"
@@ -412,6 +412,10 @@ func (q *Querier) relations(ev graph.Evidence, recs map[graph.EntityID]graph.Rec
 	out := make([]Relation, 0, len(ev.Relations))
 	sc := q.scorer(at)
 	record := func(id graph.EntityID) LinkRecord { return linkRecord(recs, id) }
+	kinds := map[graph.EntityID][]model.Kind{} // by cluster: ev holds every record of the related ones
+	for _, r := range recs {
+		kinds[r.Cluster] = append(kinds[r.Cluster], r.Kind)
+	}
 	for _, r := range ev.Relations {
 		rel := Relation{Clusters: [2]string{string(r.A), string(r.B)}, Links: make([]Link, 0, len(r.Links))}
 		deciding := 0
@@ -428,11 +432,8 @@ func (q *Querier) relations(ev graph.Evidence, recs map[graph.EntityID]graph.Rec
 			rel.Kind = RelationDistinct
 		case graph.RelationAssertedNotJoined:
 			rel.Kind, rel.Reason = RelationAssertedNotJoined, ReasonDistinct
-			for _, l := range r.Links[:deciding] {
-				ka, kb := recs[l.A].Kind, recs[l.B].Kind
-				if ka != "" && kb != "" && !q.vocabulary().OneLine(ka, kb) {
-					rel.Reason = ReasonKinds
-				}
+			if !q.vocabulary().Joinable(kinds[r.A], kinds[r.B]) {
+				rel.Reason = ReasonKinds
 			}
 		case graph.RelationProposed:
 			rel.Kind = RelationLikelySame

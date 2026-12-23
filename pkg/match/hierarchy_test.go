@@ -11,8 +11,9 @@ import (
 func hierarchy(t *testing.T) *model.Registry {
 	t.Helper()
 	reg, err := model.Core().Extend([]model.KindDef{
-		{Name: "io.k8s:Service", Parent: model.KindComponent},
-		{Name: "io.systemd:Unit", Parent: model.KindComponent},
+		{Name: "com.acme:Workload", Parent: model.KindComponent}, // no identity: its kinds stay apart
+		{Name: "io.k8s:Service", Parent: "com.acme:Workload"},
+		{Name: "io.systemd:Unit", Parent: "com.acme:Workload"},
 		{Name: "com.acme:Api", Parent: "io.k8s:Service"},
 	}, nil)
 	if err != nil {
@@ -21,7 +22,7 @@ func hierarchy(t *testing.T) *model.Registry {
 	return reg
 }
 
-func TestCandidatesPairRecordsAlongOneLineOfDescent(t *testing.T) {
+func TestCandidatesPairRecordsOfKindsThatMayJoin(t *testing.T) {
 	t.Parallel()
 	recs := []graph.Record{
 		rec("a-comp", "checkout", model.KindComponent),

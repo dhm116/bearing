@@ -62,6 +62,9 @@ type Term struct {
 	// a core module's or an adapter's, the name as an operator writes it for
 	// an operator module's, which boot resolves.
 	Extends string
+	// Identity is a kind's, core and operator modules only: two records
+	// under the kind can be one thing (ADR 15).
+	Identity bool
 }
 
 // Core is the core module, as released with this build of Bearing, with

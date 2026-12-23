@@ -12,7 +12,7 @@
           ],
           "name": "platform"
         },
-        "predicate": "approves_changes",
+        "predicate": "com.github:approves_changes",
         "qualifiers": {
           "file": ".github/CODEOWNERS",
           "line": 2,
@@ -43,7 +43,7 @@
             "github:repo/acme/payments-api",
             "github:repo_node/R_kgDOH1a2bw"
           ],
-          "kind": "Repository",
+          "kind": "com.github:Repository",
           "name": "payments"
         },
         "valid_from": "2026-10-02T08:30:00Z"
@@ -66,7 +66,7 @@
               ],
               "name": "payments"
             },
-            "predicate": "approves_changes",
+            "predicate": "com.github:approves_changes",
             "qualifiers": {
               "file": ".github/CODEOWNERS",
               "line": 2,
@@ -97,7 +97,7 @@
                 "github:repo/acme/payments-api",
                 "github:repo_node/R_kgDOH1a2bw"
               ],
-              "kind": "Repository",
+              "kind": "com.github:Repository",
               "name": "payments"
             },
             "valid_from": "2026-09-28T01:30:00Z",
@@ -116,7 +116,7 @@
           ],
           "name": "payments"
         },
-        "predicate": "approves_changes",
+        "predicate": "com.github:approves_changes",
         "qualifiers": {
           "file": ".github/CODEOWNERS",
           "line": 2,
@@ -147,7 +147,7 @@
             "github:repo/acme/payments-api",
             "github:repo_node/R_kgDOH1a2bw"
           ],
-          "kind": "Repository",
+          "kind": "com.github:Repository",
           "name": "payments"
         },
         "valid_from": "2026-09-28T01:30:00Z",
@@ -163,10 +163,10 @@
               "github:repo/acme/payments-api",
               "github:repo_node/R_kgDOH1a2bw"
             ],
-            "kind": "Repository",
+            "kind": "com.github:Repository",
             "name": "payments"
           },
-          "predicate": "approves_changes",
+          "predicate": "com.github:approves_changes",
           "to": {
             "cluster_kind": "Team",
             "key": "github:team/acme/payments",
@@ -185,7 +185,7 @@
           "github:repo/acme/payments-api",
           "github:repo_node/R_kgDOH1a2bw"
         ],
-        "kind": "Repository",
+        "kind": "com.github:Repository",
         "match": "key",
         "name": "payments",
         "score": 1
@@ -201,7 +201,7 @@
         "github:repo/acme/payments-api",
         "github:repo_node/R_kgDOH1a2bw"
       ],
-      "kind": "Repository",
+      "kind": "com.github:Repository",
       "match": "key",
       "name": "payments",
       "score": 1

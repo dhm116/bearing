@@ -30,7 +30,8 @@ type Config struct {
 	HalfLife map[model.Kind]time.Duration
 	// Rules assert links from key patterns.
 	Rules []KeyRule
-	// Registry knows the kind hierarchy; nil means model.Core().
+	// Registry knows the kind hierarchy; nil means model.Core(). Run uses the
+	// graph's own instead when it has a Vocabulary method, as the store does.
 	Registry *model.Registry
 }
 
@@ -127,6 +128,12 @@ func Run(ctx context.Context, g IdentityGraph, cfg Config) (Result, error) {
 	}
 	cfg = cfg.withDefaults()
 	reg := cfg.Registry
+	// A store's vocabulary has today's mappings (ADR 13), which put each
+	// adapter's kinds under the terms they mean.
+	if v, ok := g.(interface{ Vocabulary() *model.Registry }); ok {
+		reg = v.Vocabulary()
+		cfg.Registry = reg // so half-lives follow the kinds' terms too
+	}
 	now := cfg.Now()
 	recs, err := g.Records(ctx, "")
 	if err != nil {
@@ -188,7 +195,7 @@ func Run(ctx context.Context, g IdentityGraph, cfg Config) (Result, error) {
 	}
 	res.Asserted = len(ps)
 
-	ev := gather(facts)
+	ev := gather(reg, facts)
 	cands := Candidates(reg, recs, ev.Members, func(a, b graph.EntityID) bool { return skip(a, b) || seen[pairOf(a, b)] })
 	for _, m := range cfg.Matchers {
 		js, err := m.Match(ctx, cands, ev)
@@ -211,7 +218,7 @@ func Run(ctx context.Context, g IdentityGraph, cfg Config) (Result, error) {
 				prev, at = graph.Deposit{}, laterOf(at, u)
 			}
 			if j.Score < cfg.ProposeAt || at.IsZero() || !at.After(prev.At) ||
-				maps.Equal(f, prev.Features) && at.Sub(prev.At) < cfg.halfLife(reg.Deeper(c.A.Kind, c.B.Kind)) {
+				maps.Equal(f, prev.Features) && at.Sub(prev.At) < cfg.halfLife(reg.ClusterKind([]model.Kind{c.A.Kind, c.B.Kind})) {
 				continue
 			}
 			ps = append(ps, graph.Proposal{
@@ -241,7 +248,7 @@ func Run(ctx context.Context, g IdentityGraph, cfg Config) (Result, error) {
 		kinds[r.ID] = r.Kind
 	}
 	for _, l := range open {
-		s := ScoreOf(l.Deposits, now, cfg.halfLife(reg.Deeper(kinds[l.A], kinds[l.B])))
+		s := ScoreOf(l.Deposits, now, cfg.halfLife(reg.ClusterKind([]model.Kind{kinds[l.A], kinds[l.B]})))
 		switch {
 		case s.Strength < cfg.Floor:
 			if err := g.CloseLink(ctx, l.ID, now); err != nil {

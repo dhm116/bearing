@@ -12,13 +12,12 @@ import (
 	"bearing.example/internal/fakes"
 	"bearing.example/internal/testkit"
 	"bearing.example/pkg/adapter"
-	"bearing.example/pkg/model"
 )
 
 func personKeys(obs []*eventv1alpha1.Observation) []string {
 	var keys []string
 	for _, o := range obs {
-		if e := o.GetData().GetEntity(); e.GetKind() == string(model.KindPerson) {
+		if e := o.GetData().GetEntity(); e.GetKind() == authentik.Namespace+":User" {
 			keys = append(keys, e.GetKey())
 		}
 	}
@@ -58,7 +57,7 @@ func TestSyncLosesNoUserWhenOneIsDeletedBetweenPages(t *testing.T) {
 			t.Errorf("user %d was lost; got %v", pk, keys)
 		}
 	}
-	if want := []string{string(model.KindPerson), string(model.KindTeam)}; res.CompleteSync == nil || !slices.Equal(res.CompleteSync.Kinds, want) {
+	if want := []string{authentik.Namespace + ":User", authentik.Namespace + ":Group"}; res.CompleteSync == nil || !slices.Equal(res.CompleteSync.Kinds, want) {
 		t.Fatalf("got complete_sync %v, want kinds %v", res.CompleteSync, want)
 	}
 }

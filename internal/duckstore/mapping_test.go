@@ -3,11 +3,14 @@ package duckstore
 import (
 	"database/sql"
 	"errors"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
 	"time"
 
+	modelv1alpha1 "bearing.example/gen/go/bearing/model/v1alpha1"
+	"bearing.example/pkg/model"
 	"bearing.example/pkg/store"
 	"bearing.example/pkg/vocab"
 )
@@ -151,5 +154,64 @@ func TestPutMappingsKeepsAVersionBeyondThirtyTwoBits(t *testing.T) {
 	putOK(t, s, 2, broader(big, "Component")) // found again: compared at full width
 	if got, want := mappingRows(t, s, "svc-is-component"), []mappingRow{{big, "1m0s", "-"}}; !reflect.DeepEqual(got, want) {
 		t.Errorf("got %v, want %v", got, want)
+	}
+}
+
+// The core's name wins over a mapped one, and of two mapped ones the first by
+// name, so a record is never named by map order.
+func TestIngestNamesARecordTheSameWhicheverNamesItGives(t *testing.T) {
+	t.Parallel()
+	str := func(n string) model.Predicate {
+		return model.Predicate{Name: n, Domain: []model.Kind{model.KindTeam}, Type: modelv1alpha1.ValueType_VALUE_TYPE_STRING, Cardinality: modelv1alpha1.Cardinality_CARDINALITY_ONE, Conflict: modelv1alpha1.ConflictPolicy_CONFLICT_POLICY_NONE}
+	}
+	reg, err := model.Core().Extend(nil, []model.Predicate{str("com.acme:name"), str("org.acme:label")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := newStore(t, Config{})
+	syncOK(t, s, reg, 1)
+	name := func(id, subject string) vocab.Mapping {
+		return vocab.Mapping{ID: id, Version: 1, Subject: subject, Predicate: vocab.ExactMatch, Object: "name", Author: vocab.SettingsAuthor, Justification: "its name"}
+	}
+	if err := s.PutMappings(t.Context(), []vocab.Mapping{name("a", "com.acme:name"), name("b", "org.acme:label")}, at(1)); err != nil {
+		t.Fatal(err)
+	}
+	for i := range 20 { // map order varies per run of the loop
+		both, mapped := fmt.Sprintf("a:team/%d", i), fmt.Sprintf("b:team/%d", i)
+		ingestOK(t, s, "src",
+			obs(fmt.Sprintf("x%d", i), 0, "Team", both, attrs("org.acme:label", "label", "name", "core", "com.acme:name", "acme")),
+			obs(fmt.Sprintf("y%d", i), 0, "Team", mapped, attrs("org.acme:label", "label", "com.acme:name", "acme")))
+		for key, want := range map[string]string{both: "core", mapped: "acme"} {
+			if e, err := s.Entity(t.Context(), key); err != nil || e.Name != want {
+				t.Fatalf("%s: got name %q, %v, want %q", key, e.Name, err, want)
+			}
+		}
+	}
+}
+
+// Accepting an exact_match onto name turns an adapter's attribute from a fact
+// into the record's name, so the fact stored before it ends.
+func TestIngestEndsAMappedNamesFactOnceItsExactMatchIsInForce(t *testing.T) {
+	t.Parallel()
+	reg, err := model.Core().Extend(nil, []model.Predicate{{
+		Name: "com.acme:name", Domain: []model.Kind{model.KindTeam}, Type: modelv1alpha1.ValueType_VALUE_TYPE_STRING,
+		Cardinality: modelv1alpha1.Cardinality_CARDINALITY_ONE, Conflict: modelv1alpha1.ConflictPolicy_CONFLICT_POLICY_NONE,
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := newStore(t, Config{})
+	syncOK(t, s, reg, 1)
+	open := func() int {
+		return count(t, s, `SELECT count(*) FROM fact WHERE predicate = 'com.acme:name' AND valid_to IS NULL`)
+	}
+	ingestOK(t, s, "src", obs("o1", 1, "Team", "a:team/1", attrs("com.acme:name", "sre")))
+	if open() != 1 {
+		t.Fatalf("got %d open name facts before the mapping, want 1", open())
+	}
+	putOK(t, s, 2, vocab.Mapping{ID: "n", Version: 1, Subject: "com.acme:name", Predicate: vocab.ExactMatch, Object: "name", Author: vocab.SettingsAuthor, Justification: "its name"})
+	ingestOK(t, s, "src", obs("o2", 3, "Team", "a:team/1", attrs("com.acme:name", "Reliability")))
+	if e, err := s.Entity(t.Context(), "a:team/1"); err != nil || e.Name != "Reliability" || open() != 0 {
+		t.Fatalf("got name %q, %v and %d open name facts, want Reliability and none", e.Name, err, open())
 	}
 }

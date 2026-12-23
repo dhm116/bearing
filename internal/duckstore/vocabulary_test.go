@@ -122,11 +122,15 @@ func TestSyncVocabularyRefusesAChangeToAStoredKindOrPredicate(t *testing.T) {
 	narrowDomain.Domain = []model.Kind{"com.acme:Service"}
 	narrowAny := anyRel
 	narrowAny.Range = []model.Kind{"com.acme:Service"}
+	withIdentity := svc
+	withIdentity.Identity = true
 	tests := []struct {
 		name          string
 		first, second *model.Registry
 		subject       string
 	}{
+		{"identity gained", withKinds(t, []model.KindDef{svc}), withKinds(t, []model.KindDef{withIdentity}), "com.acme:Service"},
+		{"identity lost", withKinds(t, []model.KindDef{withIdentity}), withKinds(t, []model.KindDef{svc}), "com.acme:Service"},
 		{"cardinality changed", withKinds(t, []model.KindDef{svc}, attrP), withKinds(t, []model.KindDef{svc}, many), "pager_rota"},
 		{"domain narrowed", withKinds(t, []model.KindDef{svc, unit}, relP), withKinds(t, []model.KindDef{svc, unit}, narrowDomain), "routes_to"},
 		{"any range narrowed", withKinds(t, []model.KindDef{svc}, anyRel), withKinds(t, []model.KindDef{svc}, narrowAny), "routes_to"},

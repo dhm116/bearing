@@ -274,7 +274,7 @@ func (b *limitedBuffer) Write(p []byte) (int, error) {
 }
 
 // operatorFile is the operator module's YAML, the shape of core.yaml with an
-// extends for a kind's parent. Names in domain, range and extends are written
+// extends for a kind's parent and an optional identity. Names in domain, range and extends are written
 // as settings write them: bare or core: for a core kind, full, short or
 // aliased for another, so a kind of the module itself is com.acme:Workload.
 type operatorFile struct {
@@ -292,6 +292,7 @@ type operatorTerm struct {
 	Domain      []string `yaml:"domain"`
 	Range       []string `yaml:"range"`
 	Extends     string   `yaml:"extends"`
+	Identity    bool     `yaml:"identity"`
 }
 
 // ParseOperator decodes and checks an operator module's YAML. Names within
@@ -338,7 +339,7 @@ func (t operatorTerm) term() (Term, error) {
 	if err != nil {
 		return Term{}, fmt.Errorf("is: %w", err)
 	}
-	out := Term{Name: t.Name, Type: modelv1alpha1.TermType(typ), Domain: t.Domain, Range: t.Range, Extends: t.Extends}
+	out := Term{Name: t.Name, Type: modelv1alpha1.TermType(typ), Domain: t.Domain, Range: t.Range, Extends: t.Extends, Identity: t.Identity}
 	if out.Type == modelv1alpha1.TermType_TERM_TYPE_KIND {
 		if !kindName.MatchString(t.Name) {
 			return Term{}, errors.New("a kind is named with a capital letter, then letters and digits")
@@ -353,6 +354,9 @@ func (t operatorTerm) term() (Term, error) {
 	}
 	if t.Extends != "" {
 		return Term{}, errors.New("only a kind extends another")
+	}
+	if t.Identity {
+		return Term{}, errors.New("only a kind carries identity")
 	}
 	if (out.Type == modelv1alpha1.TermType_TERM_TYPE_RELATION) != (t.Type == "") {
 		return Term{}, errors.New("an attribute needs a type, and a relation has none")

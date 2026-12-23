@@ -344,6 +344,7 @@ func TestParseOperatorRefusesWhatCoreWouldShadowOrANonsenseShape(t *testing.T) {
 		"a lower-case kind":          {edit("name: Workload", "name: workload"), "capital"},
 		"an upper-case attribute":    {edit("name: shift", "name: Shift"), "lower-case"},
 		"a kind with a shape":        {edit("is: kind\n    extends", "is: kind\n    cardinality: one\n    extends"), "a kind has no"},
+		"an attribute with identity": {edit("type: string", "type: string\n    identity: true"), "only a kind carries identity"},
 		"an unknown type":            {edit("type: string", "type: text"), "type"},
 		"an unknown field":           {edit("extends:", "parent:"), "field parent"},
 		"two documents":              {acmeModule + "---\nnamespace: x\n", "more than one"},

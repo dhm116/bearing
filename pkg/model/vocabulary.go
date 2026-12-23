@@ -39,6 +39,10 @@ var configuredKind = regexp.MustCompile(`^([^:]+):[A-Z][A-Za-z0-9]*$`)
 type KindDef struct {
 	Name   Kind
 	Parent Kind // empty: no parent
+	// Identity says two records under the kind can be one thing, so kinds
+	// whose lowest common ancestor it is may join (ADR 15). Only core and
+	// operator kinds have it.
+	Identity bool
 	// Retired is when the config dropped the kind; zero means active. Only
 	// WithRetired sets it. A retired kind is still valid and still resolves
 	// its parent, so facts stored under it keep answering.
@@ -78,7 +82,7 @@ func buildCore() *Registry {
 	r := &Registry{kinds: map[Kind]KindDef{}, preds: map[string]Predicate{}}
 	for _, t := range vocab.Core().Terms {
 		if t.Type == modelv1alpha1.TermType_TERM_TYPE_KIND {
-			r.kinds[Kind(t.Name)] = KindDef{Name: Kind(t.Name)}
+			r.kinds[Kind(t.Name)] = KindDef{Name: Kind(t.Name), Identity: t.Identity}
 			continue
 		}
 		r.preds[t.Name] = Predicate{
@@ -293,6 +297,9 @@ func (r *Registry) Kinds() []Kind {
 	return slices.Sorted(maps.Keys(r.self().kinds))
 }
 
+// Identity reports whether k carries identity (KindDef.Identity).
+func (r *Registry) Identity(k Kind) bool { return r.self().kinds[k].Identity }
+
 // Parent returns k's parent, or "" when it has none.
 func (r *Registry) Parent(k Kind) Kind { return r.self().kinds[k].Parent }
 
@@ -328,17 +335,97 @@ func (r *Registry) WithDescendants(kinds []Kind) []Kind {
 	return slices.Compact(out)
 }
 
-// Deeper returns the more specific of two kinds on one line of descent; an
-// empty kind yields the other.
-func (r *Registry) Deeper(a, b Kind) Kind {
-	if a == "" || r.IsA(b, a) {
-		return b
+// Joinable reports whether records of the kinds in a and in b may share a
+// cluster (ADR 15): each kind of one with each kind of the other, since pairs
+// alone would let a third kind bridge two that must stay apart. Two kinds may
+// join when one is an ancestor of the other, or when their lowest common
+// ancestor carries identity. An empty kind joins any.
+func (r *Registry) Joinable(a, b []Kind) bool {
+	r = r.self()
+	for _, x := range a {
+		for _, y := range b {
+			if x == "" || y == "" {
+				continue
+			}
+			if c := r.common(x, y); c != x && c != y && !r.kinds[c].Identity {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// ClusterKind is the kind of a cluster holding kinds, in any order: the
+// deepest when they lie on one line of descent, otherwise their lowest common
+// ancestor. Empty kinds are ignored; it is empty when none is left or they
+// share no ancestor.
+func (r *Registry) ClusterKind(kinds []Kind) Kind {
+	r = r.self()
+	var deepest, shared Kind
+	line := true
+	for _, k := range kinds {
+		switch {
+		case k == "":
+		case deepest == "":
+			deepest, shared = k, k
+		default:
+			shared = r.common(shared, k)
+			if r.IsA(k, deepest) {
+				deepest = k
+			} else if !r.IsA(deepest, k) {
+				line = false
+			}
+		}
+	}
+	if line {
+		return deepest
+	}
+	return shared
+}
+
+// common is the lowest common ancestor of a and b, each its own ancestor, or
+// "" when they share none.
+func (r *Registry) common(a, b Kind) Kind {
+	for ; a != "" && !r.IsA(b, a); a = r.kinds[a].Parent {
 	}
 	return a
 }
 
-// OneLine reports whether a and b lie on one line of descent.
-func (r *Registry) OneLine(a, b Kind) bool { return r.IsA(a, b) || r.IsA(b, a) }
+// WithModule returns a registry with an adapter module's terms added; r is
+// unchanged. Its kinds have no parent, since a kind's place is a broader
+// mapping, and its predicates take the shapes the module gives them; an empty
+// domain or range is any kind.
+func (r *Registry) WithModule(m vocab.Module) (*Registry, error) {
+	var kinds []KindDef
+	var preds []Predicate
+	for _, t := range m.Terms {
+		full := vocab.Full(m.Namespace, t.Name)
+		if t.Type == modelv1alpha1.TermType_TERM_TYPE_KIND {
+			kinds = append(kinds, KindDef{Name: Kind(full)})
+			continue
+		}
+		p := Predicate{
+			Name: full, Relation: t.Type == modelv1alpha1.TermType_TERM_TYPE_RELATION,
+			Type: t.ValueType, Cardinality: t.Cardinality, Conflict: t.Conflict,
+		}
+		if len(t.Domain) > 0 {
+			p.Domain = kindsOf(t.Domain)
+		}
+		if len(t.Range) > 0 {
+			p.Range = kindsOf(t.Range)
+		}
+		preds = append(preds, p)
+	}
+	// Kinds first, so a domain or range may name a kind defined later.
+	out, err := r.Extend(kinds, nil)
+	if err != nil {
+		return nil, fmt.Errorf("module %s: %w", m.Namespace, err)
+	}
+	if out, err = out.Extend(nil, preds); err != nil {
+		return nil, fmt.Errorf("module %s: %w", m.Namespace, err)
+	}
+	return out, nil
+}
 
 // Predicate returns a registered predicate. same_as and distinct_from are not
 // in the registry; unregistered attributes are adapter-declared.

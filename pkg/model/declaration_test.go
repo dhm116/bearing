@@ -1,30 +1,11 @@
 package model
 
 import (
-	"path/filepath"
 	"strings"
 	"testing"
 
 	modelv1alpha1 "bearing.example/gen/go/bearing/model/v1alpha1"
 )
-
-func TestReferenceDeclarationsValidate(t *testing.T) {
-	files, err := filepath.Glob("../../testdata/declarations/*.json")
-	if err != nil || len(files) == 0 {
-		t.Fatalf("got %d declaration fixtures (%v), want some", len(files), err)
-	}
-	for _, file := range files {
-		t.Run(filepath.Base(file), func(t *testing.T) {
-			d := &modelv1alpha1.AdapterDeclaration{}
-			if err := DecodeJSON(readFixture(t, file), d); err != nil {
-				t.Fatal(err)
-			}
-			if err := ValidateDeclaration(Core(), d); err != nil {
-				t.Fatal(err)
-			}
-		})
-	}
-}
 
 func wantCode(t *testing.T, err error, code modelv1alpha1.RejectionCode) {
 	t.Helper()

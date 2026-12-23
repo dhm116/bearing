@@ -68,6 +68,9 @@ func (t Term) check() error {
 		relation  = modelv1alpha1.TermType_TERM_TYPE_RELATION
 		attribute = modelv1alpha1.TermType_TERM_TYPE_ATTRIBUTE
 	)
+	if t.Identity {
+		return errors.New("only the core and operator modules set identity")
+	}
 	switch t.Type {
 	case kind:
 		if !kindName.MatchString(t.Name) {

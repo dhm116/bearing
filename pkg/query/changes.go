@@ -41,7 +41,7 @@ const (
 	// or an asserted distinct_from opened.
 	IdentitySplit = "split"
 	// IdentityNotJoined means an asserted same_as opened but the store did
-	// not apply it (a kind line or a distinct_from).
+	// not apply it (kinds that may not join, or a distinct_from).
 	IdentityNotJoined = "asserted_not_joined"
 )
 

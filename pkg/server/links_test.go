@@ -438,14 +438,15 @@ func TestQueryLinksIsWhatTheAPIAnswers(t *testing.T) {
 	}
 }
 
-// A join along one line of descent is taken; one across branches is refused
-// up front, since applying is asynchronous and the store's refusal would only
+// A join of kinds that may join is taken; one that would put two kept apart in
+// one cluster is refused up front, since applying is asynchronous and the store's refusal would only
 // dead-letter the decision.
-func TestAPIJoinChecksKindsAlongOneLineOfDescent(t *testing.T) {
+func TestAPIJoinRefusesAClusterHoldingAKindKeptApart(t *testing.T) {
 	t.Parallel()
 	w := newAPIWorld(t)
 	reg, err := model.Core().Extend([]model.KindDef{
-		{Name: "io.k8s:Service", Parent: model.KindComponent}, {Name: "io.systemd:Unit", Parent: model.KindComponent},
+		{Name: "com.acme:Workload", Parent: model.KindComponent}, // no identity: its kinds stay apart
+		{Name: "io.k8s:Service", Parent: "com.acme:Workload"}, {Name: "io.systemd:Unit", Parent: "com.acme:Workload"},
 	}, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -473,10 +474,27 @@ func TestAPIJoinChecksKindsAlongOneLineOfDescent(t *testing.T) {
 	if child, err := w.mem.Entity(t.Context(), "catalog:svc/child"); err != nil || child.ID != parent.ID {
 		t.Fatalf("the first join: got child %+v, %v, want one cluster with the parent %s", child, err, parent.ID)
 	}
-	// The parent alone lies on a line with the sibling, but the cluster it
-	// now belongs to holds io.k8s:Service, which does not.
+	// The parent alone may join the sibling, but the cluster it now belongs
+	// to holds io.k8s:Service, which may not.
 	rec := w.decide("admin", `{"decision":"join","a":"catalog:svc/parent","b":"catalog:svc/sibling"}`)
 	if rec.Code != http.StatusBadRequest || decodeError(t, rec).Code != "invalid_request" {
 		t.Errorf("sibling join: got %d %s, want 400", rec.Code, rec.Body.String())
+	}
+	// So is accepting a proposal between them.
+	sibling, err := w.mem.Entity(t.Context(), "catalog:svc/sibling")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.mem.Link(t.Context(), []graph.Proposal{{
+		A: parent.ID, B: sibling.ID, Kind: graph.SameAs, Status: graph.Proposed, Rule: "matcher/test", Deposit: graph.Deposit{At: w.clk.Now(), Weight: 0.9},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	ls, err := w.mem.Links(t.Context(), graph.LinkFilter{Status: graph.Proposed})
+	if err != nil || len(ls) != 1 {
+		t.Fatalf("got %+v, %v, want the one proposal", ls, err)
+	}
+	if rec := w.decide("admin", `{"decision":"accept","link_id":"`+ls[0].ID+`"}`); rec.Code != http.StatusBadRequest {
+		t.Errorf("sibling accept: got %d %s, want 400", rec.Code, rec.Body.String())
 	}
 }

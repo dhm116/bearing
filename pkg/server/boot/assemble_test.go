@@ -131,6 +131,9 @@ func newWorld(t *testing.T, mod func(*Settings)) *world {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The stub publishes no module unless told to, so it declares GitHub's
+	// kinds and fields as core terms, as an adapter with no module emits.
+	decl = []byte(strings.NewReplacer(`"com.github:User"`, `"Person"`, "com.github:", "").Replace(string(decl)))
 	declFile := filepath.Join(dir, "github.json")
 	if err := os.WriteFile(declFile, decl, 0o600); err != nil { //nolint:gosec // G703: a path under the test directory
 		t.Fatal(err)

@@ -24,6 +24,7 @@ CREATE TABLE IF NOT EXISTS term (
     type        VARCHAR NOT NULL,     -- a TermType name
     origin      VARCHAR NOT NULL,     -- 'core' (the core module) or 'configured'
     parent      VARCHAR,              -- kinds only; NULL: no parent. A cache of the latest extends, for a retired kind; the broader mapping rows decide parents
+    identity    BOOLEAN,              -- kinds only: records under it can be one thing (ADR 15); set on insert, never changed
     value_type  VARCHAR,              -- attributes only
     cardinality VARCHAR,              -- predicates only
     conflict    VARCHAR,              -- predicates only
