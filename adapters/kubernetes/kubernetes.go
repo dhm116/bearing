@@ -561,7 +561,7 @@ func (c *client) get(ctx context.Context, path, cont string, limit int) (time.Ti
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.cfg.APIURL+path+"?"+q.Encode(), http.NoBody)
 	if err != nil {
-		return time.Time{}, 0, nil, &adapter.Error{Code: adapter.CodeInvalidParams, Message: "config: api_url: " + err.Error()}
+		return time.Time{}, 0, nil, &adapter.Error{Code: adapter.CodeInvalidParams, Message: "config: api_url: " + telemetry.ErrorWithoutURL(err)}
 	}
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("User-Agent", "bearing-adapter-kubernetes/"+Version)
@@ -571,7 +571,7 @@ func (c *client) get(ctx context.Context, path, cont string, limit int) (time.Ti
 	sent := c.now()
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return sent, 0, nil, &adapter.Error{Code: adapter.CodeUpstream, Message: err.Error()}
+		return sent, 0, nil, &adapter.Error{Code: adapter.CodeUpstream, Message: telemetry.ErrorWithoutURL(err)}
 	}
 	defer func() { _ = resp.Body.Close() }() // only read
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 64<<20))

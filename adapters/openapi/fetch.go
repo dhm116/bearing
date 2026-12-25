@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"bearing.example/pkg/adapter"
+	"bearing.example/pkg/telemetry"
 )
 
 // defaultMaxResponse bounds one response.
@@ -144,7 +145,7 @@ func (f *fetcher) get(ctx context.Context, r *route, u *url.URL) (*response, err
 	}
 	req, err := http.NewRequestWithContext(ctx, r.method, u.String(), body)
 	if err != nil { // unreachable once the method and URL are checked above; kept so a hostile value can never leave req nil
-		return nil, &adapter.Error{Code: adapter.CodeInvalidParams, Message: "request: " + redactErr(err)}
+		return nil, &adapter.Error{Code: adapter.CodeInvalidParams, Message: "request: " + telemetry.ErrorWithoutURL(err)}
 	}
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("User-Agent", "bearing-adapter-openapi/"+Version)
@@ -161,7 +162,7 @@ func (f *fetcher) get(ctx context.Context, r *route, u *url.URL) (*response, err
 		if errors.As(err, &v) {
 			return nil, v
 		}
-		return nil, &adapter.Error{Code: adapter.CodeUpstream, Message: "request: " + redactErr(err)}
+		return nil, &adapter.Error{Code: adapter.CodeUpstream, Message: "request: " + telemetry.ErrorWithoutURL(err)}
 	}
 	defer func() { _ = resp.Body.Close() }() // only read
 	limit := f.maxBody
@@ -170,7 +171,7 @@ func (f *fetcher) get(ctx context.Context, r *route, u *url.URL) (*response, err
 	}
 	b, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
 	if err != nil {
-		return nil, &adapter.Error{Code: adapter.CodeUpstream, Message: "read response: " + redactErr(err)}
+		return nil, &adapter.Error{Code: adapter.CodeUpstream, Message: "read response: " + telemetry.ErrorWithoutURL(err)}
 	}
 	if int64(len(b)) > limit {
 		return nil, &adapter.Error{Code: adapter.CodeUpstream, Message: fmt.Sprintf("response is larger than %d bytes", limit)}
@@ -184,16 +185,6 @@ func (f *fetcher) get(ctx context.Context, r *route, u *url.URL) (*response, err
 		return nil, &adapter.Error{Code: adapter.CodeUpstream, Message: msg}
 	}
 	return &response{body: b, link: resp.Header, sent: sent}, nil
-}
-
-// redactErr is err's text without the URL a *url.Error carries, which holds
-// the query.
-func redactErr(err error) string {
-	var ue *url.Error
-	if errors.As(err, &ue) {
-		return ue.Op + ": " + ue.Err.Error()
-	}
-	return err.Error()
 }
 
 var linkNext = regexp.MustCompile(`<([^>]*)>\s*;[^,]*\brel="?next"?`)

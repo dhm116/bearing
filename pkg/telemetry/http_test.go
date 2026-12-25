@@ -1,6 +1,7 @@
 package telemetry
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -82,6 +83,26 @@ func TestHTTPTransportSpanCarriesNoQueryOrUserinfo(t *testing.T) {
 				if strings.Contains(all, leak) {
 					t.Errorf("span holds %q: %s", leak, all)
 				}
+			}
+		})
+	}
+}
+
+func TestErrorWithoutURLDropsTheQuery(t *testing.T) {
+	t.Parallel()
+	ue := &url.Error{Op: "Get", URL: "https://h/p?continue=secret-token", Err: errors.New("refused")}
+	for name, tc := range map[string]struct {
+		err  error
+		want string
+	}{
+		"url error":         {ue, "Get: refused"},
+		"wrapped url error": {fmt.Errorf("list: %w", ue), "Get: refused"},
+		"other error":       {errors.New("unexpected EOF"), "unexpected EOF"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			if got := ErrorWithoutURL(tc.err); got != tc.want {
+				t.Errorf("got %q, want %q", got, tc.want)
 			}
 		})
 	}

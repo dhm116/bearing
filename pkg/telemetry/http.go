@@ -1,7 +1,9 @@
 package telemetry
 
 import (
+	"errors"
 	"net/http"
+	"net/url"
 
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 	semconv "go.opentelemetry.io/otel/semconv/v1.43.0"
@@ -24,4 +26,14 @@ func (c cleanURL) RoundTrip(r *http.Request) (*http.Response, error) {
 	u.User, u.RawQuery, u.ForceQuery, u.Fragment, u.RawFragment = nil, "", false, "", ""
 	trace.SpanFromContext(r.Context()).SetAttributes(semconv.URLFull(u.String()))
 	return c.base.RoundTrip(r)
+}
+
+// ErrorWithoutURL is err's text without the URL a *url.Error carries, which
+// holds the query. Use it for any error from building or sending a request.
+func ErrorWithoutURL(err error) string {
+	var ue *url.Error
+	if errors.As(err, &ue) {
+		return ue.Op + ": " + ue.Err.Error()
+	}
+	return err.Error()
 }
