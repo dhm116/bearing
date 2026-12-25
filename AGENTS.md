@@ -81,7 +81,9 @@ From the ADRs. Don't break them without a new ADR.
 
 - **Telemetry:** log only through `telemetry.Logger("<pkg path>")`; report
   errors with `telemetry.Fail`; never write telemetry to stdout; outbound
-  HTTP uses `otelhttp`; list new spans and metrics in `docs/telemetry.md`.
+  HTTP uses `telemetry.NewHTTPTransport`, and its errors go through
+  `telemetry.ErrorWithoutQuery`; list new spans and metrics in
+  `docs/telemetry.md`.
 - **Secrets** come from environment variables named in config, never from
   config values, URLs, logs or error text.
 - JSON is `snake_case` (CloudEvents envelope fields excepted); times are RFC

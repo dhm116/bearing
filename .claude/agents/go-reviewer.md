@@ -21,7 +21,7 @@ You review one Bearing pull request's Go code. Read `AGENTS.md` first:
 - **Naming, errors, doc comments, context and DI** per the style guide.
 - **Telemetry.** Logging only through `telemetry.Logger`; errors through
   `telemetry.Fail`; nothing on stdout; new spans and metrics in
-  `docs/telemetry.md`; outbound HTTP via `otelhttp`.
+  `docs/telemetry.md`; outbound HTTP via `telemetry.NewHTTPTransport`.
 - **Concurrency.** Shared state guarded; goroutines exit on cancellation;
   channels closed by the sender.
 - **Test quality.** Dig hardest here:
