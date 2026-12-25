@@ -399,11 +399,11 @@ Each entry:
 
 ## A bad CI cache entry can outlive its revert
 
-- **Found in:** issue 322 (the threat model's CI section)
+- **Found in:** [issue 322](https://github.com/dhm116/bearing/issues/322) (the threat model's CI section)
 - **Area:** CI (`.github/workflows`)
 - **Example:** a merged change, or a compromised dependency or action, runs on `main` and edits a cached file. The change is then reverted.
 - **Impact:** `ci.yml` restores its Go module, build and lint caches by key prefix and saves them again, so the edit can ride into later runs. `bin/tools` and the Pages job's `setup-go` cache match one exact key, so a bad entry is used until that key changes. A pull request cannot plant one: its runs cannot write `main`'s caches.
-- **Proposed fix:** merge the revert, let the runs on `main` finish, then `gh cache delete --all` and run Pages again by hand.
+- **Proposed fix:** merge the revert and merge nothing else until this is done. Let the runs on `main` finish, run `gh cache delete --all`, then run Pages again by hand.
 
 ## Role history is not versioned
 

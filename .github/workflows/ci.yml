@@ -30,10 +30,11 @@ concurrency:
 #
 # static also caches the tool binaries (bin/tools), which take about 40 s to
 # link even with a warm build cache. The key is the hash of the tools module
-# and the Go version, so an exact hit holds binaries built from this very
-# tools/go.sum. make rebuilds a tool whose file is older than tools/go.mod,
-# and the restore leaves them older than the fresh checkout, so a hit is
-# touched to keep make from linking them again. A miss builds as before.
+# and the Go version, so an exact hit was saved for this very tools/go.sum.
+# Nothing checks the binaries themselves; see "CI and supply chain" in
+# docs/security/threat-model.md. make rebuilds a tool whose file is older than
+# tools/go.mod, and the restore leaves them older than the fresh checkout, so a
+# hit is touched to keep make from linking them again. A miss builds as before.
 # Tools only static builds are cached: covergate's key would need its own
 # sources, and it builds in seconds.
 jobs:
@@ -66,7 +67,7 @@ jobs:
           path: bin/tools
           key: tools-${{ runner.os }}-${{ hashFiles('tools/go.sum', 'tools/go.mod', 'go.mod') }}
 
-      # Only an exact hit: the key proves these match tools/go.sum.
+      # Only an exact hit: a fallback would hold another version's tools.
       - if: steps.tools.outputs.cache-hit == 'true'
         run: touch bin/tools/*
 
