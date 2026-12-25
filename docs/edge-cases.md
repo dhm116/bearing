@@ -397,6 +397,14 @@ Each entry:
 - **Impact:** the socket admits it as an administrator and, with `api.link_decisions: socket`, it can join or split records. The server refuses its own descendants by PID (Linux and macOS), but a detached one is no longer a descendant. macOS widens this a little: an ancestor that is still exiting already reads as gone, and the peer's PID is the last process to use its socket, so an adapter can hand a connected socket to a detached process.
 - **Proposed fix:** run local adapters under their own UID (`SysProcAttr.Credential`), so the socket's UID check refuses them outright. A cheaper partial fix is to make the server a child subreaper (`PR_SET_CHILD_SUBREAPER`), so a detached process is re-parented to the server and stays its descendant.
 
+## A bad CI cache entry can outlive its revert
+
+- **Found in:** issue 322 (the threat model's CI section)
+- **Area:** CI (`.github/workflows`)
+- **Example:** a merged change, or a compromised dependency or action, runs on `main` and edits a cached file. The change is then reverted.
+- **Impact:** `ci.yml` restores its Go module, build and lint caches by key prefix and saves them again, so the edit can ride into later runs. `bin/tools` and the Pages job's `setup-go` cache match one exact key, so a bad entry is used until that key changes. A pull request cannot plant one: its runs cannot write `main`'s caches.
+- **Proposed fix:** merge the revert, let the runs on `main` finish, then `gh cache delete --all` and run Pages again by hand.
+
 ## Role history is not versioned
 
 - **Found in:** owner-people review (`internal/duckstore/ingest.go`, `refresh`)
