@@ -72,8 +72,10 @@ keep their own technical wording:
 **A spec document or guide.** Add or edit the Markdown in `docs/spec/`, or
 in `docs/`, `docs/security/` or `docs/brand/` for a guide.
 Nothing to change here, except for a new file directly in `docs/`: add it to
-one collection's `order` and the other's `exclude` (`guides` and
-`contributing`) in [`site.yaml`](site.yaml), or the `-strict` build fails. Link between documents with relative `.md` links as you would
+one collection's `exclude` (`guides` or `contributing`) in
+[`site.yaml`](site.yaml), or the `-strict` build fails, and to the other's
+`order` to place it.
+Link between documents with relative `.md` links as you would
 for GitHub (relative, or from the repository root with a leading `/`); the
 generator rewrites them to site pages, sends links to code and other files
 to GitHub, and checks every anchor. To set the order of
