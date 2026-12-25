@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
+	"bearing.example/pkg/telemetry"
 )
 
 // FetchTimeout bounds one fetch of a spec.
@@ -20,7 +20,7 @@ const FetchTimeout = 30 * time.Second
 // NewHTTPClient returns the client `init` fetches with: traced with otelhttp
 // (ADR 3) and bounded by FetchTimeout.
 func NewHTTPClient() *http.Client {
-	return &http.Client{Timeout: FetchTimeout, Transport: otelhttp.NewTransport(http.DefaultTransport)}
+	return &http.Client{Timeout: FetchTimeout, Transport: telemetry.NewHTTPTransport(http.DefaultTransport)}
 }
 
 // isURL reports whether a --spec argument is a URL rather than a path. The

@@ -23,7 +23,6 @@ import (
 
 	"bearing.example/internal/githubid"
 
-	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 	"go.opentelemetry.io/otel/trace"
 	"google.golang.org/protobuf/types/known/structpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -132,7 +131,7 @@ var _ adapter.Adapter = (*Adapter)(nil)
 func New() *Adapter {
 	return &Adapter{
 		HTTP: &http.Client{
-			Timeout: 30 * time.Second, Transport: otelhttp.NewTransport(http.DefaultTransport),
+			Timeout: 30 * time.Second, Transport: telemetry.NewHTTPTransport(http.DefaultTransport),
 			// A redirect is an answer, not a place to send the token.
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		},

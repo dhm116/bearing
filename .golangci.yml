@@ -145,6 +145,10 @@ linters:
         # CLI usage text, and passing an adapter's stderr through.
         - pattern: ^os\.Stderr$
           msg: log with telemetry.Logger; stderr is reserved for the telemetry-setup fallback
+        # otelhttp records the query in url.full (AGENTS.md, Telemetry).
+        - pattern: ^otelhttp\.(NewTransport|DefaultClient|Get|Head|Post|PostForm)$
+          pkg: ^go\.opentelemetry\.io/contrib/instrumentation/net/http/otelhttp$
+          msg: use telemetry.NewHTTPTransport, which keeps the query out of traces
 
     gosec:
       excludes:
@@ -211,7 +215,11 @@ linters:
       # default logger.
       - path: ^pkg/telemetry/
         linters: [forbidigo]
-        text: (os\.Stderr|slog\.)
+        text: (os\.Stderr|slog\.|otelhttp\.)
+      # The CLI's question is in its query on purpose (#258).
+      - path: ^pkg/apiclient/
+        linters: [forbidigo]
+        text: otelhttp\.
 
 formatters:
   enable:

@@ -30,7 +30,6 @@ import (
 	"strings"
 	"time"
 
-	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 	"go.opentelemetry.io/otel/trace"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/structpb"
@@ -145,7 +144,7 @@ var _ adapter.Adapter = (*Adapter)(nil)
 // New returns an adapter using the default HTTP client and environment.
 func New() *Adapter {
 	return &Adapter{
-		HTTP:   &http.Client{Timeout: 30 * time.Second, Transport: otelhttp.NewTransport(http.DefaultTransport)},
+		HTTP:   &http.Client{Timeout: 30 * time.Second, Transport: telemetry.NewHTTPTransport(http.DefaultTransport)},
 		Now:    time.Now,
 		Getenv: os.Getenv,
 	}
