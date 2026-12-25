@@ -58,7 +58,7 @@ collections:
     description: How Bearing works inside, how to run it, and what it reports about itself.
     dir: docs
     path: guides
-    order: [architecture.md, demo.md, mcp.md, telemetry.md]
+    order: [architecture.md, demo.md, mcp.md, authoring-adapters.md, telemetry.md]
     exclude: [review-process.md, edge-cases.md, identity-evaluation.md]
   # The rest of docs/: for people building Bearing, not using it.
   - id: contributing
@@ -68,7 +68,7 @@ collections:
     dir: docs
     path: contributing
     order: [review-process.md, edge-cases.md, identity-evaluation.md]
-    exclude: [architecture.md, demo.md, mcp.md, telemetry.md]
+    exclude: [architecture.md, demo.md, mcp.md, authoring-adapters.md, telemetry.md]
   - id: security
     title: Security
     short: Security

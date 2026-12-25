@@ -313,6 +313,10 @@ func (b *Builder) collectDocs() error {
 			if m := adrNumRE.FindStringSubmatch(name); m != nil {
 				dp.Number = strings.TrimLeft(m[1], "0")
 			}
+			if prev := b.docs[dp.Source]; prev != nil {
+				b.problem("%s: published by both the %s and %s collections; add %s to one's exclude in site.yaml",
+					dp.Source, prev.Collection.ID, col.ID, name)
+			}
 			b.docs[dp.Source] = dp
 		}
 		sort.SliceStable(cv.Pages, func(i, j int) bool {
