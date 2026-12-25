@@ -88,22 +88,47 @@ func TestHTTPTransportSpanCarriesNoQueryOrUserinfo(t *testing.T) {
 	}
 }
 
-func TestErrorWithoutURLDropsTheQuery(t *testing.T) {
+func TestErrorWithoutQueryNamesTheEndpointOnly(t *testing.T) {
 	t.Parallel()
-	ue := &url.Error{Op: "Get", URL: "https://h/p?continue=secret-token", Err: errors.New("refused")}
+	refused := errors.New("refused")
+	ue := &url.Error{Op: "Get", URL: "https://who:secret-password@h/p?continue=secret-token#frag", Err: refused} //nolint:gosec // G101: a fake, to prove it is dropped
 	for name, tc := range map[string]struct {
 		err  error
 		want string
 	}{
-		"url error":         {ue, "Get: refused"},
-		"wrapped url error": {fmt.Errorf("list: %w", ue), "Get: refused"},
+		"url error":         {ue, `Get "https://h/p": refused`},
+		"wrapped url error": {fmt.Errorf("list: %w", ue), `Get "https://h/p": refused`},
+		"hostless url":      {&url.Error{Op: "Get", URL: "/p?continue=secret-token", Err: refused}, "Get: refused"},
 		"other error":       {errors.New("unexpected EOF"), "unexpected EOF"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			if got := ErrorWithoutURL(tc.err); got != tc.want {
+			if got := ErrorWithoutQuery(tc.err); got != tc.want {
 				t.Errorf("got %q, want %q", got, tc.want)
 			}
 		})
+	}
+}
+
+// The real client's text, so a change in net/http's wording is caught.
+func TestErrorWithoutQueryDropsAMalformedRedirectLocation(t *testing.T) {
+	t.Parallel()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Location", "%zz?continue=secret-token")
+		w.WriteHeader(http.StatusFound)
+	}))
+	defer srv.Close()
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, srv.URL+"/p", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := srv.Client().Do(req)
+	if err == nil {
+		_ = resp.Body.Close()
+		t.Fatal("got a response, want the redirect to fail")
+	}
+	got := ErrorWithoutQuery(err)
+	if strings.Contains(got, "secret-token") || !strings.Contains(got, srv.URL+"/p") {
+		t.Errorf("got %q, want the endpoint and no token", got)
 	}
 }

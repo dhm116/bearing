@@ -244,6 +244,8 @@ credentials; the server never sends it any.
   adapter running as the same user can neither ptrace it nor read its
   `/proc/<pid>/environ`. macOS has no such flag, so there a same-user adapter
   can read the server's environment; run a server with real secrets on Linux.
+- **C-SECRET-4** An adapter's HTTP spans and request errors carry no query,
+  fragment or userinfo (`pkg/telemetry/http.go`).
 
 **MCP**
 - **C-MCP-1** `bearing mcp` has no authority of its own: its caller is whoever

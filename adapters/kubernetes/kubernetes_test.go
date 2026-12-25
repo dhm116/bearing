@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -303,12 +304,18 @@ func (refuse) RoundTrip(*http.Request) (*http.Response, error) {
 	return nil, errors.New("connection refused")
 }
 
-// Not parallel: it sets the global tracer provider to see the sync span.
-func TestSyncFailureNeverRecordsTheContinueToken(t *testing.T) {
+// recordedSpans sets the global tracer provider once: the package tracer binds
+// to the first one for the life of the test binary.
+var recordedSpans = sync.OnceValue(func() *tracetest.SpanRecorder {
 	spans := tracetest.NewSpanRecorder()
-	old := otel.GetTracerProvider()
 	otel.SetTracerProvider(sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(spans)))
-	t.Cleanup(func() { otel.SetTracerProvider(old) })
+	return spans
+})
+
+// Not parallel: it reads the spans recorded while it runs.
+func TestSyncFailureNeverRecordsTheContinueToken(t *testing.T) {
+	spans := recordedSpans()
+	before := len(spans.Ended())
 
 	r := newRig(t)
 	r.a.HTTP = &http.Client{Transport: telemetry.NewHTTPTransport(refuse{})}
@@ -323,7 +330,7 @@ func TestSyncFailureNeverRecordsTheContinueToken(t *testing.T) {
 		t.Errorf("error holds the continue token: %s", rpcErr.Message)
 	}
 	var names []string
-	for _, s := range spans.Ended() {
+	for _, s := range spans.Ended()[before:] {
 		names = append(names, s.Name())
 		if all := fmt.Sprint(s.Attributes(), s.Status(), s.Events()); strings.Contains(all, "secret-token") {
 			t.Errorf("span %s holds the continue token: %s", s.Name(), all)

@@ -2,8 +2,10 @@ package telemetry
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
+	"strings"
 
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 	semconv "go.opentelemetry.io/otel/semconv/v1.43.0"
@@ -12,9 +14,12 @@ import (
 
 // NewHTTPTransport is otelhttp.NewTransport over base, except that the client
 // span's url.full has no userinfo, query or fragment: a query can carry a
-// continue token or whatever a source put in a next-page URL. The request is
-// sent unchanged.
+// continue token or whatever a source put in a next-page URL (C-SECRET-4). The
+// request is sent unchanged. A nil base is http.DefaultTransport.
 func NewHTTPTransport(base http.RoundTripper) *otelhttp.Transport {
+	if base == nil {
+		base = http.DefaultTransport
+	}
 	return otelhttp.NewTransport(cleanURL{base})
 }
 
@@ -22,18 +27,33 @@ func NewHTTPTransport(base http.RoundTripper) *otelhttp.Transport {
 type cleanURL struct{ base http.RoundTripper }
 
 func (c cleanURL) RoundTrip(r *http.Request) (*http.Response, error) {
-	u := *r.URL // a copy: the request keeps its query
-	u.User, u.RawQuery, u.ForceQuery, u.Fragment, u.RawFragment = nil, "", false, "", ""
-	trace.SpanFromContext(r.Context()).SetAttributes(semconv.URLFull(u.String()))
+	trace.SpanFromContext(r.Context()).SetAttributes(semconv.URLFull(clean(*r.URL)))
 	return c.base.RoundTrip(r)
 }
 
-// ErrorWithoutURL is err's text without the URL a *url.Error carries, which
-// holds the query. Use it for any error from building or sending a request.
-func ErrorWithoutURL(err error) string {
+// clean is u without userinfo, query or fragment. u is a copy, so the
+// request keeps its query.
+func clean(u url.URL) string {
+	u.User, u.RawQuery, u.ForceQuery, u.Fragment, u.RawFragment = nil, "", false, "", ""
+	return u.String()
+}
+
+// ErrorWithoutQuery is err's text with a *url.Error's URL cleaned of userinfo,
+// query and fragment; what wraps the *url.Error is dropped. Use it for any
+// error from building or sending a request (C-SECRET-4).
+func ErrorWithoutQuery(err error) string {
 	var ue *url.Error
-	if errors.As(err, &ue) {
-		return ue.Op + ": " + ue.Err.Error()
+	if !errors.As(err, &ue) {
+		return err.Error()
 	}
-	return err.Error()
+	why := ue.Err.Error()
+	// net/http puts a malformed redirect's Location header, raw, in its text.
+	if strings.HasPrefix(why, "failed to parse Location header") {
+		why = "failed to parse Location header"
+	}
+	u, perr := url.Parse(ue.URL)
+	if perr != nil || u.Host == "" { // unparsable or relative: say nothing of it
+		return ue.Op + ": " + why
+	}
+	return fmt.Sprintf("%s %q: %s", ue.Op, clean(*u), why)
 }

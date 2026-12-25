@@ -240,7 +240,7 @@ func (c *client) query(ctx context.Context, op operation, vars map[string]any, o
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, graphqlURL(c.cfg.APIURL), bytes.NewReader(body))
 	if err != nil {
-		return time.Time{}, errors.New(telemetry.ErrorWithoutURL(err))
+		return time.Time{}, errors.New(telemetry.ErrorWithoutQuery(err))
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json")
@@ -253,7 +253,7 @@ func (c *client) query(ctx context.Context, op operation, vars map[string]any, o
 	sent := c.now()
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return sent, &adapter.Error{Code: adapter.CodeUpstream, Message: telemetry.ErrorWithoutURL(err)}
+		return sent, &adapter.Error{Code: adapter.CodeUpstream, Message: telemetry.ErrorWithoutQuery(err)}
 	}
 	// The body is only read, so a close error carries no information.
 	defer func() { _ = resp.Body.Close() }()
