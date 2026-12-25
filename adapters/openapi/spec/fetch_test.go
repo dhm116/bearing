@@ -132,3 +132,16 @@ func TestFetchReportsABadStatusAndAnUnreachableServerWithoutTheQuery(t *testing.
 		}
 	}
 }
+
+func TestFetchNeverEchoesAMalformedRedirectLocation(t *testing.T) {
+	t.Parallel()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Location", "%zz?ticket=secret-ticket")
+		w.WriteHeader(http.StatusFound)
+	}))
+	defer srv.Close()
+	_, err := Fetch(t.Context(), srv.Client(), srv.URL+"/spec.json", "", func(string) string { return "" })
+	if err == nil || !strings.Contains(err.Error(), "Location header") || strings.Contains(err.Error(), "secret-ticket") {
+		t.Errorf("Fetch = %v, want the Location failure without its query", err)
+	}
+}

@@ -110,6 +110,10 @@ func fetch(ctx context.Context, hc *http.Client, source, tokenEnv string, getenv
 		if errors.As(err, &ue) { // its text holds the URL
 			err = ue.Err
 		}
+		// net/http puts a malformed redirect's Location header, raw, in its text.
+		if strings.HasPrefix(err.Error(), "failed to parse Location header") {
+			err = errors.New("failed to parse the redirect's Location header")
+		}
 		return nil, fmt.Errorf("fetch %s: %w", redactSource(source), err)
 	}
 	defer func() { _ = resp.Body.Close() }() // only read
