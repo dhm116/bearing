@@ -121,6 +121,24 @@ func TestSyncFailuresAreErrorsNeverCompleteSyncs(t *testing.T) {
 	})
 }
 
+func TestSyncFailureNamesTheEndpointWithoutAQuery(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Location", "%zz?cursor=secret-cursor") // the client fails on it
+		w.WriteHeader(http.StatusFound)
+	}))
+	t.Cleanup(srv.Close)
+	a := New()
+	a.Getenv = func(string) string { return testToken }
+	_, err := a.Sync(t.Context(), adapter.SyncParams{Config: json.RawMessage(`{"org":"acme","api_url":"` + srv.URL + `"}`)})
+	var rpcErr *adapter.Error
+	if !errors.As(err, &rpcErr) || rpcErr.Code != adapter.CodeUpstream || !strings.Contains(rpcErr.Message, srv.URL) {
+		t.Fatalf("got %v, want an upstream error naming %s", err, srv.URL)
+	}
+	if strings.Contains(rpcErr.Message, "secret-cursor") {
+		t.Errorf("error holds the redirect's query: %s", rpcErr.Message)
+	}
+}
+
 func TestSyncRefusesLegacyNodeIDs(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		// A server that ignores X-Github-Next-Global-ID.

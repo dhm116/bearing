@@ -88,6 +88,26 @@ func TestHTTPTransportSpanCarriesNoQueryOrUserinfo(t *testing.T) {
 	}
 }
 
+func TestHTTPTransportWithNoBaseSendsTheRequest(t *testing.T) {
+	t.Parallel()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusTeapot)
+	}))
+	defer srv.Close()
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, srv.URL, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := NewHTTPTransport(nil).RoundTrip(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusTeapot {
+		t.Errorf("got status %d, want %d", resp.StatusCode, http.StatusTeapot)
+	}
+}
+
 func TestErrorWithoutQueryNamesTheEndpointOnly(t *testing.T) {
 	t.Parallel()
 	refused := errors.New("refused")
