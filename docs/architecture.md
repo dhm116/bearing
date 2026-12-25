@@ -102,6 +102,11 @@ Every record has a **kind** (`Person`, `Team`, `Repository`). The kinds, and
 the relations and attributes that go with them, are the **vocabulary**
 ([ADR 10](adr/0010-configured-namespaced-kinds.md)).
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="diagrams/vocabulary-dark.svg">
+  <img src="diagrams/vocabulary.svg" alt="A kind tree beside the lifecycle of a kind. Tree: io.k8s:Deployment and io.k8s:StatefulSet, from an adapter's module, are each mapped to com.acme:Workload, from the operator module, which extends Component, from the core module; a question about an upper kind covers the lower ones. Lifecycle, which changes only at a start: an inactive kind is optional and was never in the vocabulary, and its observations are dropped; added, it becomes active, meaning declared by the adapter and in the vocabulary, and its observations are kept; removed, it becomes retired, its observations are dropped and its old facts still answer, marked as_of; added back, it is active again. Where it is checked, in order: the start refuses a missing required kind and retires a removed one; the adapter host drops and counts observations of kinds that are not active; the applier drops them again, for pages already on the log; the store lets only active kinds close facts.">
+</picture>
+
 - **Core kinds** come from the core module, `pkg/vocab/core.yaml`
   ([ADR 13](adr/0013-vocabulary-as-data.md)), and are stored bare:
   `Person`. Config may also write them `core:Person`.
