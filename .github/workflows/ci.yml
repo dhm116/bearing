@@ -1,5 +1,8 @@
 name: CI
 
+# Before changing triggers, caches, permissions or actions, read "CI and supply
+# chain" in docs/security/threat-model.md.
+
 on:
   push:
     branches: [main]
@@ -31,10 +34,10 @@ concurrency:
 # static also caches the tool binaries (bin/tools), which take about 40 s to
 # link even with a warm build cache. The key is the hash of the tools module
 # and the Go version, so an exact hit was saved for this very tools/go.sum.
-# Nothing checks the binaries themselves; see "CI and supply chain" in
-# docs/security/threat-model.md. make rebuilds a tool whose file is older than
-# tools/go.mod, and the restore leaves them older than the fresh checkout, so a
-# hit is touched to keep make from linking them again. A miss builds as before.
+# Nothing checks the binaries themselves. make rebuilds a tool whose file is
+# older than tools/go.mod, and the restore leaves them older than the fresh
+# checkout, so a hit is touched to keep make from linking them again. A miss
+# builds as before.
 # Tools only static builds are cached: covergate's key would need its own
 # sources, and it builds in seconds.
 jobs:

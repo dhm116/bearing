@@ -393,8 +393,8 @@ them, so a condition in a workflow does not bind a pull request that edits it.
   `setup-go`'s default cache.
 - **A cache is used as found.** GitHub
   [does not sign or verify](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#best-practices-for-using-caches-securely)
-  it. Go checks `go.sum` when it downloads a module, not when it reads a cached
-  one, and nothing checks cached tool binaries.
+  it. Go hashes a module against `go.sum` when it downloads it, but does not
+  rehash the files of a cached one, and nothing checks cached tool binaries.
 - **Pins.** Actions are pinned to full commit SHAs and Go modules by `go.sum`.
   Both workflows run `govulncheck`.
 - **Permissions** default to `contents: read`, and checkouts keep no
@@ -411,8 +411,8 @@ Check these again when a change:
   now write `main`'s scope?
 - **adds a trigger or a `cache-mode`**: does that run check out or execute
   unmerged code? `push`, `schedule`, `workflow_dispatch`,
-  `repository_dispatch`, `delete`, `registry_package` and `page_build` runs can
-  write `main`'s caches. `pull_request_target`, `workflow_run` and
+  `repository_dispatch`, `delete`, `registry_package` and `page_build` runs on
+  `main` can write its caches. `pull_request_target`, `workflow_run` and
   `issue_comment` runs can hold secrets or a write token, and only read them
   [unless `cache-mode` allows writes](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#cache-access-for-low-trust-workflow-triggers).
 - **widens a permission**: does that job run unmerged code or restore a cache?
