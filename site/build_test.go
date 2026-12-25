@@ -162,7 +162,7 @@ func fixtureRepo(t *testing.T, files map[string]string) string {
 
 // buildFixture builds the docs collections of a fixture repository with
 // the real templates and no hand-written pages.
-func buildFixture(t *testing.T, root string) (*Builder, string) {
+func buildFixture(t *testing.T, root string, extra ...Collection) (*Builder, string) {
 	t.Helper()
 	cfg := &Config{
 		Title: "T", Repo: "o/r", Branch: "main", Brand: "docs/brand",
@@ -174,6 +174,7 @@ func buildFixture(t *testing.T, root string) (*Builder, string) {
 		},
 		Nav: []Link{{Label: "Spec", Href: "spec/"}, {Label: "Elsewhere", Href: "https://example.com/x"}},
 	}
+	cfg.Collections = append(cfg.Collections, extra...)
 	out := filepath.Join(t.TempDir(), "_site")
 	b := &Builder{
 		Root: root, SiteDir: ".", Out: out, Base: "/b/", Config: cfg,
@@ -217,6 +218,16 @@ func TestBuildReportsBrokenLinksAndAnchors(t *testing.T) {
 	}
 	if len(b.Problems()) != len(want) {
 		t.Errorf("got %d problems, want %d:\n%s", len(b.Problems()), len(want), got)
+	}
+}
+
+func TestBuildReportsFileClaimedByTwoCollections(t *testing.T) {
+	root := fixtureRepo(t, map[string]string{"docs/spec/a.md": "# A\n"})
+	b, _ := buildFixture(t, root,
+		Collection{ID: "guides", Title: "Guides", Short: "Guides", Dir: "docs/spec", Path: "guides"})
+	want := "docs/spec/a.md: published by both the spec and guides collections; add a.md to one's exclude in site.yaml"
+	if got := b.Problems(); len(got) != 1 || got[0] != want {
+		t.Errorf("got problems %q, want only %q", got, want)
 	}
 }
 
