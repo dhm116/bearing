@@ -102,6 +102,11 @@ Every record has a **kind** (`Person`, `Team`, `Repository`). The kinds, and
 the relations and attributes that go with them, are the **vocabulary**
 ([ADR 10](adr/0010-configured-namespaced-kinds.md)).
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="diagrams/vocabulary-dark.svg">
+  <img src="diagrams/vocabulary.svg" alt="A kind tree beside the lifecycle of a kind. Tree: io.k8s:Deployment and io.k8s:StatefulSet, from an adapter's module, each have a broader mapping, from the settings or a person, to com.acme:Workload, from the operator module, which extends Component, from the core module; a question about an upper kind covers the lower ones. Lifecycle, which changes only at a start: an inactive kind is optional and was never in the vocabulary, and its observations are dropped; added, it becomes active, meaning declared by the adapter and in the vocabulary, and its observations are kept; removed, or left out because its adapter did not answer or its module was refused, it becomes retired, its observations are dropped and its old facts still answer, marked as_of; added back, it is active again. Where it is checked, in order: the start refuses a missing required kind and retires a removed one; the adapter host drops and counts observations of kinds that are not active; the applier drops them again, for pages already on the log; the store lets only active kinds close facts.">
+</picture>
+
 - **Core kinds** come from the core module, `pkg/vocab/core.yaml`
   ([ADR 13](adr/0013-vocabulary-as-data.md)), and are stored bare:
   `Person`. Config may also write them `core:Person`.
@@ -143,7 +148,7 @@ the relations and attributes that go with them, are the **vocabulary**
   in both clusters. Matching and record names read an adapter's predicates through
   `exact_match`, as answers do.
 - **A parent** (`extends`) says what a configured kind is a kind of: a
-  `io.k8s:Service` extending `Component` is a `Component`. A question about a
+  `com.acme:Service` extending `Component` is a `Component`. A question about a
   kind also covers its descendants, so question 1 about components answers
   for services too. A kind with no parent works for lookups, search and
   history, but never answers the five MVP questions. The store keeps each
@@ -164,9 +169,11 @@ the relations and attributes that go with them, are the **vocabulary**
   are dropped and counted, never rejected. A configured kind the operator later
   removes is *retired*: the store remembers it, so its facts still answer
   (marked `as_of` the retirement) and its observations are dropped like an
-  inactive one's. Dropping never closes facts: a kind that is off is not read
-  as deleted. Adding the kind back un-retires it, and a full sync brings its
-  facts up to date.
+  inactive one's. An adapter's kinds are retired the same way when the adapter
+  does not answer at a start or its module is refused, until a later start
+  loads the module again. Dropping never closes facts: a kind that is off is
+  not read as deleted. Adding the kind back un-retires it, and a full sync
+  brings its facts up to date.
 
 Where each rule is checked:
 
