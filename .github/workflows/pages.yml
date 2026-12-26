@@ -3,6 +3,8 @@ name: Pages
 # Builds the project site (site/) and publishes it to GitHub Pages. Pull
 # requests build it, with links checked, but don't publish. The daily run
 # refreshes milestone progress and issue states on the roadmap.
+# Before changing triggers, caches, permissions or actions, read "CI and supply
+# chain" in docs/security/threat-model.md.
 
 # No path filters: docs link to code anywhere in the repository, so any
 # change can break a link, and the build is cheap.
