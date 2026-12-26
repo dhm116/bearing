@@ -376,6 +376,49 @@ credentials; the server never sends it any.
 labels or error text. Tests plant canary values and scan for them
 (`internal/testkit`).
 
+## CI and supply chain
+
+[`ci.yml`](../../.github/workflows/ci.yml) and
+[`pages.yml`](../../.github/workflows/pages.yml) run on pull requests and on
+`main`; Pages also runs daily and by hand. A pull request runs its own copy of
+them, so a condition in a workflow does not bind a pull request that edits it.
+
+- **Cache scope protects `main`.** A run
+  [restores caches only](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#restrictions-for-accessing-a-cache)
+  from its own branch, its base branch and the default branch. A pull request's
+  runs save under its merge ref (`refs/pull/.../merge`), which neither `main`
+  nor another pull request can restore.
+- **Who saves.** `ci.yml` saves only on `main`, so as written its pull request
+  runs save nothing. `pages.yml` saves on pull requests too, through
+  `setup-go`'s default cache.
+- **A cache is used as found.** GitHub
+  [does not sign or verify](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#best-practices-for-using-caches-securely)
+  it. Go hashes a module against `go.sum` when it downloads it, but does not
+  rehash the files of a cached one, and nothing checks cached tool binaries.
+- **Pins.** Actions are pinned to full commit SHAs and Go modules by `go.sum`.
+  Both workflows run `govulncheck`.
+- **Permissions** default to `contents: read`, and checkouts keep no
+  credentials. Only the Pages deploy job can write.
+- **Who is limited.** No workflow has a `pull_request_target` trigger, so before
+  a merge a fork's code gets
+  [no secrets and a read-only token](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflows-in-forked-repositories).
+  A branch pushed to this repository is not limited this way: its pull request
+  can ask for a write token and secrets, so push access is trusted.
+
+Check these again when a change:
+
+- **saves a cache** in a new place or on a looser condition: can unmerged code
+  now write `main`'s scope?
+- **adds a trigger or a `cache-mode`**: does that run check out or execute
+  unmerged code? `push`, `schedule`, `workflow_dispatch`,
+  `repository_dispatch`, `delete`, `registry_package` and `page_build` runs on
+  `main` can write its caches. `pull_request_target`, `workflow_run` and
+  `issue_comment` runs can hold secrets or a write token, and only read them
+  [unless `cache-mode` allows writes](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#cache-access-for-low-trust-workflow-triggers).
+- **widens a permission**: does that job run unmerged code or restore a cache?
+- **adds or moves an action**: pin a full SHA of code you are willing to run
+  with the job's token.
+
 ## Known gaps
 
 Each is in [`edge-cases.md`](../edge-cases.md) with an example and a fix.
@@ -419,3 +462,7 @@ Each is in [`edge-cases.md`](../edge-cases.md) with an example and a fix.
   version (`Describe` carries it; absent means 1) is checked at boot, on
   first use of a connection and at each full sync, so a redeploy is caught
   within one sync interval.
+- **CI trusts what ran on `main`.** Code that has already run there (a merged
+  change, or a compromised dependency or action) can change what the run caches,
+  and a revert does not empty the cache. Later pull requests can restore it, and
+  the Pages build restores one for the site it publishes.
