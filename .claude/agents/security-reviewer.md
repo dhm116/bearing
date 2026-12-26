@@ -33,7 +33,7 @@ one.
 - **Access:** every endpoint and MCP tool says who may call it and checks
   it.
 - **Transport:** TLS verification never disabled; outbound HTTP uses
-  `otelhttp` with a timeout.
+  `telemetry.NewHTTPTransport` with a timeout.
 - **Supply chain:** new dependencies justified and Apache-2.0 compatible;
   workflows pin actions by SHA, use least-privilege `permissions:`, and
   never expose secrets to fork PRs.

@@ -30,7 +30,6 @@ import (
 	"strings"
 	"time"
 
-	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 	"go.opentelemetry.io/otel/trace"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/structpb"
@@ -145,7 +144,7 @@ var _ adapter.Adapter = (*Adapter)(nil)
 // New returns an adapter using the default HTTP client and environment.
 func New() *Adapter {
 	return &Adapter{
-		HTTP:   &http.Client{Timeout: 30 * time.Second, Transport: otelhttp.NewTransport(http.DefaultTransport)},
+		HTTP:   &http.Client{Timeout: 30 * time.Second, Transport: telemetry.NewHTTPTransport(http.DefaultTransport)},
 		Now:    time.Now,
 		Getenv: os.Getenv,
 	}
@@ -562,7 +561,7 @@ func (c *client) get(ctx context.Context, path, cont string, limit int) (time.Ti
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.cfg.APIURL+path+"?"+q.Encode(), http.NoBody)
 	if err != nil {
-		return time.Time{}, 0, nil, &adapter.Error{Code: adapter.CodeInvalidParams, Message: "config: api_url: " + err.Error()}
+		return time.Time{}, 0, nil, &adapter.Error{Code: adapter.CodeInvalidParams, Message: "config: api_url: " + telemetry.ErrorWithoutQuery(err)}
 	}
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("User-Agent", "bearing-adapter-kubernetes/"+Version)
@@ -572,7 +571,7 @@ func (c *client) get(ctx context.Context, path, cont string, limit int) (time.Ti
 	sent := c.now()
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return sent, 0, nil, &adapter.Error{Code: adapter.CodeUpstream, Message: err.Error()}
+		return sent, 0, nil, &adapter.Error{Code: adapter.CodeUpstream, Message: telemetry.ErrorWithoutQuery(err)}
 	}
 	defer func() { _ = resp.Body.Close() }() // only read
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 64<<20))

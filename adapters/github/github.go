@@ -23,7 +23,6 @@ import (
 
 	"bearing.example/internal/githubid"
 
-	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 	"go.opentelemetry.io/otel/metric"
 	"go.opentelemetry.io/otel/trace"
 	"google.golang.org/protobuf/types/known/structpb"
@@ -113,7 +112,7 @@ var _ adapter.Adapter = (*Adapter)(nil)
 // New returns an adapter using the default HTTP client and environment.
 func New() *Adapter {
 	return &Adapter{
-		HTTP:   &http.Client{Timeout: 30 * time.Second, Transport: otelhttp.NewTransport(http.DefaultTransport)},
+		HTTP:   &http.Client{Timeout: 30 * time.Second, Transport: telemetry.NewHTTPTransport(http.DefaultTransport)},
 		Now:    time.Now,
 		Getenv: os.Getenv,
 	}

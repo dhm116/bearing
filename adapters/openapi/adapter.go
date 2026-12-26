@@ -34,7 +34,6 @@ import (
 	"strings"
 	"time"
 
-	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
 	"go.opentelemetry.io/otel/trace"
@@ -147,7 +146,7 @@ func New(f spec.Files) (*Adapter, error) {
 		return nil, fmt.Errorf("openapi: %s: %w", specPath, err)
 	}
 	return &Adapter{
-		HTTP:   &http.Client{Timeout: 30 * time.Second, Transport: otelhttp.NewTransport(http.DefaultTransport)},
+		HTTP:   &http.Client{Timeout: 30 * time.Second, Transport: telemetry.NewHTTPTransport(http.DefaultTransport)},
 		Now:    time.Now,
 		Getenv: os.Getenv,
 		m:      m, spec: doc, mw: map[string][]Middleware{},

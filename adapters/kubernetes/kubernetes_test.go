@@ -4,13 +4,19 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"go.opentelemetry.io/otel"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	"google.golang.org/protobuf/proto"
 
 	modelv1alpha1 "bearing.example/gen/go/bearing/model/v1alpha1"
@@ -18,6 +24,7 @@ import (
 	"bearing.example/internal/testkit"
 	"bearing.example/pkg/adapter"
 	"bearing.example/pkg/model"
+	"bearing.example/pkg/telemetry"
 )
 
 const testToken = "test-token-3f9a" //nolint:gosec // a fake
@@ -288,6 +295,51 @@ func TestSyncFailuresAreErrorsNeverCompleteSyncs(t *testing.T) {
 			}
 			testkit.AssertNoLeaks(t, err.Error(), canary)
 		})
+	}
+}
+
+type refuse struct{}
+
+func (refuse) RoundTrip(*http.Request) (*http.Response, error) {
+	return nil, errors.New("connection refused")
+}
+
+// recordedSpans sets the global tracer provider once: the package tracer binds
+// to the first one for the life of the test binary.
+var recordedSpans = sync.OnceValue(func() *tracetest.SpanRecorder {
+	spans := tracetest.NewSpanRecorder()
+	otel.SetTracerProvider(sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(spans)))
+	return spans
+})
+
+// Not parallel: it reads the spans recorded while it runs.
+func TestSyncFailureNeverRecordsTheContinueToken(t *testing.T) {
+	spans := recordedSpans()
+	before := len(spans.Ended())
+
+	r := newRig(t)
+	r.a.HTTP = &http.Client{Transport: telemetry.NewHTTPTransport(refuse{})}
+	_, err := r.a.Sync(t.Context(), adapter.SyncParams{
+		Config: r.cfg, Cursor: `{"phase":"namespaces","continue":"secret-token","page":2}`,
+	})
+	var rpcErr *adapter.Error
+	if !errors.As(err, &rpcErr) || rpcErr.Code != adapter.CodeUpstream || !strings.Contains(rpcErr.Message, "connection refused") {
+		t.Fatalf("got %v, want an upstream error saying why", err)
+	}
+	if strings.Contains(rpcErr.Message, "secret-token") {
+		t.Errorf("error holds the continue token: %s", rpcErr.Message)
+	}
+	var names []string
+	for _, s := range spans.Ended()[before:] {
+		names = append(names, s.Name())
+		if all := fmt.Sprint(s.Attributes(), s.Status(), s.Events()); strings.Contains(all, "secret-token") {
+			t.Errorf("span %s holds the continue token: %s", s.Name(), all)
+		}
+	}
+	for _, want := range []string{"HTTP GET", "kubernetes.sync namespaces"} {
+		if !slices.Contains(names, want) {
+			t.Errorf("recorded spans %q, want %q among them", names, want)
+		}
 	}
 }
 
