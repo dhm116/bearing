@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>The vocabulary: kinds</title>
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&amp;family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&amp;family=IBM+Plex+Mono:wght@400;500&amp;family=Noto+Sans+KR:wght@400;500;600&amp;family=Noto+Sans+TC:wght@400;500;600&amp;display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --color-paper:  #F5F7F6;
+      --color-ink:    #18242A;
+      --color-muted:  #55646B;
+      --color-accent: #1D5E74;
+      --font-display: 'Bricolage Grotesque', 'IBM Plex Sans', 'Noto Sans KR', 'Noto Sans TC', system-ui, sans-serif;
+      --font-sans:    'IBM Plex Sans', 'Noto Sans KR', 'Noto Sans TC', system-ui, sans-serif;
+      --font-mono:    'IBM Plex Mono', ui-monospace, Menlo, monospace;
+    }
+    body {
+      font-family: var(--font-sans);
+      background: var(--color-paper);
+      color: var(--color-ink);
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 3rem 2rem;
+    }
+    .frame { max-width: 1000px; width: 100%; min-width: 0; }
+    .diagram-container { width: 100%; overflow-x: auto; }
+    .eyebrow {
+      font-family: var(--font-mono);
+      font-size: 0.66rem;
+      font-weight: 500;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: var(--color-muted);
+      margin-bottom: 0.5rem;
+    }
+    h1 {
+      font-family: var(--font-display);
+      font-size: 1.75rem;
+      font-weight: 700;
+      letter-spacing: -0.015em;
+      line-height: 1.15;
+      color: var(--color-ink);
+      margin-bottom: 1.5rem;
+    }
+    svg { width: 100%; min-width: 960px; display: block; }
+    @media print {
+      .diagram-container { overflow-x: visible; }
+      svg { min-width: 0; }
+    }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <p class="eyebrow">Tree and lifecycle · How Bearing works inside</p>
+    <h1>The vocabulary: kinds</h1>
+    <div class="diagram-container">
+<svg viewBox="0 0 960 476" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="vocabulary-title vocabulary-desc">
+<title id="vocabulary-title">The vocabulary: kinds</title>
+<desc id="vocabulary-desc">On the left, a kind tree: the adapter kinds io.k8s:Deployment and io.k8s:StatefulSet are kinds of the operator kind com.acme:Workload, which is a kind of the core kind Component. On the right, the lifecycle of a kind: inactive, active or retired, changing only at a start, and what the start, the adapter host, the applier and the store each check.</desc>
+<defs><marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#55646B"/></marker></defs>
+<rect width="100%" height="100%" fill="#F5F7F6"/>
+<g>
+<!-- arrows -->
+<path d="M 190,204 L 190,132" fill="none" stroke="#55646B" stroke-width="1.2" marker-end="url(#arrow)"/>
+<path d="M 140,332 L 140,260" fill="none" stroke="#55646B" stroke-width="1.2" marker-end="url(#arrow)"/>
+<path d="M 240,332 L 240,260" fill="none" stroke="#55646B" stroke-width="1.2" marker-end="url(#arrow)"/>
+<path d="M 512,104 L 584,104" fill="none" stroke="#55646B" stroke-width="1.2" marker-end="url(#arrow)"/>
+<path d="M 716,92 L 788,92" fill="none" stroke="#55646B" stroke-width="1.2" marker-end="url(#arrow)"/>
+<path d="M 788,120 L 716,120" fill="none" stroke="#55646B" stroke-width="1.2" marker-end="url(#arrow)"/>
+<line x1="360" y1="40" x2="360" y2="404" stroke="rgba(24,36,42,0.12)" stroke-width="0.8"/>
+<path d="M 428,256 L 428,268" fill="none" stroke="#55646B" stroke-width="1.2" marker-end="url(#arrow)"/>
+<path d="M 428,300 L 428,312" fill="none" stroke="#55646B" stroke-width="1.2" marker-end="url(#arrow)"/>
+<path d="M 428,344 L 428,356" fill="none" stroke="#55646B" stroke-width="1.2" marker-end="url(#arrow)"/>
+<!-- labels -->
+<text x="40" y="48" fill="#55646B" font-size="9" font-weight="500" font-family="'IBM Plex Mono', ui-monospace, Menlo, monospace" letter-spacing="0.12em">KIND TREE</text>
+<text x="380" y="48" fill="#55646B" font-size="9" font-weight="500" font-family="'IBM Plex Mono', ui-monospace, Menlo, monospace" letter-spacing="0.12em">LIFECYCLE: CHANGES ONLY AT A START</text>
+<text x="380" y="208" fill="#55646B" font-size="9" font-weight="500" font-family="'IBM Plex Mono', ui-monospace, Menlo, monospace" letter-spacing="0.12em">WHERE IT IS CHECKED</text>
+<rect x="200" y="162" width="44" height="12" rx="2" fill="#F5F7F6"/><text x="222" y="171" fill="#55646B" font-size="8" font-family="'IBM Plex Mono', ui-monospace, Menlo, monospace" text-anchor="middle" letter-spacing="0.06em">EXTENDS</text>
+<rect x="168" y="290" width="44" height="12" rx="2" fill="#F5F7F6"/><text x="190" y="299" fill="#55646B" font-size="8" font-family="'IBM Plex Mono', ui-monospace, Menlo, monospace" text-anchor="middle" letter-spacing="0.06em">MAPPING</text>
+<rect x="530" y="86" width="36" height="12" rx="2" fill="#F5F7F6"/><text x="548" y="95" fill="#55646B" font-size="8" font-family="'IBM Plex Mono', ui-monospace, Menlo, monospace" text-anchor="middle" letter-spacing="0.06em">ADDED</text>
+<rect x="730" y="74" width="44" height="12" rx="2" fill="#F5F7F6"/><text x="752" y="83" fill="#55646B" font-size="8" font-family="'IBM Plex Mono', ui-monospace, Menlo, monospace" text-anchor="middle" letter-spacing="0.06em">REMOVED</text>
+<rect x="722" y="126" width="60" height="12" rx="2" fill="#F5F7F6"/><text x="752" y="135" fill="#55646B" font-size="8" font-family="'IBM Plex Mono', ui-monospace, Menlo, monospace" text-anchor="middle" letter-spacing="0.06em">ADDED BACK</text>
+<!-- nodes -->
+<rect x="110" y="76" width="160" height="56" rx="6" fill="#F5F7F6"/><rect x="110" y="76" width="160" height="56" rx="6" fill="#FFFFFF" stroke="#18242A" stroke-width="1"/><text x="190" y="101.5" fill="#18242A" font-size="12" font-weight="600" font-family="'IBM Plex Sans', system-ui, sans-serif" text-anchor="middle">Component</text><text x="190" y="116.5" fill="#55646B" font-size="9" font-family="'IBM Plex Mono', ui-monospace, Menlo, monospace" text-anchor="middle">core module</text>
+<rect x="90" y="204" width="200" height="56" rx="6" fill="#F5F7F6"/><rect x="90" y="204" width="200" height="56" rx="6" fill="#FFFFFF" stroke="#18242A" stroke-width="1"/><text x="190" y="229.5" fill="#18242A" font-size="12" font-weight="600" font-family="'IBM Plex Sans', system-ui, sans-serif" text-anchor="middle">com.acme:Workload</text><text x="190" y="244.5" fill="#55646B" font-size="9" font-family="'IBM Plex Mono', ui-monospace, Menlo, monospace" text-anchor="middle">operator module</text>
+<rect x="40" y="332" width="144" height="56" rx="6" fill="#F5F7F6"/><rect x="40" y="332" width="144" height="56" rx="6" fill="#FFFFFF" stroke="#18242A" stroke-width="1"/><text x="112" y="357.5" fill="#18242A" font-size="12" font-weight="600" font-family="'IBM Plex Sans', system-ui, sans-serif" text-anchor="middle">io.k8s:Deployment</text><text x="112" y="372.5" fill="#55646B" font-size="9" font-family="'IBM Plex Mono', ui-monospace, Menlo, monospace" text-anchor="middle">adapter module</text>
+<rect x="196" y="332" width="144" height="56" rx="6" fill="#F5F7F6"/><rect x="196" y="332" width="144" height="56" rx="6" fill="#FFFFFF" stroke="#18242A" stroke-width="1"/><text x="268" y="357.5" fill="#18242A" font-size="12" font-weight="600" font-family="'IBM Plex Sans', system-ui, sans-serif" text-anchor="middle">io.k8s:StatefulSet</text><text x="268" y="372.5" fill="#55646B" font-size="9" font-family="'IBM Plex Mono', ui-monospace, Menlo, monospace" text-anchor="middle">adapter module</text>
+<rect x="380" y="72" width="132" height="68" rx="6" fill="#F5F7F6"/><rect x="380" y="72" width="132" height="68" rx="6" fill="rgba(24,36,42,0.02)" stroke="#6B7C82" stroke-width="1" stroke-dasharray="4,3"/><text x="446" y="97" fill="#18242A" font-size="12" font-weight="600" font-family="'IBM Plex Sans', system-ui, sans-serif" text-anchor="middle">Inactive</text><text x="446" y="112" fill="#55646B" font-size="9" font-family="'IBM Plex Mono', ui-monospace, Menlo, monospace" text-anchor="middle">optional, never</text><text x="446" y="125" fill="#55646B" font-size="9" font-family="'IBM Plex Mono', ui-monospace, Menlo, monospace" text-anchor="middle">in the vocabulary</text>
+<rect x="584" y="72" width="132" height="68" rx="6" fill="#F5F7F6"/><rect x="584" y="72" width="132" height="68" rx="6" fill="rgba(29,94,116,0.08)" stroke="#1D5E74" stroke-width="1"/><text x="650" y="97" fill="#18242A" font-size="12" font-weight="600" font-family="'IBM Plex Sans', system-ui, sans-serif" text-anchor="middle">Active</text><text x="650" y="112" fill="#55646B" font-size="9" font-family="'IBM Plex Mono', ui-monospace, Menlo, monospace" text-anchor="middle">declared, and in</text><text x="650" y="125" fill="#55646B" font-size="9" font-family="'IBM Plex Mono', ui-monospace, Menlo, monospace" text-anchor="middle">the vocabulary</text>
+<rect x="788" y="72" width="132" height="68" rx="6" fill="#F5F7F6"/><rect x="788" y="72" width="132" height="68" rx="6" fill="rgba(24,36,42,0.02)" stroke="#6B7C82" stroke-width="1" stroke-dasharray="4,3"/><text x="854" y="97" fill="#18242A" font-size="12" font-weight="600" font-family="'IBM Plex Sans', system-ui, sans-serif" text-anchor="middle">Retired</text><text x="854" y="112" fill="#55646B" font-size="9" font-family="'IBM Plex Mono', ui-monospace, Menlo, monospace" text-anchor="middle">old facts answer,</text><text x="854" y="125" fill="#55646B" font-size="9" font-family="'IBM Plex Mono', ui-monospace, Menlo, monospace" text-anchor="middle">marked as_of</text>
+<rect x="380" y="224" width="540" height="32" rx="6" fill="#FFFFFF" stroke="#18242A" stroke-width="1"/><text x="396" y="244" fill="#18242A" font-size="12" font-weight="600" font-family="'IBM Plex Sans', system-ui, sans-serif">Start</text><text x="500" y="244" fill="#55646B" font-size="12" font-family="'IBM Plex Sans', system-ui, sans-serif">Refuses a missing required kind; retires a removed one</text>
+<rect x="380" y="268" width="540" height="32" rx="6" fill="#FFFFFF" stroke="#18242A" stroke-width="1"/><text x="396" y="288" fill="#18242A" font-size="12" font-weight="600" font-family="'IBM Plex Sans', system-ui, sans-serif">Adapter host</text><text x="500" y="288" fill="#55646B" font-size="12" font-family="'IBM Plex Sans', system-ui, sans-serif">Drops and counts observations of kinds that are not active</text>
+<rect x="380" y="312" width="540" height="32" rx="6" fill="#FFFFFF" stroke="#18242A" stroke-width="1"/><text x="396" y="332" fill="#18242A" font-size="12" font-weight="600" font-family="'IBM Plex Sans', system-ui, sans-serif">Applier</text><text x="500" y="332" fill="#55646B" font-size="12" font-family="'IBM Plex Sans', system-ui, sans-serif">Drops them again, for pages already on the log</text>
+<rect x="380" y="356" width="540" height="32" rx="6" fill="#FFFFFF" stroke="#18242A" stroke-width="1"/><text x="396" y="376" fill="#18242A" font-size="12" font-weight="600" font-family="'IBM Plex Sans', system-ui, sans-serif">Store</text><text x="500" y="376" fill="#55646B" font-size="12" font-family="'IBM Plex Sans', system-ui, sans-serif">Lets only active kinds close facts</text>
+</g>
+<!-- legend -->
+<line x1="40" y1="424" x2="920" y2="424" stroke="rgba(24,36,42,0.10)" stroke-width="0.8"/><text x="40" y="452" fill="#55646B" font-size="8" font-family="'IBM Plex Mono', ui-monospace, Menlo, monospace" letter-spacing="0.18em">LEGEND</text><line x1="112" y1="449" x2="130" y2="449" stroke="#55646B" stroke-width="1.2" marker-end="url(#arrow)"/><text x="138" y="452" fill="#55646B" font-size="8.5" font-family="'IBM Plex Sans', system-ui, sans-serif">In the tree: is a kind of, so a question about the upper kind covers the lower</text><rect x="500" y="444" width="14" height="10" rx="2" fill="rgba(29,94,116,0.08)" stroke="#1D5E74" stroke-width="1"/><text x="520" y="452" fill="#55646B" font-size="8.5" font-family="'IBM Plex Sans', system-ui, sans-serif">Observations kept</text><rect x="620" y="444" width="14" height="10" rx="2" fill="rgba(24,36,42,0.02)" stroke="#6B7C82" stroke-width="1" stroke-dasharray="4,3"/><text x="640" y="452" fill="#55646B" font-size="8.5" font-family="'IBM Plex Sans', system-ui, sans-serif">Observations dropped</text>
+</svg>
+    </div>
+  </div>
+</body>
+</html>
