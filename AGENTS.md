@@ -200,9 +200,10 @@ and consistent.
 
 ## Review and merge process
 
-See [`docs/review-process.md`](docs/review-process.md): up to three expert
-reviewers in parallel, the ponytail reviewer weighing in on each, one
-summary, and the review-round card posted with `tools/reviewcard`.
+Run `/review-rounds` from the `pr-review` plugin; Bearing's settings and
+rules are in [`docs/review-process.md`](docs/review-process.md). Up to three
+expert reviewers run in parallel, the ponytail referee verifies their
+findings at the end of each round, and each round is one PR comment.
 
 ## Brand
 

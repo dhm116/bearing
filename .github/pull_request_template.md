@@ -10,12 +10,11 @@ After:
 
 ## Review
 
-<!-- The lead posts each review round as one comment with tools/reviewcard (see docs/review-process.md, "Review comment"). -->
+<!-- Review rounds run with /review-rounds (docs/review-process.md). Note here why the panel left out any matching reviewer. -->
 
 ## Checklist
 
 - [ ] `make check` passes
-- [ ] Spec (`docs/spec/`) and schema updated if the data model, protocol or contracts changed
+- [ ] `proto/`, `pkg/model` validation and `testdata/` updated together if the data model changed
 - [ ] ADR added for significant decisions
 - [ ] New spans or metrics listed in `docs/telemetry.md`
-- [ ] PostgreSQL suites run (`make test-postgres`) if `internal/pgstore` changed, or noted as not run

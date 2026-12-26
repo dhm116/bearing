@@ -1,10 +1,9 @@
-# Path-to-reviewer map (see docs/review-process.md). Each name maps to the
-# agent .claude/agents/<name>-reviewer.md.
+# Review configuration for the pr-review plugin (/review-rounds); see
+# docs/review-process.md. Each reviewer name maps to the agent
+# .claude/agents/<name>-reviewer.md.
 #
-# Each PR gets up to three expert reviewers, chosen by the paths it touches,
-# plus the ponytail reviewer. If `security` matches, it always takes a slot.
-# `go` reviews any Go change no domain expert covers. A PR that matches no
-# rule gets `default`.
+# `security` always takes a slot when it matches. `go` reviews any Go change
+# no domain expert covers. A PR that matches no rule gets `default`.
 #
 # Globs follow CODEOWNERS syntax: "*" matches within one path segment, "**"
 # across segments, and a trailing "/" matches everything under a directory.
@@ -12,6 +11,24 @@
 #
 # Some paths do not exist yet; they are listed so routing is settled before
 # the code lands.
+
+settings:
+  round_limit: 5
+  referee: ponytail
+  involvement: autonomous
+  timing: pushed
+  concurrency: 3
+  max_experts: 3
+  on_approval: ready
+  maintainer: "@dhm116"
+  check: make check
+  edge_case_log: docs/edge-cases.md
+  shipped:
+    - "cmd/"
+    - "pkg/"
+    - "internal/"
+    - "adapters/"
+    - "proto/"
 
 default: spec
 
