@@ -327,10 +327,10 @@ func TestSyncReportsUpstreamFailuresWithoutTheQueryOrTheBody(t *testing.T) {
 	gone := httptest.NewServer(http.NotFoundHandler())
 	url, client := gone.URL, gone.Client()
 	gone.Close()
-	a := openDir(t, adapterDir(t, mapY(kindP("A", "/x", "", "", "")), "{}"), func(a *Adapter) { a.HTTP = client })
+	a := openDir(t, adapterDir(t, mapY(kindP("A", "/x", "          paging: {size: 5, size_param: per_page}\n", "", "")), "{}"), func(a *Adapter) { a.HTTP = client })
 	err := syncErr(t, a, syncParams(Config{BaseURL: url}, ""))
-	if !strings.Contains(err.Error(), "request: ") || strings.Contains(err.Error(), "/x") {
-		t.Errorf("Sync to a closed server = %v, want the transport error without the URL", err)
+	if !strings.Contains(err.Error(), "request: ") || !strings.Contains(err.Error(), url+"/x") || strings.Contains(err.Error(), "per_page") {
+		t.Errorf("Sync to a closed server = %v, want the transport error with the URL but not its query", err)
 	}
 }
 

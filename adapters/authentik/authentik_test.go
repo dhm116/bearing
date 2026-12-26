@@ -172,6 +172,27 @@ func TestSyncFollowsNoRedirectWithTheToken(t *testing.T) {
 	}
 }
 
+func TestSyncFailureNamesTheEndpointWithoutAQuery(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Location", "%zz?cursor=secret-cursor") // the client fails on it
+		w.WriteHeader(http.StatusFound)
+	}))
+	t.Cleanup(srv.Close)
+	raw, err := json.Marshal(authentik.Config{APIURL: srv.URL})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = adapterFor(srv.Client(), canary).Sync(t.Context(), adapter.SyncParams{Config: raw})
+	var ae *adapter.Error
+	if !errors.As(err, &ae) || ae.Code != adapter.CodeUpstream || !strings.Contains(ae.Message, srv.URL) {
+		t.Fatalf("got %v, want an upstream error naming %s", err, srv.URL)
+	}
+	// Every request has a query (page_size), so a "?" is a leaked one.
+	if strings.Contains(ae.Message, "?") || strings.Contains(ae.Message, "secret-cursor") {
+		t.Errorf("error holds a query: %s", ae.Message)
+	}
+}
+
 func TestSyncRedactsATokenTheServerEchoes(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusBadRequest)
