@@ -164,8 +164,8 @@ func TestSyncFollowsNoRedirectWithTheToken(t *testing.T) {
 	}
 	_, err = a.Sync(t.Context(), adapter.SyncParams{Config: raw})
 	var ae *adapter.Error
-	if !errors.As(err, &ae) || ae.Code != adapter.CodeUpstream || !strings.Contains(ae.Message, "302") {
-		t.Fatalf("got %v, want an upstream error naming status 302", err)
+	if !errors.As(err, &ae) || ae.Code != adapter.CodeUpstream || !strings.Contains(ae.Message, "302") || !strings.Contains(ae.Message, "check api_url") {
+		t.Fatalf("got %v, want an upstream error naming status 302 and api_url", err)
 	}
 	if len(seen) != 0 {
 		t.Fatalf("the redirect target got %d requests (Authorization %q), want none", len(seen), seen)

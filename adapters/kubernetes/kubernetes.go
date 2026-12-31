@@ -144,7 +144,11 @@ var _ adapter.Adapter = (*Adapter)(nil)
 // New returns an adapter using the default HTTP client and environment.
 func New() *Adapter {
 	return &Adapter{
-		HTTP:   &http.Client{Timeout: 30 * time.Second, Transport: telemetry.NewHTTPTransport(http.DefaultTransport)},
+		HTTP: &http.Client{
+			Timeout: 30 * time.Second, Transport: telemetry.NewHTTPTransport(http.DefaultTransport),
+			// A redirect is an answer, not a place to send the token.
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		},
 		Now:    time.Now,
 		Getenv: os.Getenv,
 	}
@@ -592,6 +596,9 @@ func (c *client) statusError(ctx context.Context, path string, status int, raw [
 	msg := fmt.Sprintf("%s: %d %s", path, status, truncate(st.Message))
 	if status == http.StatusUnauthorized {
 		msg += " (set a valid token in " + c.cfg.TokenEnv + ")"
+	}
+	if status/100 == 3 {
+		msg += " (redirects are not followed; check api_url)"
 	}
 	return &adapter.Error{Code: adapter.CodeUpstream, Message: msg}
 }

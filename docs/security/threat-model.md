@@ -246,6 +246,9 @@ credentials; the server never sends it any.
   can read the server's environment; run a server with real secrets on Linux.
 - **C-SECRET-4** The bundled adapters' HTTP spans and request errors carry no
   URL query, fragment or userinfo (`pkg/telemetry/http.go`). The path is kept.
+- **C-SECRET-5** No bundled adapter follows a redirect to another origin, so a
+  token or a paging cursor goes only to the configured server. The generic
+  OpenAPI adapter follows one within its origin; the others follow none.
 
 **MCP**
 - **C-MCP-1** `bearing mcp` has no authority of its own: its caller is whoever
