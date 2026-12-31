@@ -22,9 +22,8 @@ import (
 	"time"
 	"unicode"
 
-	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
-
 	"bearing.example/pkg/query"
+	"bearing.example/pkg/telemetry"
 )
 
 const (
@@ -131,7 +130,7 @@ func isLoopback(host string) bool {
 }
 
 func socketClient(path string) *http.Client {
-	return &http.Client{Transport: otelhttp.NewTransport(&http.Transport{
+	return &http.Client{Transport: telemetry.NewHTTPTransport(&http.Transport{
 		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 			return (&net.Dialer{}).DialContext(ctx, "unix", path)
 		},
@@ -159,7 +158,7 @@ func tcpClient(caFile string) (*http.Client, error) {
 		}
 		tr.TLSClientConfig.RootCAs = pool
 	}
-	return &http.Client{Transport: otelhttp.NewTransport(tr)}, nil
+	return &http.Client{Transport: telemetry.NewHTTPTransport(tr)}, nil
 }
 
 // Error is an answer that was not a success. Callers switch on Code, never on
