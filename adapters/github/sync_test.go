@@ -263,3 +263,29 @@ func TestSyncPassesOverADirectoryNamedCodeowners(t *testing.T) {
 		t.Fatalf("got %q with %d scopes, want %q with one", got, len(d.GetSnapshots()), want)
 	}
 }
+
+func TestSyncFollowsNoRedirectWithTheToken(t *testing.T) {
+	var seen []string
+	other := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		seen = append(seen, r.Header.Get("Authorization"))
+	}))
+	t.Cleanup(other.Close)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, other.URL+r.URL.Path, http.StatusTemporaryRedirect) //nolint:gosec // G710: a test server redirecting to another test server
+	}))
+	t.Cleanup(srv.Close)
+	a := New()
+	a.Getenv = func(string) string { return testToken }
+	raw, err := json.Marshal(Config{Org: "acme", APIURL: srv.URL})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = a.Sync(t.Context(), adapter.SyncParams{Config: raw})
+	if len(seen) != 0 {
+		t.Fatalf("the redirect target got %d requests (Authorization %q), want none", len(seen), seen)
+	}
+	var ae *adapter.Error
+	if !errors.As(err, &ae) || ae.Code != adapter.CodeUpstream || !strings.Contains(ae.Message, "307") {
+		t.Fatalf("got %v, want an upstream error naming status 307", err)
+	}
+}

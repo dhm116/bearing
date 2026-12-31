@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -385,5 +386,31 @@ func TestDescribeMatchesTheDeclaration(t *testing.T) {
 	}
 	if _, err := New().Handle(context.Background(), adapter.HandleParams{}); !errors.Is(err, adapter.ErrNotSupported) {
 		t.Fatalf("Handle: got %v, want ErrNotSupported", err)
+	}
+}
+
+func TestSyncFollowsNoRedirectWithTheToken(t *testing.T) {
+	var seen []string
+	other := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		seen = append(seen, r.Header.Get("Authorization"))
+	}))
+	t.Cleanup(other.Close)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, other.URL+r.URL.Path, http.StatusFound) //nolint:gosec // G710: a test server redirecting to another test server
+	}))
+	t.Cleanup(srv.Close)
+	a := New()
+	a.Getenv = func(string) string { return testToken }
+	raw, err := json.Marshal(Config{Cluster: fakes.ClusterID, APIURL: srv.URL})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = a.Sync(t.Context(), adapter.SyncParams{Config: raw})
+	if len(seen) != 0 {
+		t.Fatalf("the redirect target got %d requests (Authorization %q), want none", len(seen), seen)
+	}
+	var ae *adapter.Error
+	if !errors.As(err, &ae) || ae.Code != adapter.CodeUpstream || !strings.Contains(ae.Message, "302") {
+		t.Fatalf("got %v, want an upstream error naming status 302", err)
 	}
 }
