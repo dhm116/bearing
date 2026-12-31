@@ -83,9 +83,9 @@ func TestSyncAllStopsRunawayAdapters(t *testing.T) {
 }
 
 // mixed emits two pages. The first holds a good observation, one whose key
-// doesn't parse (rejected whole), one with a relation of an unregistered type
-// (rejected claim only) and one with a bearingsource only the core may set;
-// the second holds a good observation, to show the sync goes on.
+// doesn't parse (rejected whole), one with two relations of unregistered types
+// (only those two claims rejected) and one with a bearingsource only the core
+// may set; the second holds a good observation, to show the sync goes on.
 type mixed struct{ pager }
 
 func (mixed) Sync(_ context.Context, sp SyncParams) (SyncResult, error) {
@@ -103,7 +103,10 @@ func (mixed) Sync(_ context.Context, sp SyncParams) (SyncResult, error) {
 	return SyncResult{Observations: Observations{
 		team("test:team/good"),
 		team("no key"),
-		team("test:team/partly", &modelv1alpha1.Relation{Type: "likes", End: &modelv1alpha1.Relation_To{To: "test:team/x"}}),
+		team("test:team/partly",
+			&modelv1alpha1.Relation{Type: "likes", End: &modelv1alpha1.Relation_To{To: "test:team/x"}},
+			&modelv1alpha1.Relation{Type: "admires", End: &modelv1alpha1.Relation_To{To: "test:team/y"}},
+		),
 		withSource,
 	}, NextCursor: "2"}, nil
 }
@@ -121,14 +124,14 @@ func TestSyncAllSkipsAndCountsRejections(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The key that doesn't parse and the bearingsource reject their
-	// observations; the unregistered relation only its claim.
+	// observations; the unregistered relations only their claims.
 	if want := []string{"test:team/good", "test:team/partly", "test:team/last"}; !slices.Equal(keys, want) {
 		t.Fatalf("emitted %v, want %v", keys, want)
 	}
 	if !slices.Equal(rels, []int{0, 0, 0}) {
-		t.Fatalf("got %v relations per observation, want the rejected claim removed", rels)
+		t.Fatalf("got %v relations per observation, want the rejected claims removed", rels)
 	}
-	if want := (SyncSummary{Pages: 2, Accepted: 3, RejectedObservations: 2, RejectedClaims: 1}); sum != want {
+	if want := (SyncSummary{Pages: 2, Accepted: 3, RejectedObservations: 2, RejectedClaims: 2}); sum != want {
 		t.Fatalf("got %+v, want %+v", sum, want)
 	}
 }
