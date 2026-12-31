@@ -123,7 +123,9 @@ func TestSyncReportsRejectedClaims(t *testing.T) {
 			for _, m := range sm.Metrics {
 				if sum, ok := m.Data.(metricdata.Sum[int64]); ok && m.Name == "bearing.adapter.claims.rejected" {
 					for _, dp := range sum.DataPoints {
-						n += dp.Value
+						if v, _ := dp.Attributes.Value(attrAdapter); v.AsString() == "pager" {
+							n += dp.Value
+						}
 					}
 				}
 			}
@@ -137,7 +139,10 @@ func TestSyncReportsRejectedClaims(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := count() - before; got != int64(sum.RejectedClaims) || got == 0 {
+	if sum.RejectedClaims < 2 {
+		t.Fatalf("the fixture rejected %d claims, want at least 2 so the count can't pass by accident", sum.RejectedClaims)
+	}
+	if got := count() - before; got != int64(sum.RejectedClaims) {
 		t.Fatalf("got %d claims counted, want the %d the sync rejected", got, sum.RejectedClaims)
 	}
 	for _, s := range spans.Ended() {

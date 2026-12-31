@@ -110,6 +110,7 @@ func screenObservation(ctx context.Context, reg *model.Registry, log *slog.Logge
 	}
 	id := model.Clip(o.GetId())
 	if n := model.DropRejectedClaims(o, err); n > 0 {
+		claimsRejected.Add(ctx, int64(n), metric.WithAttributes(attrAdapter.String(adapterName)))
 		if warn {
 			log.WarnContext(ctx, "adapter claims rejected", string(attrAdapter), adapterName,
 				"observation", id, "claims", n, "reason", err.Error())
@@ -207,9 +208,6 @@ func SyncPages(ctx context.Context, reg *model.Registry, a Syncer, source string
 			warn := sum.RejectedObservations+sum.RejectedClaims < maxRejectionLogs
 			keep, claims := screenObservation(ctx, reg, log, name, o, warn)
 			sum.RejectedClaims += claims
-			if claims > 0 {
-				claimsRejected.Add(ctx, int64(claims), metric.WithAttributes(attrAdapter.String(name)))
-			}
 			if !keep {
 				sum.RejectedObservations++
 				continue
