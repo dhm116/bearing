@@ -139,8 +139,11 @@ covergate-base: shard-check $(COVERGATE)
 	test -n '$(BASE_PROFILE)'
 	$(COVERGATE) -base $(COVER_BASE) $(COVER_FLAGS) -measure-base $(BASE_PROFILE) -test '$(COVER_TEST)={profile} $(COVER_ARGS)'
 
+# The tools module is separate, and its ./... holds only our own commands;
+# "tool" is the pinned tools, whose dependencies its go.mod also picks.
 vuln: $(GOVULNCHECK)
 	$(GOVULNCHECK) ./...
+	$(GOVULNCHECK) -C tools ./... tool
 
 $(GOLANGCI_LINT): tools/go.mod tools/go.sum
 	go -C tools build -o ../$(TOOLS)/ github.com/golangci/golangci-lint/v2/cmd/golangci-lint
