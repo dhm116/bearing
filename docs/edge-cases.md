@@ -771,3 +771,11 @@ Each entry:
 - **Example:** the first page of a list is requested with `limit=100`; its fixture must say `"query": "limit=100"`, and the next page `"limit=100&continue=abc"`.
 - **Impact:** an author writes each page's query by hand, and a page with no fixture is an error that names the query's parameter names only, never their values. This is deliberate: a fixture that answered any query would serve the first page again for every later page.
 - **Proposed fix:** `test --record` (ADR 14, later) writes the fixtures from a real API, queries included.
+
+## An advisory in a developer tool can fail every PR
+
+- **Found in:** PR 366 review, round 1
+- **Area:** `make vuln` (`Makefile`), CI
+- **Example:** golangci-lint calls a function with a published advisory, and no release fixes it yet.
+- **Impact:** `make vuln` fails, and with it the required check on every open PR, though Bearing ships none of these tools. Rare: govulncheck fails only when the vulnerable function is called, but it has no option to skip one advisory. The root module's scan has the same risk.
+- **Proposed fix:** remove the `tools` line from `make vuln` until a fix is released.
