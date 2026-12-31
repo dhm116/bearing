@@ -124,12 +124,12 @@ func TestSyncAllSkipsAndCountsRejections(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The key that doesn't parse and the bearingsource reject their
-	// observations; the unregistered relation only its claim.
+	// observations; the unregistered relations only their claims.
 	if want := []string{"test:team/good", "test:team/partly", "test:team/last"}; !slices.Equal(keys, want) {
 		t.Fatalf("emitted %v, want %v", keys, want)
 	}
 	if !slices.Equal(rels, []int{0, 0, 0}) {
-		t.Fatalf("got %v relations per observation, want the rejected claim removed", rels)
+		t.Fatalf("got %v relations per observation, want the rejected claims removed", rels)
 	}
 	if want := (SyncSummary{Pages: 2, Accepted: 3, RejectedObservations: 2, RejectedClaims: 2}); sum != want {
 		t.Fatalf("got %+v, want %+v", sum, want)
