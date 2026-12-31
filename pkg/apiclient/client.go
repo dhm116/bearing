@@ -514,6 +514,10 @@ func notFoundAbout(err error, ref string) error {
 func unwrapURLError(err error) error {
 	var ue *url.Error
 	if errors.As(err, &ue) {
+		// net/http puts a malformed redirect's Location header, raw, in its text.
+		if strings.HasPrefix(ue.Err.Error(), "failed to parse Location header") {
+			return errors.New("failed to parse Location header")
+		}
 		return ue.Err
 	}
 	return err

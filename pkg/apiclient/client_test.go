@@ -347,6 +347,23 @@ func TestTheDefaultTransportPutsNoQueryInASpan(t *testing.T) {
 	}
 }
 
+func TestAMalformedRedirectDoesNotRepeatTheQuestion(t *testing.T) {
+	t.Parallel()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Location", "%zz?"+r.URL.RawQuery)
+		w.WriteHeader(http.StatusFound)
+	}))
+	t.Cleanup(srv.Close)
+	c, err := New(Config{Server: srv.URL})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = c.Find(t.Context(), "secret-search", "", 0)
+	if err == nil || !strings.Contains(err.Error(), "Location") || strings.Contains(err.Error(), "secret-search") {
+		t.Fatalf("got %v, want an error about the Location header without the question", err)
+	}
+}
+
 func TestErrorsKeepTheirCodeAndMeanWhatQueryErrorsMean(t *testing.T) {
 	t.Parallel()
 	for name, tt := range map[string]struct {
