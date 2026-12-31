@@ -15,6 +15,9 @@ import (
 	"testing"
 	"time"
 
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
+
 	"bearing.example/pkg/query"
 )
 
@@ -285,6 +288,79 @@ func TestTheSocketNeverGetsAToken(t *testing.T) {
 		if h := rec.last(t).Header.Get("Authorization"); h != "" {
 			t.Fatalf("got Authorization %q on the socket, want none: the socket knows the caller by its UID", h)
 		}
+	}
+}
+
+func TestTheDefaultTransportPutsNoQueryInASpan(t *testing.T) {
+	t.Parallel()
+	for name, listen := range map[string]func(*testing.T, http.Handler) string{
+		"loopback": func(t *testing.T, h http.Handler) string {
+			srv := httptest.NewServer(h)
+			t.Cleanup(srv.Close)
+			return srv.URL
+		},
+		"socket": func(t *testing.T, h http.Handler) string {
+			dir, err := os.MkdirTemp("", "apiclient") // t.TempDir is too long for a socket
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = os.RemoveAll(dir) })
+			sock := filepath.Join(dir, "api.sock")
+			ln, err := net.Listen("unix", sock)
+			if err != nil {
+				t.Skipf("no Unix sockets here: %v", err)
+			}
+			srv := &http.Server{Handler: h, ReadHeaderTimeout: time.Second}
+			go func() { _ = srv.Serve(ln) }()
+			t.Cleanup(func() { _ = srv.Close() })
+			return sock
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			rec := &recorder{h: jsonAnswer(map[string]any{})}
+			c, err := New(Config{Server: listen(t, rec)})
+			if err != nil {
+				t.Fatal(err)
+			}
+			// The span the context carries picks the tracer, so the test needs
+			// no global provider.
+			spans := tracetest.NewSpanRecorder()
+			ctx, parent := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(spans)).Tracer("test").Start(t.Context(), "parent")
+			defer parent.End()
+			if _, err := c.Find(ctx, "secret-search", "", 0); err != nil {
+				t.Fatal(err)
+			}
+			if got := rec.last(t).URL.RawQuery; got != "q=secret-search" {
+				t.Errorf("server got query %q, want q=secret-search", got)
+			}
+			ended := spans.Ended()
+			if len(ended) != 1 {
+				t.Fatalf("got %d ended spans, want 1", len(ended))
+			}
+			for _, a := range ended[0].Attributes() {
+				if v := a.Value.String(); strings.Contains(v, "secret-search") {
+					t.Errorf("span attribute %s is %q, want no query", a.Key, v)
+				}
+			}
+		})
+	}
+}
+
+func TestAMalformedRedirectDoesNotRepeatTheQuestion(t *testing.T) {
+	t.Parallel()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Location", "%zz?"+r.URL.RawQuery)
+		w.WriteHeader(http.StatusFound)
+	}))
+	t.Cleanup(srv.Close)
+	c, err := New(Config{Server: srv.URL})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = c.Find(t.Context(), "secret-search", "", 0)
+	if err == nil || !strings.Contains(err.Error(), "Location") || strings.Contains(err.Error(), "secret-search") {
+		t.Fatalf("got %v, want an error about the Location header without the question", err)
 	}
 }
 

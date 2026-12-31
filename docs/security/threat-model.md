@@ -246,6 +246,7 @@ credentials; the server never sends it any.
   can read the server's environment; run a server with real secrets on Linux.
 - **C-SECRET-4** The bundled adapters' HTTP spans and request errors carry no
   URL query, fragment or userinfo (`pkg/telemetry/http.go`). The path is kept.
+  The command line's HTTP spans to the API don't either.
 
 **MCP**
 - **C-MCP-1** `bearing mcp` has no authority of its own: its caller is whoever

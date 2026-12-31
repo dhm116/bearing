@@ -216,10 +216,6 @@ linters:
       - path: ^pkg/telemetry/
         linters: [forbidigo]
         text: (os\.Stderr|slog\.|otelhttp\.)
-      # The CLI's question is in its query on purpose (#258).
-      - path: ^pkg/apiclient/
-        linters: [forbidigo]
-        text: otelhttp\.
 
 formatters:
   enable:
