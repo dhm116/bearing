@@ -557,6 +557,9 @@ func (c *client) statusError(path string, status int, raw []byte) error {
 	if status == http.StatusUnauthorized || status == http.StatusForbidden {
 		msg += " (set a valid token in " + c.cfg.TokenEnv + ")"
 	}
+	if status/100 == 3 {
+		msg += " (redirects are not followed; check api_url)"
+	}
 	return &adapter.Error{Code: adapter.CodeUpstream, Message: msg}
 }
 

@@ -597,6 +597,9 @@ func (c *client) statusError(ctx context.Context, path string, status int, raw [
 	if status == http.StatusUnauthorized {
 		msg += " (set a valid token in " + c.cfg.TokenEnv + ")"
 	}
+	if status/100 == 3 {
+		msg += " (redirects are not followed; check api_url)"
+	}
 	return &adapter.Error{Code: adapter.CodeUpstream, Message: msg}
 }
 

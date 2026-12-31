@@ -303,6 +303,9 @@ func (c *client) statusError(ctx context.Context, op operation, resp *http.Respo
 	case resp.StatusCode == http.StatusUnauthorized:
 		return &adapter.Error{Code: adapter.CodeUpstream, Message: fmt.Sprintf(
 			"%s: %s: %s (set a valid token in %s)", op.name, resp.Status, truncate(msg.Message), c.cfg.TokenEnv)}
+	case resp.StatusCode/100 == 3:
+		return &adapter.Error{Code: adapter.CodeUpstream, Message: fmt.Sprintf(
+			"%s: %s (redirects are not followed; check api_url)", op.name, resp.Status)}
 	case resp.StatusCode == http.StatusTooManyRequests || resp.Header.Get("X-RateLimit-Remaining") == "0":
 		reset := "later"
 		if secs, err := strconv.ParseInt(resp.Header.Get("X-RateLimit-Reset"), 10, 64); err == nil {
